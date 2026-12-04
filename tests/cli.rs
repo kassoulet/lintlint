@@ -425,6 +425,68 @@ require_sha_pins = true
 }
 
 #[test]
+fn cli_sha_pin_override_applies_without_profile_setting() {
+    const CONFIG: &str = r#"
+[profiles.plain]
+detect_all = ["pyproject.toml"]
+
+[profiles.plain.checks]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("plain");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"plain\"\n",
+    );
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "parity", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        report["projects"][0]["violations"]
+            .as_array()
+            .is_none_or(|violations| violations
+                .iter()
+                .all(|violation| violation["check"] != "ci_actions")),
+        "report: {report}"
+    );
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--only",
+            "parity",
+            "--require-sha-pins",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let actions: Vec<&Value> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|violation| violation["check"] == "ci_actions")
+        .collect();
+    assert_eq!(actions.len(), 1, "report: {report}");
+    assert!(
+        actions[0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("not pinned to a commit SHA")
+                && message.contains("actions/checkout@v4")),
+        "report: {report}"
+    );
+}
+
+#[test]
 fn ci_mode_skips_installed_hook_checks() {
     const CONFIG: &str = r#"
 [profiles.ci]
@@ -432,6 +494,7 @@ detect_all = ["pyproject.toml"]
 
 [profiles.ci.checks]
 require_git = true
+require_ci = true
 require_installed_hooks = ["pre-commit"]
 "#;
     let dir = workspace_with(CONFIG);
@@ -443,33 +506,35 @@ require_installed_hooks = ["pre-commit"]
     fs::create_dir_all(repo.join(".git/hooks")).unwrap();
 
     let output = run(
-        &["scan", ".", "--only", "hooks", "--format", "json"],
+        &["scan", ".", "--only", "hooks,ci", "--format", "json"],
         dir.path(),
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(
-        report["projects"][0]["violations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|violation| violation["check"] == "git_hook"),
-        "report: {report}"
-    );
+    let checks: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    assert!(checks.contains(&"git_hook"), "report: {report}");
+    assert!(checks.contains(&"ci"), "report: {report}");
 
     let output = run(
-        &["scan", ".", "--only", "hooks", "--ci", "--format", "json"],
+        &[
+            "scan", ".", "--only", "hooks,ci", "--ci", "--format", "json",
+        ],
         dir.path(),
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
-    assert!(
-        report["projects"][0]["violations"]
-            .as_array()
-            .is_none_or(|violations| violations
-                .iter()
-                .all(|violation| violation["check"] != "git_hook")),
-        "report: {report}"
-    );
+    let checks: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+    assert!(checks.contains(&"ci"), "report: {report}");
+    assert!(!checks.contains(&"git_hook"), "report: {report}");
 }
 
 #[test]

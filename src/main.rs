@@ -305,6 +305,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
         args.skip.clone().unwrap_or_default(),
         args.report_stale_suppressions,
         args.ci,
+        args.require_sha_pins,
     );
     let config = &config;
 

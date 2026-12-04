@@ -72,6 +72,7 @@ lintlint profile list python_rs
 | `--skip <CHECKS>` | Skip these categories |
 | `--report-stale-suppressions` | Report annotations that match nothing even during `--only`/`--skip` scans |
 | `--ci` | Skip machine-local checks, currently installed git hooks, that cannot pass in a CI checkout |
+| `--require-sha-pins` | Require actions to use a full commit SHA for this scan, overriding `require_sha_pins = false` in the profile |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
 | `--dry-run` | Preview the planned fixes without writing anything |

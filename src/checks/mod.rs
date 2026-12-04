@@ -35,6 +35,7 @@ pub struct Filter {
     skip: Vec<Category>,
     report_stale_suppressions: bool,
     ci: bool,
+    require_sha_pins: bool,
 }
 
 impl Filter {
@@ -43,12 +44,14 @@ impl Filter {
         skip: Vec<Category>,
         report_stale_suppressions: bool,
         ci: bool,
+        require_sha_pins: bool,
     ) -> Self {
         Self {
             only,
             skip,
             report_stale_suppressions,
             ci,
+            require_sha_pins,
         }
     }
 
@@ -71,6 +74,11 @@ impl Filter {
     /// CI checkouts never have local git hooks installed.
     pub fn skips_installed_hooks(&self) -> bool {
         self.ci
+    }
+
+    /// The CLI override turns on SHA-only pinning for this scan.
+    pub fn requires_sha_pins(&self) -> bool {
+        self.require_sha_pins
     }
 }
 
@@ -258,7 +266,10 @@ pub fn analyze(
             violations.extend(toolchain::check(root));
         }
         checks_run += 1;
-        violations.extend(parity::check_actions(root, checks.require_sha_pins));
+        violations.extend(parity::check_actions(
+            root,
+            checks.require_sha_pins || filter.requires_sha_pins(),
+        ));
     }
 
     if filter.allows(Category::Hygiene) {

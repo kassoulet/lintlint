@@ -87,6 +87,10 @@ pub struct ScanArgs {
     #[arg(long)]
     pub ci: bool,
 
+    /// Require GitHub Actions to be pinned to a full commit SHA
+    #[arg(long)]
+    pub require_sha_pins: bool,
+
     /// Treat warnings as errors
     #[arg(long)]
     pub strict: bool,
@@ -178,6 +182,7 @@ impl BaselineArgs {
             skip: None,
             report_stale_suppressions: false,
             ci: false,
+            require_sha_pins: false,
             strict: false,
             fix: false,
             dry_run: false,
@@ -233,6 +238,7 @@ impl WorkspaceArgs {
             skip: None,
             report_stale_suppressions: false,
             ci: false,
+            require_sha_pins: false,
             strict: false,
             fix: false,
             dry_run: false,
