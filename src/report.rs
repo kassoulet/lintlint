@@ -192,6 +192,9 @@ pub struct WorkspaceReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config_source: Option<String>,
     pub target: String,
+    /// Wall-clock duration. Kept out of JSON so repeated runs over an
+    /// unchanged tree are byte-identical; the human reporter still prints it.
+    #[serde(skip_serializing)]
     pub elapsed_ms: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub baseline: Option<BaselineReport>,

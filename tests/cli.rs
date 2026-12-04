@@ -1232,6 +1232,241 @@ detect_all = ["package.json"]
 }
 
 #[test]
+fn workspace_report_follows_local_gitlab_includes() {
+    const CONFIG: &str = r#"
+[profiles.node]
+detect_all = ["package.json"]
+"#;
+    let dir = workspace_with(CONFIG);
+    for (name, node) in [("alpha", "20"), ("beta", "20"), ("gamma", "18")] {
+        let repo = dir.path().join(name);
+        write(&repo.join("package.json"), "{\"name\": \"demo\"}\n");
+        write(
+            &repo.join(".gitlab-ci.yml"),
+            "include:\n  - local: .gitlab/ci/runtime.yml\n",
+        );
+        write(
+            &repo.join(".gitlab/ci/runtime.yml"),
+            "include:\n  - local: /gitlab/node.yml\n",
+        );
+        write(
+            &repo.join("gitlab/node.yml"),
+            &format!("image: node:{node}\n"),
+        );
+    }
+
+    let output = run(&["workspace-report", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let digest: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let dimensions: Vec<&str> = digest["drift"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|dimension| dimension["dimension"].as_str())
+        .collect();
+    assert!(dimensions.contains(&"ci node"), "drift: {dimensions:?}");
+
+    let gamma = digest["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/gamma"))
+        .unwrap();
+    let drift: Vec<&str> = gamma["drift"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(drift.contains(&"ci node=18"), "drift: {drift:?}");
+}
+
+#[test]
+fn workspace_report_follows_local_reusable_workflows() {
+    const CONFIG: &str = r#"
+[profiles.node]
+detect_all = ["package.json"]
+"#;
+    let dir = workspace_with(CONFIG);
+    for (name, python) in [("alpha", "3.12"), ("beta", "3.12"), ("gamma", "3.10")] {
+        let repo = dir.path().join(name);
+        write(&repo.join("package.json"), "{\"name\": \"demo\"}\n");
+        write(
+            &repo.join(".github/workflows/ci.yml"),
+            "on: push\njobs:\n  lint:\n    uses: ./.github/workflows/reusable.yml\n",
+        );
+        write(
+            &repo.join(".github/workflows/reusable.yml"),
+            &format!(
+                "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"{python}\"\n"
+            ),
+        );
+    }
+
+    let output = run(&["workspace-report", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let digest: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let dimensions: Vec<&str> = digest["drift"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|dimension| dimension["dimension"].as_str())
+        .collect();
+    assert!(dimensions.contains(&"ci python"), "drift: {dimensions:?}");
+
+    let gamma = digest["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/gamma"))
+        .unwrap();
+    let drift: Vec<&str> = gamma["drift"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(drift.contains(&"ci python=3.10"), "drift: {drift:?}");
+}
+
+#[test]
+fn builtin_profiles_split_hybrid_and_single_stack_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let hybrid = dir.path().join("hybrid");
+    write(
+        &hybrid.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    write(
+        &hybrid.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        &dir.path().join("py/pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    write(
+        &dir.path().join("rust/Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let profile_of = |suffix: &str| {
+        report["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|project| project["root"].as_str().unwrap().ends_with(suffix))
+            .and_then(|project| project["profile"].as_str())
+            .map(str::to_string)
+    };
+    assert_eq!(profile_of("/hybrid").as_deref(), Some("python_rs"));
+    assert_eq!(profile_of("/py").as_deref(), Some("python"));
+    assert_eq!(profile_of("/rust").as_deref(), Some("rust"));
+    assert!(
+        report["projects"][0]["checks_run"].as_u64().unwrap() > 0,
+        "a matched profile must run checks"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn non_executable_hook_is_flagged() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = workspace();
+    let repo = dir.path().join("web-engine");
+    compliant_project(&repo);
+    let hook = repo.join(".git/hooks/pre-commit");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("not executable"), "stdout: {stdout}");
+    assert!(stdout.contains("\"git_hook\""), "stdout: {stdout}");
+}
+
+#[test]
+fn json_output_is_byte_identical_across_runs() {
+    let dir = workspace();
+    for name in ["alpha", "beta"] {
+        let repo = dir.path().join(name);
+        compliant_project(&repo);
+        fs::remove_file(repo.join("LICENSE")).unwrap();
+        write(
+            &repo.join(".pre-commit-config.yaml"),
+            "repos:\n  - repo: https://github.com/psf/black\n    hooks:\n      - id: black\n",
+        );
+    }
+
+    let first = run(&["scan", ".", "--format", "json"], dir.path());
+    let second = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(first.status.code(), second.status.code());
+    assert_eq!(
+        first.stdout, second.stdout,
+        "JSON output must be byte-identical"
+    );
+}
+
+#[test]
+fn malformed_inputs_do_not_panic() {
+    let dir = workspace();
+    write(
+        &dir.path().join("bad.toml"),
+        "[profiles.demo\nrequired = [\n",
+    );
+    let output = run(&["scan", ".", "--config", "bad.toml"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("lintlint:"), "stderr: {stderr}");
+    assert!(!stderr.contains("panicked"), "stderr: {stderr}");
+
+    let repo = dir.path().join("broken");
+    write(&repo.join("pyproject.toml"), "project = [\n");
+    write(&repo.join("Cargo.toml"), "[package\n");
+    write(&repo.join("package.json"), "{not json");
+    write(&repo.join(".pre-commit-config.yaml"), "repos: [oops\n");
+    write(&repo.join(".github/workflows/ci.yml"), "jobs: [\n");
+
+    let output = run(
+        &["scan", ".", "--profile", "demo", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("panicked"), "stderr: {stderr}");
+    assert!(output.status.code().is_some());
+    assert!(serde_json::from_slice::<Value>(&output.stdout).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn broken_symlinks_do_not_panic() {
+    use std::os::unix::fs::symlink;
+
+    let dir = workspace();
+    let repo = dir.path().join("web-engine");
+    compliant_project(&repo);
+    symlink(repo.join("missing"), repo.join("dangling")).unwrap();
+    symlink(&repo, repo.join("loop")).unwrap();
+
+    let output = run(&["scan", "."], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("panicked"), "stderr: {stderr}");
+    assert!(output.status.code().is_some());
+}
+
+#[test]
 fn json_schema_is_available() {
     let dir = workspace();
     let output = run(&["scan", ".", "--json-schema"], dir.path());

@@ -245,6 +245,21 @@ baseline.
 `.git` metadata directly: the index stat data for the working tree and, for
 `--since`, commit/tree/blob objects (loose or packed, including deltas).
 
+## Rule IDs
+
+`violations[].check` — and the id in `# lintlint-ignore: <id> -- <reason>` — is
+a stable rule ID: lowercase snake_case, never renamed, so baselines and inline
+suppressions keep working across releases.
+
+| Area | Rule IDs |
+| --- | --- |
+| Repository and hooks | `git`, `pre_commit_config`, `git_hook`, `prek_config`, `prek_runner`, `hook_stage` |
+| Tools and files | `required_tools`, `forbidden_tools`, `required_files`, `toml_sections`, `hygiene` |
+| Dependencies | `lockfile`, `wildcard_deps`, `advisory`, `workspace_deps` |
+| CI | `ci`, `ci_workflow`, `ci_triggers`, `ci_steps`, `ci_branches`, `ci_matrix`, `ci_actions`, `ci_permissions`, `ci_concurrency`, `ci_timeout`, `ci_continue_on_error`, `ci_injection`, `ci_pull_request_target` |
+| Cross-checks | `parity`, `toolchain` |
+| Run metadata | `suppression`, `profile`, `diff`, `discovery` |
+
 ## Profile inheritance, remediation and workspace reports
 
 Profiles compose: `extends = ["base"]` merges the parent's rules, and
@@ -296,8 +311,9 @@ lintlint workspace-report ~/projects --format json
 ```
 
 Compares Python/Rust/Node pins, lockfile format versions, CI runtime pins
-(setup actions and container images), hook configuration files and pinned
-action references across projects, reports the outliers, flags stale
+(setup actions, local reusable workflows, local GitLab includes and container
+images), hook configuration files and pinned action references across projects,
+reports the outliers, flags stale
 repositories (no commit for `stale_after_days`), missing git remotes or
 upstream references, and CI that does not run on the default branch. Each
 project gets a deterministic score (100 minus the configured severity weights)
@@ -328,10 +344,12 @@ Checks executed: 24
 ```
 
 * `json` emits a stable document with `schema_version`, `tool`, `version`,
-  `config_source`, `target`, `elapsed_ms`, `summary` and one entry per project
-  (with `status`, `profile`, `checks_run`, `violations` carrying `check`,
-  `severity`, `message`, optional `file`/`line`/`hint`, and `fixes` when a fix
-  pass ran). `--json-schema` prints the schema for agent tooling.
+  `config_source`, `target`, `summary` and one entry per project (with `status`,
+  `profile`, `checks_run`, `violations` carrying `check`, `severity`, `message`,
+  optional `file`/`line`/`hint`, and `fixes` when a fix pass ran). Wall-clock
+  timing is only printed by the human reporter, so repeated JSON runs over an
+  unchanged tree are byte-identical. `--json-schema` prints the schema for
+  agent tooling.
 * `junit` emits one `<testsuite>` per project; error-severity violations become
   `<failure>` elements, warnings and info become `<system-out>`.
 * `github` emits `::error`/`::warning`/`::notice` workflow commands with
@@ -408,7 +426,9 @@ monorepo are discovered too, and their report records the enclosing project
   to `prek` or `pre-commit`, so the hook manager must be on PATH at commit time.
 * Workspace drift compares Python/Rust/Node pins, lockfile format versions
   (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`,
-  `Cargo.lock`), CI runtime pins (setup actions and GitLab/CircleCI container
-  images), hook configuration files and `uses:` action refs; other tool versions
-  are not compared. Health scores start at 100 and subtract the configured
-  severity weights, so they are stable for identical trees.
+  `Cargo.lock`), CI runtime pins (setup actions, local reusable workflows, local
+  GitLab includes and GitLab/CircleCI container images), hook configuration
+  files and `uses:` action refs; remote includes and workflows in other
+  repositories are not fetched, and other tool versions are not compared.
+  Health scores start at 100 and subtract the configured severity weights, so
+  they are stable for identical trees.

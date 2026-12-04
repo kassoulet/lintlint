@@ -9,7 +9,6 @@
     "tool",
     "version",
     "target",
-    "elapsed_ms",
     "summary",
     "projects"
   ],
@@ -22,7 +21,6 @@
     "version": { "type": "string" },
     "config_source": { "type": "string" },
     "target": { "type": "string" },
-    "elapsed_ms": { "type": "number" },
     "baseline": {
       "type": "object",
       "properties": {

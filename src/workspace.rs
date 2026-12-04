@@ -679,50 +679,201 @@ fn toml_scalar(value: &toml::Value) -> Option<String> {
     }
 }
 
-/// Runtime versions pinned by CI: setup actions and container images, so a
-/// repository still building on an old runtime shows up as drift.
+/// Maximum depth followed through local GitLab includes and reusable
+/// workflows. Only local files are read: `project`/`remote` includes and
+/// workflows in other repositories cannot be fetched without network access,
+/// so they are skipped instead of guessed.
+const INCLUDE_DEPTH: usize = 6;
+
+/// Runtime versions pinned by CI: setup actions, local reusable workflows,
+/// local GitLab includes and container images, so a repository still building
+/// on an old runtime shows up as drift.
 fn ci_runtime_pins(root: &Path) -> BTreeMap<String, String> {
     let mut pins: BTreeMap<String, String> = BTreeMap::new();
 
+    let mut visited = BTreeSet::new();
     for workflow in load_workflows(root) {
         let Some(document) = &workflow.doc else {
             continue;
         };
-        let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
-            continue;
-        };
-        for (_, job) in jobs {
-            let Some(Value::Sequence(steps)) = get(job, "steps") else {
-                continue;
-            };
-            for step in steps {
-                let Some(Value::String(uses)) = get(step, "uses") else {
-                    continue;
-                };
-                if let Some((runtime, version)) = setup_runtime(uses.trim(), step) {
-                    pins.insert(format!("ci {runtime}"), version);
-                }
-            }
-        }
+        github_runtimes(root, document, &mut pins, &mut visited, 0);
     }
 
+    let mut visited = BTreeSet::new();
     for source in ci_sources(root) {
-        if source.kind == CiKind::Github {
-            continue;
-        }
         let Some(document) = &source.doc else {
             continue;
         };
-        let mut images = Vec::new();
-        container_images(document, &mut images);
-        for image in images {
-            if let Some((runtime, version)) = image_runtime(&image) {
-                pins.entry(format!("ci {runtime}")).or_insert(version);
+        match source.kind {
+            CiKind::Github => {}
+            CiKind::Gitlab => gitlab_runtimes(root, document, &mut pins, &mut visited, 0),
+            CiKind::CircleCi => {
+                let mut images = Vec::new();
+                container_images(document, &mut images);
+                image_pins(&images, &mut pins);
             }
         }
     }
 
     pins
+}
+
+fn image_pins(images: &[String], pins: &mut BTreeMap<String, String>) {
+    for image in images {
+        if let Some((runtime, version)) = image_runtime(image) {
+            pins.entry(format!("ci {runtime}")).or_insert(version);
+        }
+    }
+}
+
+fn github_runtimes(
+    root: &Path,
+    document: &Value,
+    pins: &mut BTreeMap<String, String>,
+    visited: &mut BTreeSet<String>,
+    depth: usize,
+) {
+    if depth > INCLUDE_DEPTH {
+        return;
+    }
+    let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
+        return;
+    };
+    for (_, job) in jobs {
+        // Reusable workflow call: `jobs.<id>.uses: ./.github/workflows/x.yml`.
+        if let Some(Value::String(uses)) = get(job, "uses") {
+            follow_local_workflow(root, uses.trim(), pins, visited, depth);
+        }
+        let Some(Value::Sequence(steps)) = get(job, "steps") else {
+            continue;
+        };
+        for step in steps {
+            let Some(Value::String(uses)) = get(step, "uses") else {
+                continue;
+            };
+            let uses = uses.trim();
+            if follow_local_workflow(root, uses, pins, visited, depth) {
+                continue;
+            }
+            if let Some((runtime, version)) = setup_runtime(uses, step) {
+                pins.entry(format!("ci {runtime}")).or_insert(version);
+            }
+        }
+    }
+}
+
+/// Follow `uses: ./path/to/workflow.yml`, returning whether it was a local
+/// reusable workflow. Cross-repository calls are left alone.
+fn follow_local_workflow(
+    root: &Path,
+    uses: &str,
+    pins: &mut BTreeMap<String, String>,
+    visited: &mut BTreeSet<String>,
+    depth: usize,
+) -> bool {
+    let Some(relative) = local_workflow(uses) else {
+        return false;
+    };
+    if visited.insert(relative.clone()) {
+        if let Ok(contents) = fs::read_to_string(root.join(&relative)) {
+            if let Ok(included) = serde_yaml::from_str::<Value>(&contents) {
+                github_runtimes(root, &included, pins, visited, depth + 1);
+            }
+        }
+    }
+    true
+}
+
+/// `.github/workflows/reusable.yml` called as `uses: ./...` (no `@ref`).
+fn local_workflow(uses: &str) -> Option<String> {
+    let path = uses.strip_prefix("./")?;
+    let path = path.split('@').next()?.trim();
+    if !(path.ends_with(".yml") || path.ends_with(".yaml")) {
+        return None;
+    }
+    if path.split('/').any(|part| part == "..") {
+        return None;
+    }
+    Some(path.to_string())
+}
+
+fn gitlab_runtimes(
+    root: &Path,
+    document: &Value,
+    pins: &mut BTreeMap<String, String>,
+    visited: &mut BTreeSet<String>,
+    depth: usize,
+) {
+    if depth > INCLUDE_DEPTH {
+        return;
+    }
+    let mut images = Vec::new();
+    container_images(document, &mut images);
+    image_pins(&images, pins);
+
+    for relative in gitlab_local_includes(document) {
+        if !visited.insert(relative.clone()) {
+            continue;
+        }
+        let Ok(contents) = fs::read_to_string(root.join(&relative)) else {
+            continue;
+        };
+        let Ok(included) = serde_yaml::from_str::<Value>(&contents) else {
+            continue;
+        };
+        gitlab_runtimes(root, &included, pins, visited, depth + 1);
+    }
+}
+
+/// Local `include:` targets in a GitLab pipeline. `project`, `remote` and
+/// `template` includes are not readable statically and are skipped.
+fn gitlab_local_includes(document: &Value) -> Vec<String> {
+    let Some(include) = get(document, "include") else {
+        return Vec::new();
+    };
+    let mut paths = Vec::new();
+    match include {
+        Value::String(path) => push_include(&mut paths, path),
+        Value::Mapping(mapping) => collect_include(mapping, &mut paths),
+        Value::Sequence(items) => {
+            for item in items {
+                match item {
+                    Value::String(path) => push_include(&mut paths, path),
+                    Value::Mapping(mapping) => collect_include(mapping, &mut paths),
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    paths
+}
+
+fn collect_include(mapping: &serde_yaml::Mapping, paths: &mut Vec<String>) {
+    for (key, value) in mapping {
+        if key.as_str() != Some("local") {
+            continue;
+        }
+        match value {
+            Value::String(path) => push_include(paths, path),
+            Value::Sequence(items) => {
+                for item in items {
+                    if let Value::String(path) = item {
+                        push_include(paths, path);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn push_include(paths: &mut Vec<String>, path: &str) {
+    let path = path.trim().trim_start_matches("./").trim_start_matches('/');
+    if path.is_empty() || path.contains("://") || path.split('/').any(|part| part == "..") {
+        return;
+    }
+    paths.push(path.to_string());
 }
 
 fn setup_runtime(uses: &str, step: &Value) -> Option<(&'static str, String)> {
@@ -926,8 +1077,10 @@ fn drift_dimensions(facts: &[Facts]) -> (Vec<DriftDimension>, BTreeMap<String, V
 #[cfg(test)]
 mod tests {
     use super::{
-        Facts, drift_dimensions, grade_for, image_runtime, parse_git_config, yarn_lock_version,
+        Facts, drift_dimensions, gitlab_local_includes, grade_for, image_runtime, local_workflow,
+        parse_git_config, yarn_lock_version,
     };
+    use serde_yaml::Value;
     use std::collections::BTreeMap;
 
     fn facts(root: &str, python: &str) -> Facts {
@@ -985,6 +1138,25 @@ mod tests {
         );
         assert_eq!(image_runtime("ubuntu:24.04"), None);
         assert_eq!(image_runtime("node"), None);
+    }
+
+    #[test]
+    fn local_ci_includes_are_followed_and_sanitized() {
+        assert_eq!(
+            local_workflow("./.github/workflows/reusable.yml"),
+            Some(".github/workflows/reusable.yml".to_string())
+        );
+        assert_eq!(local_workflow("actions/setup-node@v4"), None);
+        assert_eq!(local_workflow("./.github/workflows/../escape.yml"), None);
+
+        let document: Value = serde_yaml::from_str(
+            "include:\n  - local: /ci/a.yml\n  - local: ../escape.yml\n  - remote: https://example.com/b.yml\n  - template: Python.gitlab-ci.yml\n",
+        )
+        .unwrap();
+        assert_eq!(
+            gitlab_local_includes(&document),
+            vec!["ci/a.yml".to_string()]
+        );
     }
 
     #[test]
