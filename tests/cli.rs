@@ -2400,6 +2400,41 @@ required_tools = ["cargo clippy"]
 }
 
 #[test]
+fn sub_projects_inherit_ci_and_tools_from_a_plain_repository_root() {
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_any = ["Cargo.toml"]
+
+[profiles.crate.checks]
+require_ci = true
+required_tools = ["cargo fmt", "cargo clippy"]
+"#;
+    let dir = workspace_with(CONFIG);
+    // The repository root has no manifest of its own, so discovery finds only
+    // the sub-project; its CI and tool configuration still cover that project.
+    fs::create_dir_all(dir.path().join(".git/hooks")).unwrap();
+    write(&dir.path().join(".gitignore"), "/target\n");
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fmt --check && cargo clippy --all-targets\n",
+    );
+    write(
+        &dir.path().join("pipeline/Cargo.toml"),
+        "[package]\nname = \"pipeline\"\nversion = \"0.1.0\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let pipeline = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/pipeline"))
+        .expect("pipeline project");
+    assert_eq!(pipeline["status"], "pass", "report: {report}");
+}
+
+#[test]
 fn npm_workspace_members_use_the_root_lockfile() {
     const CONFIG: &str = r#"
 [profiles.node]

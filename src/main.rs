@@ -278,7 +278,9 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 .map(|candidate| candidate.root.clone())
                 .collect(),
             // The nearest enclosing workspace root provides CI, tool
-            // configuration and the lockfile for its members.
+            // configuration and the lockfile for its members. A repository
+            // that declares no workspace still covers its sub-projects through
+            // its root configuration, so fall back to the repository root.
             workspace: projects
                 .iter()
                 .filter(|candidate| {
@@ -287,7 +289,11 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                         && scanner::is_workspace_root(&candidate.root)
                 })
                 .max_by_key(|candidate| candidate.root.components().count())
-                .map(|candidate| candidate.root.clone()),
+                .map(|candidate| candidate.root.clone())
+                .or_else(|| {
+                    let root = scanner::repository_root(&project.root)?;
+                    (root != project.root).then_some(root)
+                }),
         })
         .collect();
 

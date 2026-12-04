@@ -55,6 +55,15 @@ pub fn is_workspace_root(root: &Path) -> bool {
         .is_some_and(|document| document.get("workspaces").is_some())
 }
 
+/// The repository root enclosing `root`: the nearest ancestor (including
+/// `root`) with a `.git` entry. A project in a repository that declares no
+/// workspace still inherits the root's CI and tool configuration.
+pub fn repository_root(root: &Path) -> Option<PathBuf> {
+    root.ancestors()
+        .find(|candidate| candidate.join(".git").exists())
+        .map(Path::to_path_buf)
+}
+
 /// Matcher for `settings.exclude`, anchored at the scan target.
 fn exclusion_matcher(root: &Path, settings: &Settings) -> Option<Gitignore> {
     if settings.exclude.is_empty() {
