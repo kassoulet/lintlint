@@ -1,0 +1,96 @@
+# lintlint built-in configuration.
+# Used when no .lintlint.toml is found in the workspace or in ~/.config/lintlint/.
+# Copy this file to .lintlint.toml to customise it.
+
+[settings]
+default_profile = "auto"
+ignore_directories = [
+  ".git", "node_modules", "target", ".venv", "venv", ".build", "dist", "build",
+  "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".next", ".turbo",
+]
+max_depth = 8
+
+# ------------------------------------------------------------------------------
+# PROFILE: modern Python project
+# ------------------------------------------------------------------------------
+[profiles.python]
+description = "Python project using uv + ruff + ty"
+detect_all = ["pyproject.toml"]
+
+[profiles.python.checks]
+require_git = true
+require_pre_commit_config = true
+require_installed_hooks = ["pre-commit"]
+require_ci = true
+required_tools = ["uv", "ruff", "ty"]
+forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
+required_files = [".gitignore"]
+
+[profiles.python.toml_sections]
+"pyproject.toml" = ["tool.ruff"]
+
+[profiles.python.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["ruff check"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: Python + Rust hybrid (PyO3 / Maturin / WebAssembly)
+# ------------------------------------------------------------------------------
+[profiles.python_rs]
+description = "Modern Python & Rust hybrid project profile"
+detect_all = ["pyproject.toml", "Cargo.toml"]
+
+[profiles.python_rs.checks]
+require_git = true
+require_pre_commit_config = true
+require_installed_hooks = ["pre-commit"]
+require_ci = true
+required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt"]
+forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
+required_files = ["README.md", "LICENSE", ".gitignore"]
+
+[profiles.python_rs.toml_sections]
+"pyproject.toml" = ["tool.ruff", "tool.ty"]
+"Cargo.toml" = ["workspace | package"]
+
+[profiles.python_rs.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["ruff check", "cargo clippy"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: Rust crate or workspace
+# ------------------------------------------------------------------------------
+[profiles.rust]
+description = "Rust crate or workspace using cargo fmt + clippy"
+detect_all = ["Cargo.toml"]
+
+[profiles.rust.checks]
+require_git = true
+require_ci = true
+required_tools = ["cargo fmt", "cargo clippy"]
+required_files = [".gitignore"]
+
+[profiles.rust.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["cargo clippy"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: Node / TypeScript package
+# ------------------------------------------------------------------------------
+[profiles.node]
+description = "Node / TypeScript package"
+detect_all = ["package.json"]
+
+[profiles.node.checks]
+require_git = true
+required_files = [".gitignore"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: fallback
+# ------------------------------------------------------------------------------
+[profiles.generic]
+description = "Fallback for repositories without a specialised profile"
+
+[profiles.generic.checks]
+require_git = true
+required_files = [".gitignore"]

@@ -1,0 +1,85 @@
+//! Workspace traversal: find project roots in a directory tree.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use ignore::WalkBuilder;
+
+use crate::config::{Result, Settings};
+
+pub struct Project {
+    pub root: PathBuf,
+}
+
+/// Directory names that are never traversed. `.git` is always pruned: its
+/// presence and its hooks are inspected directly instead of walking it.
+pub fn ignore_set(settings: &Settings) -> HashSet<String> {
+    let mut set: HashSet<String> = settings.ignore_directories.iter().cloned().collect();
+    set.insert(".git".to_string());
+    set
+}
+
+/// Walk `target` and return every directory that looks like a project root,
+/// sorted by path. `.gitignore` rules are respected and heavy build
+/// directories are pruned.
+pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Result<Vec<Project>> {
+    let root = target
+        .canonicalize()
+        .map_err(|err| format!("cannot access {}: {err}", target.display()))?;
+    if !root.is_dir() {
+        return Err(format!("{} is not a directory", root.display()).into());
+    }
+
+    let ignores = ignore_set(settings);
+    let mut builder = WalkBuilder::new(&root);
+    builder
+        .hidden(false)
+        .parents(false)
+        .ignore(false)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(false)
+        .follow_links(false)
+        .threads(1)
+        .max_depth(Some(settings.max_depth.max(1)));
+
+    let walker = builder.filter_entry(move |entry| {
+        if entry.depth() == 0 {
+            return true;
+        }
+        match entry.file_name().to_str() {
+            Some(name) => !ignores.contains(name),
+            None => true,
+        }
+    });
+
+    let mut projects = Vec::new();
+    for entry in walker.build() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        if !entry
+            .file_type()
+            .map(|file_type| file_type.is_dir())
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let dir = entry.path();
+        let found: Vec<String> = markers
+            .iter()
+            .filter(|marker| dir.join(marker.as_str()).exists())
+            .cloned()
+            .collect();
+        if !found.is_empty() {
+            projects.push(Project {
+                root: dir.to_path_buf(),
+            });
+        }
+    }
+
+    projects.sort_by(|left, right| left.root.cmp(&right.root));
+    projects.dedup_by(|left, right| left.root == right.root);
+    Ok(projects)
+}

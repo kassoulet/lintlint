@@ -1,0 +1,196 @@
+//! Fast token search across project configuration files.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::checks::ci_auditor::workflow_files;
+
+const CANDIDATES: &[&str] = &[
+    "pyproject.toml",
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    ".pre-commit-config.yaml",
+    ".pre-commit-config.yml",
+    "ruff.toml",
+    ".ruff.toml",
+    "ty.toml",
+    "setup.cfg",
+    "tox.ini",
+    "noxfile.py",
+    "Makefile",
+    "justfile",
+    ".gitlab-ci.yml",
+];
+
+const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
+pub struct Hit {
+    pub path: String,
+    pub line: usize,
+}
+
+pub struct ConfigFile {
+    pub path: String,
+    pub contents: String,
+}
+
+pub struct ConfigFiles {
+    files: Vec<ConfigFile>,
+}
+
+impl ConfigFiles {
+    pub fn load(root: &Path) -> Self {
+        let mut paths: Vec<PathBuf> = CANDIDATES
+            .iter()
+            .map(|name| root.join(name))
+            .filter(|path| path.is_file())
+            .collect();
+        paths.extend(workflow_files(root));
+
+        let mut files = Vec::new();
+        for path in paths {
+            let Ok(metadata) = fs::metadata(&path) else {
+                continue;
+            };
+            if metadata.len() > MAX_FILE_BYTES {
+                continue;
+            }
+            let Ok(contents) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let display = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            files.push(ConfigFile {
+                path: display,
+                contents,
+            });
+        }
+        Self { files }
+    }
+
+    /// First occurrence of `token` (whole word, case-insensitive), including
+    /// comments. Used for forbidden tools, where a commented-out invocation
+    /// still signals that the tool is wired into the project.
+    pub fn find(&self, token: &str) -> Option<Hit> {
+        self.hits(token).into_iter().next()
+    }
+
+    /// First occurrence outside comment lines. Used for required tools: a tool
+    /// that only appears in a comment is not actually configured.
+    pub fn find_code(&self, token: &str) -> Option<Hit> {
+        for file in &self.files {
+            for (index, line) in file.contents.lines().enumerate() {
+                if is_comment_line(line) {
+                    continue;
+                }
+                if line_matches(line, token) {
+                    return Some(Hit {
+                        path: file.path.clone(),
+                        line: index + 1,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    pub fn hits(&self, token: &str) -> Vec<Hit> {
+        let mut hits = Vec::new();
+        for file in &self.files {
+            for (index, line) in file.contents.lines().enumerate() {
+                if line_matches(line, token) {
+                    hits.push(Hit {
+                        path: file.path.clone(),
+                        line: index + 1,
+                    });
+                }
+            }
+        }
+        hits
+    }
+
+    pub fn count_hits(&self, token: &str) -> usize {
+        self.hits(token).len()
+    }
+}
+
+/// Case-insensitive whole-word match. `-`, `_` and alphanumerics count as word
+/// characters, so `black` does not match `blacken-docs` and `uv` does not match
+/// `uvx`.
+pub fn line_matches(line: &str, token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    let haystack = line.to_ascii_lowercase();
+    let needle = token.to_ascii_lowercase();
+    let bytes = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(offset) = haystack[start..].find(&needle) {
+        let index = start + offset;
+        let before_ok = index == 0 || !is_word_byte(bytes[index - 1]);
+        let end = index + needle.len();
+        let after_ok = end >= bytes.len() || !is_word_byte(bytes[end]);
+        if before_ok && after_ok {
+            return true;
+        }
+        start = index + 1;
+    }
+    false
+}
+
+fn is_word_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+}
+
+pub fn is_comment_line(line: &str) -> bool {
+    line.trim_start().starts_with('#')
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::ConfigFiles;
+
+    #[test]
+    fn required_tools_ignore_comments() {
+        let dir = std::env::temp_dir().join(format!("lintlint-tokens-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("pyproject.toml"),
+            "# uv is mentioned here only\n[tool.ruff]\nline-length = 100\n",
+        )
+        .unwrap();
+
+        let files = ConfigFiles::load(&dir);
+        assert!(files.find("uv").is_some());
+        assert!(files.find_code("uv").is_none());
+        assert!(files.find_code("ruff").is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_matches;
+
+    #[test]
+    fn whole_word_matching() {
+        assert!(line_matches(
+            "  - repo: https://github.com/psf/black",
+            "black"
+        ));
+        assert!(line_matches("black = \"24.1\"", "black"));
+        assert!(!line_matches("blacken-docs", "black"));
+        assert!(!line_matches("cargo uvx run", "uv"));
+        assert!(line_matches("run: uv run ruff check .", "uv"));
+        assert!(line_matches(
+            "entry: cargo clippy --all-targets",
+            "cargo clippy"
+        ));
+    }
+}

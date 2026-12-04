@@ -1,0 +1,259 @@
+//! Output rendering: human, JSON, JUnit XML and GitHub annotations.
+
+use std::io::{self, Write};
+
+use clap::ValueEnum;
+use colored::Colorize;
+
+use crate::report::{ProjectReport, Severity, Status, WorkspaceReport};
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputFormat {
+    Human,
+    Json,
+    Junit,
+    Github,
+}
+
+pub fn write(
+    report: &WorkspaceReport,
+    format: OutputFormat,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    match format {
+        OutputFormat::Human => human(report, out),
+        OutputFormat::Json => json(report, out),
+        OutputFormat::Junit => junit(report, out),
+        OutputFormat::Github => github(report, out),
+    }
+}
+
+fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "{}",
+        format!("lintlint v{} - Workspace Audit Report", report.version).bold()
+    )?;
+    writeln!(
+        out,
+        "Target: {} ({} project{} scanned)",
+        report.target,
+        report.projects.len(),
+        if report.projects.len() == 1 { "" } else { "s" }
+    )?;
+    if let Some(source) = &report.config_source {
+        writeln!(out, "Config: {source}")?;
+    }
+    writeln!(out)?;
+
+    let rule = "-".repeat(80);
+    for project in &report.projects {
+        let label = match project.status {
+            Status::Pass => "PASS".green().bold().to_string(),
+            Status::Warn => "WARN".yellow().bold().to_string(),
+            Status::Fail => "FAIL".red().bold().to_string(),
+            Status::Skipped => "SKIP".dimmed().bold().to_string(),
+        };
+        writeln!(
+            out,
+            "[{label}] {} (Profile: {})",
+            project.root,
+            project.profile.as_deref().unwrap_or("none")
+        )?;
+
+        for violation in &project.violations {
+            let (icon, message) = match violation.severity {
+                Severity::Error => ("✗".red().to_string(), violation.render().red().to_string()),
+                Severity::Warn => (
+                    "⚠".yellow().to_string(),
+                    violation.render().yellow().to_string(),
+                ),
+                Severity::Info => (
+                    "ℹ".dimmed().to_string(),
+                    violation.render().dimmed().to_string(),
+                ),
+            };
+            writeln!(out, "  {icon} {message}")?;
+        }
+
+        if project.status == Status::Pass {
+            writeln!(out, "  {} {}", "✓".green(), project.passed_line())?;
+        }
+        writeln!(out)?;
+    }
+
+    writeln!(out, "{rule}")?;
+    writeln!(
+        out,
+        "Summary: {} Passed | {} Warning | {} Failed | {} Skipped (Elapsed: {})",
+        report.summary.projects_passed.to_string().green(),
+        report.summary.projects_warn.to_string().yellow(),
+        report.summary.projects_failed.to_string().red(),
+        report.summary.projects_skipped,
+        format_elapsed(report.elapsed_ms)
+    )?;
+
+    let total_violations = report.summary.violations_error
+        + report.summary.violations_warn
+        + report.summary.violations_info;
+    if total_violations > 0 {
+        writeln!(
+            out,
+            "Violations: {} error(s), {} warning(s), {} info",
+            report.summary.violations_error,
+            report.summary.violations_warn,
+            report.summary.violations_info
+        )?;
+    }
+    writeln!(out, "Checks executed: {}", report.summary.checks_run)?;
+    Ok(())
+}
+
+fn json(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
+    let encoded = serde_json::to_string_pretty(report).map_err(io::Error::other)?;
+    writeln!(out, "{encoded}")
+}
+
+fn junit(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
+
+    let mut suites = String::new();
+    let mut total_tests = 0usize;
+    let mut total_failures = 0usize;
+    let mut total_skipped = 0usize;
+
+    for project in &report.projects {
+        let (tests, failures, skipped, body) = suite(project);
+        total_tests += tests;
+        total_failures += failures;
+        total_skipped += skipped;
+        suites.push_str(&format!(
+            "  <testsuite name=\"{}\" tests=\"{tests}\" failures=\"{failures}\" errors=\"0\" skipped=\"{skipped}\" time=\"0.000\">\n{body}  </testsuite>\n",
+            escape(project.profile.as_deref().unwrap_or("none"))
+        ));
+    }
+
+    writeln!(
+        out,
+        "<testsuites name=\"lintlint\" tests=\"{total_tests}\" failures=\"{total_failures}\" errors=\"0\" skipped=\"{total_skipped}\" time=\"{:.3}\">",
+        report.elapsed_ms / 1000.0
+    )?;
+    write!(out, "{suites}")?;
+    writeln!(out, "</testsuites>")
+}
+
+fn suite(project: &ProjectReport) -> (usize, usize, usize, String) {
+    let classname = escape(&project.root);
+
+    if project.status == Status::Skipped {
+        let body = format!(
+            "    <testcase classname=\"{classname}\" name=\"profile detection\"><skipped message=\"no profile matched\"/></testcase>\n"
+        );
+        return (1, 0, 1, body);
+    }
+
+    if project.violations.is_empty() {
+        let body = format!(
+            "    <testcase classname=\"{classname}\" name=\"compliance\" time=\"0.000\"/>\n"
+        );
+        return (1, 0, 0, body);
+    }
+
+    let mut tests = 0;
+    let mut failures = 0;
+    let mut body = String::new();
+    for violation in &project.violations {
+        tests += 1;
+        let name = escape(&format!("{}: {}", violation.check, violation.render()));
+        match violation.severity {
+            Severity::Error => {
+                failures += 1;
+                body.push_str(&format!(
+                    "    <testcase classname=\"{classname}\" name=\"{name}\"><failure type=\"error\" message=\"{}\"/></testcase>\n",
+                    escape(&violation.render())
+                ));
+            }
+            Severity::Warn | Severity::Info => {
+                body.push_str(&format!(
+                    "    <testcase classname=\"{classname}\" name=\"{name}\"><system-out>{}</system-out></testcase>\n",
+                    escape(&violation.render())
+                ));
+            }
+        }
+    }
+    (tests, failures, 0, body)
+}
+
+fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
+    for project in &report.projects {
+        for violation in &project.violations {
+            let level = match violation.severity {
+                Severity::Error => "error",
+                Severity::Warn => "warning",
+                Severity::Info => "notice",
+            };
+            let mut properties = Vec::new();
+            if let Some(file) = &violation.file {
+                properties.push(format!(
+                    "file={}",
+                    escape_property(&format!("{}/{}", project.root, file))
+                ));
+            }
+            if let Some(line) = violation.line {
+                properties.push(format!("line={line}"));
+            }
+            properties.push(format!(
+                "title={}",
+                escape_property(&format!(
+                    "lintlint [{}]",
+                    project.profile.as_deref().unwrap_or("no profile")
+                ))
+            ));
+            writeln!(
+                out,
+                "::{level} {}::{}",
+                properties.join(","),
+                escape_data(&format!("{}: {}", project.root, violation.render()))
+            )?;
+        }
+    }
+
+    writeln!(
+        out,
+        "::notice title=lintlint::{} passed, {} warning, {} failed, {} skipped ({} error(s), {} warning(s))",
+        report.summary.projects_passed,
+        report.summary.projects_warn,
+        report.summary.projects_failed,
+        report.summary.projects_skipped,
+        report.summary.violations_error,
+        report.summary.violations_warn
+    )
+}
+
+fn format_elapsed(milliseconds: f64) -> String {
+    if milliseconds < 1000.0 {
+        format!("{milliseconds:.1}ms")
+    } else {
+        format!("{:.2}s", milliseconds / 1000.0)
+    }
+}
+
+fn escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn escape_data(value: &str) -> String {
+    value
+        .replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+fn escape_property(value: &str) -> String {
+    escape_data(value).replace(':', "%3A").replace(',', "%2C")
+}
