@@ -1,0 +1,7 @@
+[project]
+name = "warned-service"
+
+[tool.uv]
+
+[tool.ruff]
+line-length = 100

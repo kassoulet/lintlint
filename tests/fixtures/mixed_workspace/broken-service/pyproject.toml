@@ -1,0 +1,5 @@
+[project]
+name = "broken-service"
+
+[tool.black]
+line-length = 88

@@ -1,0 +1,14 @@
+[profiles.demo]
+description = "One clean project and one whose only findings are in CI"
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.checks]
+require_pre_commit_config = true
+require_ci = true
+required_tools = ["uv", "ruff"]
+forbidden_tools = ["black"]
+required_files = ["README.md", "LICENSE", ".gitignore"]
+
+[profiles.demo.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["ruff check"]

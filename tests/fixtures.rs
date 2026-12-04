@@ -1294,3 +1294,100 @@ fn failing_project_fixture_reports_errors_with_hints() {
         "{report}"
     );
 }
+
+fn project_status(report: &Value, name: &str) -> String {
+    report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| {
+            project["root"]
+                .as_str()
+                .unwrap()
+                .ends_with(&format!("/{name}"))
+        })
+        .unwrap_or_else(|| panic!("missing project {name} in {report}"))["status"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn mixed_workspace_separates_pass_warn_and_fail() {
+    let dir = fixture("mixed_workspace");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+
+    assert_eq!(project_status(&report, "clean-service"), "pass");
+    assert_eq!(project_status(&report, "warned-service"), "warn");
+    assert_eq!(project_status(&report, "broken-service"), "fail");
+    assert_eq!(report["summary"]["projects_passed"], 1);
+    assert_eq!(report["summary"]["projects_warn"], 1);
+    assert_eq!(report["summary"]["projects_failed"], 1);
+
+    let warned = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| {
+            project["root"]
+                .as_str()
+                .unwrap()
+                .ends_with("/warned-service")
+        })
+        .unwrap();
+    let violations = warned["violations"].as_array().unwrap();
+    assert_eq!(violations.len(), 1, "{warned}");
+    assert_eq!(violations[0]["severity"], "warn");
+    assert_eq!(violations[0]["check"], "ci_triggers");
+
+    let broken = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| {
+            project["root"]
+                .as_str()
+                .unwrap()
+                .ends_with("/broken-service")
+        })
+        .unwrap();
+    assert!(
+        broken["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|violation| violation["severity"] == "error"),
+        "{broken}"
+    );
+}
+
+#[test]
+fn category_workspace_skips_ci_findings() {
+    let dir = fixture("category_workspace");
+
+    let failing = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(failing.status.code(), Some(1));
+    let report = json(&failing);
+    assert_eq!(project_status(&report, "clean-service"), "pass");
+    assert_eq!(project_status(&report, "broken-ci-service"), "fail");
+    assert_eq!(report["summary"]["violations_error"], 1);
+
+    let skipped = run(
+        &["scan", ".", "--skip", "ci", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(
+        skipped.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&skipped.stderr)
+    );
+    let report = json(&skipped);
+    assert_eq!(project_status(&report, "clean-service"), "pass");
+    assert_eq!(project_status(&report, "broken-ci-service"), "pass");
+    assert_eq!(report["summary"]["violations_error"], 0);
+    assert_eq!(report["summary"]["violations_warn"], 0);
+}

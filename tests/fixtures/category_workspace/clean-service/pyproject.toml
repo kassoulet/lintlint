@@ -1,0 +1,7 @@
+[project]
+name = "clean-service"
+
+[tool.uv]
+
+[tool.ruff]
+line-length = 100

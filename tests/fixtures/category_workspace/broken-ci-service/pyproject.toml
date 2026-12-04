@@ -1,0 +1,7 @@
+[project]
+name = "broken-ci-service"
+
+[tool.uv]
+
+[tool.ruff]
+line-length = 100
