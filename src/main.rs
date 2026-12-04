@@ -4,6 +4,7 @@ mod cli;
 mod config;
 mod diff;
 mod fix;
+mod html;
 mod profile;
 mod report;
 mod reporter;
@@ -116,6 +117,11 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         fresh.refresh_summary();
         apply_baseline(&mut fresh, args.baseline.as_deref())?;
         report = fresh;
+    }
+
+    if let Some(path) = &args.html {
+        html::write(&report, path)
+            .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
     }
 
     let colorize = args.format == OutputFormat::Human

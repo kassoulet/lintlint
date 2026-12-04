@@ -1,0 +1,527 @@
+//! Self-contained HTML report: a short synthesis per project, with the
+//! findings behind it available in expandable details.
+//!
+//! Everything is rendered from the in-memory [`WorkspaceReport`], so the file
+//! describes the same run as the human and JSON output. There are no external
+//! assets and no scripts, so the file opens from disk and can be attached to a
+//! CI run.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use crate::report::{ProjectReport, Severity, StarBlocker, Status, Violation, WorkspaceReport};
+
+const CSS: &str = r#":root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #17191d;
+  --muted: #5c6470;
+  --line: #e2e5ea;
+  --card: #f6f7f9;
+  --pass: #1a7f37;
+  --warn: #9a6700;
+  --fail: #cf222e;
+  --skip: #6e7781;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --line: #21262d;
+    --card: #161b22;
+    --pass: #3fb950;
+    --warn: #d29922;
+    --fail: #f85149;
+    --skip: #8b949e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  max-width: 76rem;
+  padding: 2rem 1.25rem 4rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1 { margin: 0; font-size: 1.5rem; }
+h2 { font-size: 1.1rem; margin: 0 0 0.9rem; }
+h4 { margin: 1.2rem 0 0.4rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+p { margin: 0.4rem 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+.version { color: var(--muted); font-weight: 400; }
+.target { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.muted { color: var(--muted); }
+header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem; }
+.summary { margin-bottom: 1.5rem; }
+.tiles { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.6rem; }
+.tile {
+  display: flex; flex-direction: column; gap: 0.1rem;
+  min-width: 6.5rem; padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line); border-radius: 0.5rem; background: var(--card);
+}
+.tile .count { font-size: 1.5rem; font-weight: 650; line-height: 1.1; }
+.tile .label { font-size: 0.8rem; color: var(--muted); }
+.tile.pass .count { color: var(--pass); }
+.tile.warn .count { color: var(--warn); }
+.tile.fail .count { color: var(--fail); }
+.tile.skip .count { color: var(--skip); }
+.meta { color: var(--muted); font-size: 0.88rem; }
+.projects { display: flex; flex-direction: column; gap: 0.6rem; }
+details.project {
+  border: 1px solid var(--line); border-radius: 0.5rem; background: var(--card);
+}
+details.project > summary {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.6rem;
+  padding: 0.7rem 0.9rem; cursor: pointer;
+}
+details.project > summary::marker { color: var(--muted); }
+details.project[open] > summary { border-bottom: 1px solid var(--line); }
+.pill {
+  padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid currentColor;
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em;
+}
+.pill.pass { color: var(--pass); }
+.pill.warn { color: var(--warn); }
+.pill.fail { color: var(--fail); }
+.pill.skip { color: var(--skip); }
+.path { font-weight: 600; word-break: break-all; }
+.tag {
+  padding: 0.05rem 0.4rem; border: 1px solid var(--line); border-radius: 0.3rem;
+  font-size: 0.75rem; color: var(--muted); background: var(--bg);
+}
+.synthesis { flex: 1 1 20rem; color: var(--muted); font-size: 0.88rem; }
+.body { padding: 0.2rem 0.9rem 0.9rem; }
+.sev { font-weight: 700; font-size: 0.8rem; text-transform: uppercase; }
+.sev.fail { color: var(--fail); }
+.sev.warn { color: var(--warn); }
+.sev.info { color: var(--skip); }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th {
+  text-align: left; padding: 0.4rem 0.5rem; font-size: 0.76rem;
+  text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--muted); border-bottom: 1px solid var(--line);
+}
+td { padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+.hint { color: var(--muted); font-size: 0.85rem; margin-top: 0.15rem; }
+ul { margin: 0.2rem 0; padding-left: 1.2rem; }
+li { margin: 0.15rem 0; }
+footer { margin-top: 2rem; font-size: 0.82rem; }
+"#;
+
+/// Write a standalone HTML report to `path`, creating missing directories.
+pub fn write(report: &WorkspaceReport, path: &Path) -> io::Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, render(report))
+}
+
+/// Render the report as one self-contained HTML document.
+pub fn render(report: &WorkspaceReport) -> String {
+    let mut html = String::new();
+    html.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n");
+    html.push_str("<meta charset=\"utf-8\">\n");
+    html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    html.push_str(&format!(
+        "<title>lintlint report - {}</title>\n<style>\n{CSS}</style>\n</head>\n<body>\n",
+        escape(&report.target)
+    ));
+
+    html.push_str("<header>\n");
+    html.push_str(&format!(
+        "<h1>lintlint <span class=\"version\">v{}</span></h1>\n<p class=\"target\">{}</p>\n",
+        escape(&report.version),
+        escape(&report.target)
+    ));
+    if let Some(source) = &report.config_source {
+        html.push_str(&format!(
+            "<p class=\"muted\">Config: {}</p>\n",
+            escape(source)
+        ));
+    }
+    html.push_str("</header>\n<main>\n");
+
+    html.push_str("<section class=\"summary\">\n");
+    html.push_str(&format!(
+        "<h2>{} project{}</h2>\n<div class=\"tiles\">\n",
+        report.projects.len(),
+        if report.projects.len() == 1 { "" } else { "s" }
+    ));
+    for (label, count, class) in [
+        ("passed", report.summary.projects_passed, "pass"),
+        ("warning", report.summary.projects_warn, "warn"),
+        ("failed", report.summary.projects_failed, "fail"),
+        ("skipped", report.summary.projects_skipped, "skip"),
+    ] {
+        html.push_str(&format!(
+            "<div class=\"tile {class}\"><span class=\"count\">{count}</span><span class=\"label\">{label}</span></div>\n"
+        ));
+    }
+    html.push_str("</div>\n");
+    html.push_str(&format!(
+        "<p class=\"meta\">{} error(s) · {} warning(s) · {} info · {} check(s) executed · {}</p>\n",
+        report.summary.violations_error,
+        report.summary.violations_warn,
+        report.summary.violations_info,
+        report.summary.checks_run,
+        elapsed(report.elapsed_ms)
+    ));
+    if let Some(baseline) = &report.baseline {
+        html.push_str(&format!(
+            "<p class=\"meta\">Baseline <code>{}</code>: {} known violation(s) suppressed, {} resolved</p>\n",
+            escape(&baseline.path),
+            baseline.suppressed,
+            baseline.resolved.len()
+        ));
+    }
+    if report.summary.fixes_planned > 0 {
+        html.push_str(&format!(
+            "<p class=\"meta\">Fixes: {} planned · {} applied</p>\n",
+            report.summary.fixes_planned, report.summary.fixes_applied
+        ));
+    }
+    html.push_str("</section>\n<section class=\"projects\">\n");
+
+    for project in &report.projects {
+        render_project(project, &mut html);
+    }
+
+    html.push_str("</section>\n</main>\n");
+    html.push_str(&format!(
+        "<footer class=\"muted\">Generated by lintlint v{}.</footer>\n</body>\n</html>\n",
+        escape(&report.version)
+    ));
+    html
+}
+
+fn render_project(project: &ProjectReport, html: &mut String) {
+    let class = status_class(project.status);
+    html.push_str("<details class=\"project\">\n<summary>\n");
+    html.push_str(&format!(
+        "<span class=\"pill {class}\">{}</span>\n",
+        status_label(project.status)
+    ));
+    html.push_str(&format!(
+        "<span class=\"path\">{}</span>\n",
+        escape(&project.root)
+    ));
+    if let Some(profile) = &project.profile {
+        html.push_str(&format!("<span class=\"tag\">{}</span>\n", escape(profile)));
+    }
+    html.push_str(&format!(
+        "<span class=\"synthesis\">{}</span>\n</summary>\n<div class=\"body\">\n",
+        escape(&synthesis(project))
+    ));
+
+    let mut meta = Vec::new();
+    if let Some(parent) = &project.parent {
+        meta.push(format!("sub-project of <code>{}</code>", escape(parent)));
+    }
+    if let Some(mode) = project.sha_pin_mode {
+        meta.push(format!("SHA pins: {}", mode.human()));
+    }
+    if let Some(detail) = &project.detail {
+        meta.push(escape(detail));
+    }
+    if project.suppressed > 0 {
+        meta.push(format!(
+            "{} suppressed by inline annotations",
+            project.suppressed
+        ));
+    }
+    if !meta.is_empty() {
+        html.push_str(&format!("<p class=\"meta\">{}</p>\n", meta.join(" · ")));
+    }
+
+    render_stars(project, html);
+    render_violations(project, html);
+    render_fixes(project, html);
+
+    html.push_str("</div>\n</details>\n");
+}
+
+fn render_stars(project: &ProjectReport, html: &mut String) {
+    let Some(stars) = &project.stars else {
+        return;
+    };
+    html.push_str(&format!(
+        "<p><strong>{}</strong> of <strong>{}</strong> stars ({}; target {})</p>\n",
+        stars.achieved,
+        stars.target,
+        escape(&stars.name),
+        escape(&stars.target_name)
+    ));
+    for level in (stars.achieved + 1)..=stars.target {
+        let blockers: Vec<&StarBlocker> = stars
+            .blockers
+            .iter()
+            .filter(|blocker| blocker.star == level)
+            .collect();
+        if blockers.is_empty() {
+            continue;
+        }
+        html.push_str(&format!(
+            "<div class=\"blockers\">\n<h4>Missing for {} star tier</h4>\n<ul>\n",
+            "★".repeat(usize::from(level))
+        ));
+        for blocker in blockers {
+            html.push_str(&format!(
+                "<li><span class=\"sev {}\">{}</span> {}</li>\n",
+                severity_class(blocker.severity),
+                severity_label(blocker.severity),
+                escape(&blocker.render())
+            ));
+        }
+        html.push_str("</ul>\n</div>\n");
+    }
+}
+
+fn render_violations(project: &ProjectReport, html: &mut String) {
+    if project.violations.is_empty() {
+        html.push_str("<p class=\"muted\">No violations.</p>\n");
+        return;
+    }
+
+    html.push_str(
+        "<table>\n<thead><tr><th>Severity</th><th>Check</th><th>Finding</th></tr></thead>\n<tbody>\n",
+    );
+    for violation in &project.violations {
+        html.push_str(&format!(
+            "<tr><td><span class=\"sev {}\">{}</span></td><td><code>{}</code></td><td>{}{}</td></tr>\n",
+            severity_class(violation.severity),
+            severity_label(violation.severity),
+            escape(&violation.check),
+            escape(&violation.render()),
+            hint(violation)
+        ));
+    }
+    html.push_str("</tbody>\n</table>\n");
+}
+
+fn render_fixes(project: &ProjectReport, html: &mut String) {
+    if project.fixes.is_empty() {
+        return;
+    }
+    html.push_str("<h4>Remediation</h4>\n<ul>\n");
+    for action in &project.fixes {
+        html.push_str(&format!(
+            "<li><span class=\"tag\">{}</span> {} <span class=\"muted\">({})</span></li>\n",
+            escape(action.risk.label()),
+            escape(&action.description),
+            if action.applied { "applied" } else { "planned" }
+        ));
+    }
+    html.push_str("</ul>\n");
+}
+
+fn hint(violation: &Violation) -> String {
+    match &violation.hint {
+        Some(hint) => format!("<div class=\"hint\">→ {}</div>", escape(hint)),
+        None => String::new(),
+    }
+}
+
+/// One short sentence per project: what the run found, the star level and the
+/// single most useful next step.
+fn synthesis(project: &ProjectReport) -> String {
+    if project.status == Status::Skipped {
+        return project
+            .violations
+            .first()
+            .map(|violation| violation.message.clone())
+            .unwrap_or_else(|| "no profile matched".to_string());
+    }
+
+    let errors = count(project, Severity::Error);
+    let warnings = count(project, Severity::Warn);
+    let infos = count(project, Severity::Info);
+
+    let mut parts = Vec::new();
+    if errors + warnings == 0 {
+        parts.push(format!("all {} checks passed", project.checks_run));
+    } else {
+        let mut findings = Vec::new();
+        for (count, noun) in [(errors, "error"), (warnings, "warning"), (infos, "info")] {
+            if count > 0 {
+                findings.push(format!(
+                    "{count} {noun}{}",
+                    if count == 1 { "" } else { "s" }
+                ));
+            }
+        }
+        parts.push(findings.join(", "));
+        let checks = failing_checks(project);
+        if !checks.is_empty() {
+            parts.push(format!("in {}", checks.join(", ")));
+        }
+    }
+    if let Some(stars) = &project.stars {
+        parts.push(format!("{} of {} stars", stars.achieved, stars.target));
+    }
+    if project.suppressed > 0 {
+        parts.push(format!("{} suppressed", project.suppressed));
+    }
+
+    let mut text = parts.join(" · ");
+    if project.status != Status::Pass {
+        let next = project
+            .stars
+            .as_ref()
+            .and_then(|stars| stars.blockers.iter().min_by_key(|blocker| blocker.star))
+            .map(StarBlocker::render)
+            .or_else(|| project.violations.first().map(Violation::render));
+        if let Some(next) = next {
+            text.push_str(&format!(" · next: {next}"));
+        }
+    }
+    text
+}
+
+fn count(project: &ProjectReport, severity: Severity) -> usize {
+    project
+        .violations
+        .iter()
+        .filter(|violation| violation.severity == severity)
+        .count()
+}
+
+/// Distinct checks with findings, keeping the synthesis to one short line.
+fn failing_checks(project: &ProjectReport) -> Vec<String> {
+    let mut checks: Vec<&str> = project
+        .violations
+        .iter()
+        .map(|violation| violation.check.as_str())
+        .collect();
+    checks.sort_unstable();
+    checks.dedup();
+    let total = checks.len();
+    checks.truncate(3);
+    let mut checks: Vec<String> = checks.into_iter().map(str::to_string).collect();
+    if total > checks.len() {
+        checks.push(format!("+{} more", total - checks.len()));
+    }
+    checks
+}
+
+fn status_label(status: Status) -> &'static str {
+    match status {
+        Status::Pass => "PASS",
+        Status::Warn => "WARN",
+        Status::Fail => "FAIL",
+        Status::Skipped => "SKIP",
+    }
+}
+
+fn status_class(status: Status) -> &'static str {
+    match status {
+        Status::Pass => "pass",
+        Status::Warn => "warn",
+        Status::Fail => "fail",
+        Status::Skipped => "skip",
+    }
+}
+
+fn severity_label(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warn => "warn",
+        Severity::Info => "info",
+    }
+}
+
+fn severity_class(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "fail",
+        Severity::Warn => "warn",
+        Severity::Info => "info",
+    }
+}
+
+fn elapsed(milliseconds: f64) -> String {
+    if milliseconds < 1000.0 {
+        format!("{milliseconds:.1}ms")
+    } else {
+        format!("{:.2}s", milliseconds / 1000.0)
+    }
+}
+
+fn escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project(status: Status, root: &str) -> ProjectReport {
+        ProjectReport {
+            root: root.to_string(),
+            profile: Some("demo".to_string()),
+            sha_pin_mode: None,
+            description: None,
+            parent: None,
+            status,
+            checks_run: 3,
+            suppressed: 0,
+            detail: None,
+            stars: None,
+            violations: Vec::new(),
+            fixes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn synthesis_reports_a_clean_run() {
+        assert_eq!(
+            synthesis(&project(Status::Pass, "web")),
+            "all 3 checks passed"
+        );
+    }
+
+    #[test]
+    fn synthesis_names_the_next_finding() {
+        let mut failing = project(Status::Fail, "web");
+        failing.violations.push(
+            Violation::new("hooks", Severity::Error, "Git hook missing: pre-commit")
+                .with_file(".git/hooks/pre-commit"),
+        );
+        assert_eq!(
+            synthesis(&failing),
+            "1 error · in hooks · next: Git hook missing: pre-commit (.git/hooks/pre-commit)"
+        );
+    }
+
+    #[test]
+    fn render_escapes_findings_and_uses_details() {
+        let mut failing = project(Status::Fail, "web<script>");
+        failing
+            .violations
+            .push(Violation::new("hooks", Severity::Error, "Git hook missing"));
+        let report = WorkspaceReport::new(None, "/tmp/ws".to_string(), 4.0, vec![failing]);
+        let html = render(&report);
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(html.contains("<details class=\"project\">"));
+        assert!(html.contains("web&lt;script&gt;"));
+        assert!(!html.contains("web<script>"));
+        assert!(html.contains("Git hook missing"));
+        assert!(html.contains("check(s) executed"));
+    }
+}

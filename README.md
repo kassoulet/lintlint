@@ -50,8 +50,8 @@ lintlint scan ~/projects --fix --fix-only hooks,gitignore
 # Compare toolchains and hook setups across a workspace
 lintlint workspace-report ~/projects --format json
 
-# Print the JSON report schema for agent tooling
-lintlint scan . --json-schema
+# Write a self-contained HTML report with a synthesis per project
+lintlint scan . --html report.html
 
 # List the profiles available in the resolved configuration
 lintlint profile list
@@ -79,6 +79,7 @@ lintlint profile list python-rs
 | `--dry-run` | Preview the planned fixes without writing anything |
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
+| `--html <PATH>` | Write a self-contained HTML report: a short synthesis per project, with the findings in expandable details |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 

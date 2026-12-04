@@ -3316,3 +3316,26 @@ detect_all = ["Cargo.toml"]
         "Cargo.toml.orig is not a stray file: {report}"
     );
 }
+
+#[test]
+fn html_report_has_a_synthesis_and_expandable_details() {
+    let dir = workspace();
+    let repo = dir.path().join("web-engine");
+    compliant_project(&repo);
+    fs::remove_file(repo.join("LICENSE")).unwrap();
+
+    let output = run(&["scan", ".", "--html", "out/report.html"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("WARN"), "stdout: {stdout}");
+
+    let html = fs::read_to_string(dir.path().join("out/report.html")).unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
+    assert!(html.contains("<details class=\"project\">"), "{html}");
+    assert!(html.contains("<summary>"), "{html}");
+    assert!(html.contains("web-engine"), "{html}");
+    assert!(html.contains("1 warning"), "{html}");
+    assert!(html.contains("File missing: LICENSE"), "{html}");
+}

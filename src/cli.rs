@@ -116,6 +116,10 @@ pub struct ScanArgs {
     #[arg(long, value_enum, value_delimiter = ',', value_name = "ACTIONS")]
     pub skip_fix: Option<Vec<FixCategory>>,
 
+    /// Write a self-contained HTML report to this file
+    #[arg(long, value_name = "PATH")]
+    pub html: Option<PathBuf>,
+
     /// Print the JSON report schema and exit
     #[arg(long)]
     pub json_schema: bool,
@@ -194,6 +198,7 @@ impl BaselineArgs {
             dry_run: false,
             fix_only: None,
             skip_fix: None,
+            html: None,
             json_schema: false,
             verbose: self.verbose,
         }
@@ -251,6 +256,7 @@ impl WorkspaceArgs {
             dry_run: false,
             fix_only: None,
             skip_fix: None,
+            html: None,
             json_schema: false,
             verbose: self.verbose,
         }
