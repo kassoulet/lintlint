@@ -2045,6 +2045,42 @@ required_files = [".gitignore"]
 }
 
 #[test]
+fn workspace_members_share_the_root_gitignore_entries() {
+    const CONFIG: &str = r#"
+[profiles.packages]
+detect_any = ["package.json"]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("package.json"),
+        "{\"name\": \"root\", \"private\": true, \"workspaces\": [\"packages/*\"]}\n",
+    );
+    write(&dir.path().join(".gitignore"), "node_modules/\n");
+    write(
+        &dir.path().join("packages/shared/package.json"),
+        "{\"name\": \"shared\"}\n",
+    );
+    // A member's own `.gitignore` adds to the root's rules rather than
+    // replacing them.
+    write(
+        &dir.path().join("packages/other/package.json"),
+        "{\"name\": \"other\"}\n",
+    );
+    write(&dir.path().join("packages/other/.gitignore"), "dist/\n");
+
+    let output = run(
+        &["scan", ".", "--only", "hygiene", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 3, "report: {report}");
+    for project in projects {
+        assert_eq!(project["status"], "pass", "{}: {project}", project["root"]);
+    }
+}
+
+#[test]
 fn a_nested_project_reports_its_own_stray_files() {
     const CONFIG: &str = r#"
 [profiles.any]

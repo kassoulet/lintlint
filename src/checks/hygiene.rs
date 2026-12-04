@@ -20,8 +20,18 @@ pub fn check(
     settings: &Settings,
     nested_roots: &[PathBuf],
     gitignore_required: bool,
+    workspace_root: Option<&Path>,
 ) -> Vec<Violation> {
     let mut violations = Vec::new();
+
+    // A workspace member also obeys the workspace root's `.gitignore`, which
+    // git applies to every path below it. Samples are resolved from the
+    // workspace root so anchored patterns keep their meaning.
+    let inherited = workspace_root.and_then(|workspace| {
+        let relative = root.strip_prefix(workspace).ok()?.to_path_buf();
+        let matcher = gitignore_matcher(workspace)?;
+        Some((relative, matcher))
+    });
 
     // Sample paths, not patterns: the entry counts when the sample is ignored,
     // so `/target`, `*.py[cod]` and `**/node_modules` all satisfy the check.
@@ -45,7 +55,7 @@ pub fn check(
     match gitignore_matcher(root) {
         Some(matcher) => {
             for (sample, entry, reason) in expected {
-                if ignored_by(&matcher, sample) {
+                if ignored_by(&matcher, sample) || inherited_ignores(&inherited, sample) {
                     continue;
                 }
                 violations.push(Violation::new(
@@ -103,6 +113,14 @@ pub fn is_ignored(root: &Path, path: &str) -> bool {
         return false;
     };
     ignored_by(&matcher, path)
+}
+
+/// Whether the enclosing workspace root's `.gitignore` ignores a sample.
+fn inherited_ignores(inherited: &Option<(PathBuf, Gitignore)>, sample: &str) -> bool {
+    let Some((relative, matcher)) = inherited else {
+        return false;
+    };
+    ignored_by(matcher, &relative.join(sample).to_string_lossy())
 }
 
 /// Whether `path` or any of its parent directories is ignored.

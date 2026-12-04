@@ -228,6 +228,7 @@ pub fn analyze(
             settings,
             &layout.nested,
             gitignore_required,
+            layout.workspace.as_deref(),
         ));
     }
 
