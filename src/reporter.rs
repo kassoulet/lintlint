@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use clap::ValueEnum;
 use colored::Colorize;
 
-use crate::report::{ProjectReport, Severity, Status, WorkspaceReport};
+use crate::report::{ProjectReport, Severity, Status, Violation, WorkspaceReport};
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputFormat {
@@ -65,17 +65,21 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             }
         )?;
 
-        for violation in &project.violations {
+        for (violation, lines) in grouped_violations(project) {
+            let mut rendered = violation.render();
+            let more: Vec<String> = lines.iter().skip(1).map(usize::to_string).collect();
+            if !more.is_empty() {
+                let noun = if more.len() == 1 { "line" } else { "lines" };
+                rendered.push_str(&format!(
+                    " (+{} more on {noun} {})",
+                    more.len(),
+                    more.join(", ")
+                ));
+            }
             let (icon, message) = match violation.severity {
-                Severity::Error => ("✗".red().to_string(), violation.render().red().to_string()),
-                Severity::Warn => (
-                    "⚠".yellow().to_string(),
-                    violation.render().yellow().to_string(),
-                ),
-                Severity::Info => (
-                    "ℹ".dimmed().to_string(),
-                    violation.render().dimmed().to_string(),
-                ),
+                Severity::Error => ("✗".red().to_string(), rendered.red().to_string()),
+                Severity::Warn => ("⚠".yellow().to_string(), rendered.yellow().to_string()),
+                Severity::Info => ("ℹ".dimmed().to_string(), rendered.dimmed().to_string()),
             };
             writeln!(out, "  {icon} {message}")?;
         }
@@ -152,6 +156,35 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
     }
     writeln!(out, "Checks executed: {}", report.summary.checks_run)?;
     Ok(())
+}
+
+/// Human output only: repeated `forbidden_tools` findings for the same tool,
+/// file and severity collapse into one line listing the remaining line numbers.
+/// The report model keeps a violation per line, so JSON, annotations and
+/// per-line suppressions stay exact.
+fn grouped_violations(project: &ProjectReport) -> Vec<(&Violation, Vec<usize>)> {
+    let mut groups: Vec<(&Violation, Vec<usize>)> = Vec::new();
+    for violation in &project.violations {
+        if violation.check == "forbidden_tools" {
+            if let Some((_, lines)) = groups.iter_mut().find(|(first, _)| {
+                first.severity == violation.severity
+                    && first.message == violation.message
+                    && first.file == violation.file
+            }) {
+                if let Some(line) = violation.line {
+                    if !lines.contains(&line) {
+                        lines.push(line);
+                    }
+                }
+                continue;
+            }
+            let lines = violation.line.into_iter().collect();
+            groups.push((violation, lines));
+        } else {
+            groups.push((violation, Vec::new()));
+        }
+    }
+    groups
 }
 
 fn json(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {

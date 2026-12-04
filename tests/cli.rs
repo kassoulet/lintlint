@@ -1783,6 +1783,45 @@ forbidden_tools = ["black"]
 }
 
 #[test]
+fn repeated_forbidden_tool_lines_are_grouped_in_the_human_report() {
+    const CONFIG: &str = r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.checks]
+forbidden_tools = ["black"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nblack = true\nblack = true  # lintlint-ignore: forbidden_tools -- tracked\n\nblack = true\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "tokens"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    assert_eq!(stdout.matches("Forbidden tool detected").count(), 1);
+    assert!(
+        stdout
+            .contains("Forbidden tool detected: \"black\" (pyproject.toml:3) (+1 more on line 6)"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("Suppressed: 1"), "stdout: {stdout}");
+
+    // The machine-readable report keeps one finding per surviving line.
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let violations = report["projects"][0]["violations"].as_array().unwrap();
+    assert_eq!(violations.len(), 2, "report: {report}");
+    assert_eq!(violations[0]["line"], 3, "report: {report}");
+    assert_eq!(violations[1]["line"], 6, "report: {report}");
+}
+
+#[test]
 fn job_level_permissions_satisfy_the_permission_check() {
     const CONFIG: &str = r#"
 [profiles.ci]

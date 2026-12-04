@@ -366,6 +366,10 @@ Violations: 3 error(s), 0 warning(s), 0 info
 Checks executed: 24
 ```
 
+Repeated `forbidden_tools` hits for the same tool and file are shown once in
+the human report, with the remaining line numbers appended; JSON still carries
+one finding per line so each can be suppressed or baselined separately.
+
 * `json` emits a stable document with `schema_version`, `tool`, `version`,
   `config_source`, `target`, `summary` and one entry per project (with `status`,
   `profile`, `checks_run`, `violations` carrying `check`, `severity`, `message`,
