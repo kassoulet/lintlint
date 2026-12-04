@@ -56,9 +56,13 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         };
         writeln!(
             out,
-            "[{label}] {} (Profile: {})",
+            "[{label}] {} (Profile: {}{})",
             project.root,
-            project.profile.as_deref().unwrap_or("none")
+            project.profile.as_deref().unwrap_or("none"),
+            match &project.parent {
+                Some(parent) => format!(", sub-project of {parent}"),
+                None => String::new(),
+            }
         )?;
 
         for violation in &project.violations {
@@ -103,6 +107,25 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             report.summary.violations_error,
             report.summary.violations_warn,
             report.summary.violations_info
+        )?;
+    }
+    if let Some(baseline) = &report.baseline {
+        writeln!(
+            out,
+            "Baseline: {} ({} known violation(s) suppressed, {} resolved)",
+            baseline.path,
+            baseline.suppressed,
+            baseline.resolved.len()
+        )?;
+        for resolved in &baseline.resolved {
+            writeln!(out, "  {} Resolved: {resolved}", "✓".green())?;
+        }
+    }
+    if report.summary.violations_suppressed > 0 {
+        writeln!(
+            out,
+            "Suppressed: {} inline lintlint-ignore annotation(s)",
+            report.summary.violations_suppressed
         )?;
     }
     writeln!(out, "Checks executed: {}", report.summary.checks_run)?;

@@ -9,6 +9,8 @@ use crate::config::{Result, Settings};
 
 pub struct Project {
     pub root: PathBuf,
+    /// Outer project root when this project lives inside another one (monorepo).
+    pub parent: Option<PathBuf>,
 }
 
 /// Directory names that are never traversed. `.git` is always pruned: its
@@ -22,6 +24,9 @@ pub fn ignore_set(settings: &Settings) -> HashSet<String> {
 /// Walk `target` and return every directory that looks like a project root,
 /// sorted by path. `.gitignore` rules are respected and heavy build
 /// directories are pruned.
+///
+/// The walk never stops at a repository root: sub-projects inside a monorepo
+/// are discovered too, and their enclosing project root is recorded.
 pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Result<Vec<Project>> {
     let root = target
         .canonicalize()
@@ -53,7 +58,7 @@ pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Resul
         }
     });
 
-    let mut projects = Vec::new();
+    let mut roots: Vec<PathBuf> = Vec::new();
     for entry in walker.build() {
         let entry = match entry {
             Ok(entry) => entry,
@@ -67,19 +72,34 @@ pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Resul
             continue;
         }
         let dir = entry.path();
-        let found: Vec<String> = markers
+        if markers
             .iter()
-            .filter(|marker| dir.join(marker.as_str()).exists())
-            .cloned()
-            .collect();
-        if !found.is_empty() {
-            projects.push(Project {
-                root: dir.to_path_buf(),
-            });
+            .any(|marker| dir.join(marker.as_str()).exists())
+        {
+            roots.push(dir.to_path_buf());
         }
     }
 
-    projects.sort_by(|left, right| left.root.cmp(&right.root));
-    projects.dedup_by(|left, right| left.root == right.root);
-    Ok(projects)
+    roots.sort();
+    roots.dedup();
+
+    // Boundary precedence: a project inside another project root records it so
+    // reports distinguish the workspace root from a specific sub-project.
+    let parents: Vec<Option<PathBuf>> = (0..roots.len())
+        .map(|index| {
+            roots
+                .iter()
+                .filter(|candidate| {
+                    **candidate != roots[index] && roots[index].starts_with(candidate)
+                })
+                .max_by_key(|candidate| candidate.components().count())
+                .cloned()
+        })
+        .collect();
+
+    Ok(roots
+        .into_iter()
+        .zip(parents)
+        .map(|(root, parent)| Project { root, parent })
+        .collect())
 }

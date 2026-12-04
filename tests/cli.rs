@@ -76,9 +76,40 @@ fn compliant_project(root: &Path) {
 }
 
 fn workspace() -> TempDir {
+    workspace_with(CONFIG)
+}
+
+fn workspace_with(config: &str) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
-    write(&dir.path().join(".lintlint.toml"), CONFIG);
+    write(&dir.path().join(".lintlint.toml"), config);
     dir
+}
+
+fn git_available() -> bool {
+    Command::new("git")
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn git(args: &[&str], cwd: &Path) {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .env("GIT_AUTHOR_NAME", "lintlint")
+        .env("GIT_AUTHOR_EMAIL", "lintlint@example.com")
+        .env("GIT_COMMITTER_NAME", "lintlint")
+        .env("GIT_COMMITTER_EMAIL", "lintlint@example.com")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .expect("failed to run git");
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -218,4 +249,557 @@ fn forbidden_token_ignores_partial_words() {
         !stdout.contains("Forbidden tool detected"),
         "blacken-docs must not trigger the black rule: {stdout}"
     );
+}
+
+const DEPS_CONFIG: &str = r#"
+[profiles.deps]
+detect_all = ["Cargo.toml"]
+
+[profiles.deps.checks]
+require_lockfile = true
+forbid_wildcard_deps = true
+"#;
+
+const PARITY_CONFIG: &str = r#"
+[profiles.parity]
+detect_all = ["pyproject.toml"]
+
+[profiles.parity.checks]
+check_ci_hook_parity = true
+required_hook_stages = ["pre-push"]
+"#;
+
+const WORKSPACE_CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+
+[profiles.crate.checks]
+check_workspace_deps = true
+"#;
+
+fn root_names(report: &Value) -> Vec<String> {
+    report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|project| project["root"].as_str())
+        .map(|root| {
+            Path::new(root)
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[test]
+fn dependency_audit_flags_wildcards_and_lockfiles() {
+    let dir = workspace_with(DEPS_CONFIG);
+    let repo = dir.path().join("crate");
+    write(
+        &repo.join("Cargo.toml"),
+        "[package]\nname = \"crate\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"*\"\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "deps"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Dependency \"serde\" uses an unbounded version specifier: \"*\""),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("Missing lockfile"), "stdout: {stdout}");
+
+    write(&repo.join("Cargo.lock"), "version = 3\n");
+    write(&repo.join(".gitignore"), "Cargo.lock\n");
+
+    let output = run(&["scan", ".", "--only", "deps"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Lockfile is ignored by .gitignore: Cargo.lock"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn workspace_members_must_inherit_workspace_dependencies() {
+    let dir = workspace_with(WORKSPACE_CONFIG);
+    let repo = dir.path().join("workspace");
+    write(
+        &repo.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\nserde = \"1.0\"\n",
+    );
+    write(
+        &repo.join("crates/api/Cargo.toml"),
+        "[package]\nname = \"api\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"0.9\"\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "deps"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Workspace member pins \"serde\" to \"0.9\""),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("workspace = true"), "stdout: {stdout}");
+}
+
+#[test]
+fn hook_ci_parity_and_action_hygiene() {
+    let dir = workspace_with(PARITY_CONFIG);
+    let repo = dir.path().join("web");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"web\"\n");
+    write(
+        &repo.join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: local\n    hooks:\n      - id: black\n        entry: black\n        language: system\n",
+    );
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  lint:\n    runs-on: ubuntu-18.04\n    steps:\n      - uses: actions/checkout@main\n      - run: ruff check .\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Hook/CI parity: \"black\" is configured in .pre-commit-config.yaml"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("Hook/CI parity: \"ruff\" runs in CI"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("Third-party action is not pinned: \"actions/checkout@main\""),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("Deprecated runner label: \"ubuntu-18.04\""),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("Hook stage \"pre-push\" is not registered"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn nested_projects_record_their_parent() {
+    const CONFIG: &str = r#"
+[profiles.workspace]
+detect_all = [".git"]
+
+[profiles.workspace.checks]
+
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+
+[profiles.crate.checks]
+"#;
+    let dir = workspace_with(CONFIG);
+    let outer = dir.path().join("outer");
+    write(&outer.join(".git/config"), "");
+    write(
+        &outer.join("inner/Cargo.toml"),
+        "[package]\nname = \"inner\"\nversion = \"0.1.0\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2);
+
+    let inner = projects
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/inner"))
+        .expect("nested project missing");
+    assert_eq!(inner["profile"], "crate");
+    let parent = inner["parent"].as_str().expect("parent missing");
+    assert!(parent.ends_with("/outer"), "parent: {parent}");
+}
+
+#[test]
+fn inline_suppressions_need_a_reason() {
+    let dir = workspace();
+    let repo = dir.path().join("web-engine");
+    compliant_project(&repo);
+    write(
+        &repo.join("ruff.toml"),
+        "# lintlint-ignore: forbidden_tools -- tracked in issue 42\nblack = true\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["status"], "pass");
+    assert_eq!(report["projects"][0]["suppressed"], 1);
+    assert_eq!(report["summary"]["violations_suppressed"], 1);
+
+    write(
+        &repo.join("ruff.toml"),
+        "# lintlint-ignore: forbidden_tools\nblack = true\n",
+    );
+    let output = run(&["scan", ".", "--only", "tokens"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Invalid lintlint-ignore annotation"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("non-empty reason"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Forbidden tool detected: \"black\""),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn baseline_command_records_and_suppresses_findings() {
+    let dir = workspace();
+    let repo = dir.path().join("web-engine");
+    compliant_project(&repo);
+    fs::remove_file(repo.join("LICENSE")).unwrap();
+
+    let created = run(&["baseline", ".", "--output", "baseline.json"], dir.path());
+    assert_eq!(
+        created.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("baseline.json")).unwrap())
+            .unwrap();
+    let entries = stored["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "entries: {stored}");
+    assert_eq!(entries[0]["project"], "web-engine");
+    assert_eq!(entries[0]["check"], "required_files");
+
+    let scan = run(
+        &[
+            "scan",
+            ".",
+            "--baseline",
+            "baseline.json",
+            "--fail-on",
+            "warn",
+        ],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&scan.stdout);
+    assert_eq!(scan.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Baseline: baseline.json (1 known violation(s) suppressed, 0 resolved)"),
+        "stdout: {stdout}"
+    );
+
+    write(&repo.join("LICENSE"), "MIT\n");
+    let scan = run(&["scan", ".", "--baseline", "baseline.json"], dir.path());
+    let stdout = String::from_utf8_lossy(&scan.stdout);
+    assert!(stdout.contains("1 resolved"), "stdout: {stdout}");
+}
+
+#[test]
+fn dirty_and_since_select_changed_projects() {
+    if !git_available() {
+        eprintln!("git is not available, skipping change selection test");
+        return;
+    }
+
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    for name in ["clean", "stale", "dirty"] {
+        let repo = dir.path().join(name);
+        write(
+            &repo.join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        );
+        write(&repo.join("src/lib.rs"), "pub fn version() -> u8 { 1 }\n");
+        git(&["init", "-q"], &repo);
+        git(&["add", "."], &repo);
+        git(&["commit", "-qm", "one"], &repo);
+    }
+
+    let clean = dir.path().join("clean");
+    write(&clean.join("src/lib.rs"), "pub fn version() -> u8 { 22 }\n");
+    git(&["add", "."], &clean);
+    git(&["commit", "-qm", "two"], &clean);
+
+    let stale = dir.path().join("stale");
+    git(&["commit", "--allow-empty", "-qm", "two"], &stale);
+
+    let dirty = dir.path().join("dirty");
+    git(&["commit", "--allow-empty", "-qm", "two"], &dirty);
+    write(
+        &dirty.join("src/lib.rs"),
+        "pub fn version() -> u8 { 333 }\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--dirty-only", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(root_names(&report), vec!["dirty"]);
+
+    let output = run(
+        &["scan", ".", "--since", "HEAD~1", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(root_names(&report), vec!["clean", "dirty"]);
+
+    let output = run(
+        &["scan", ".", "--since", "HEAD~5", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(root_names(&report).len(), 3);
+}
+
+const CI_SECURITY_CONFIG: &str = r#"
+[profiles.secure]
+detect_all = ["pyproject.toml"]
+
+[profiles.secure.ci]
+require_permissions = true
+require_timeout_minutes = true
+require_concurrency = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true
+forbid_continue_on_error = true
+require_matrix_dimensions = ["os"]
+"#;
+
+#[test]
+fn github_actions_security_checks() {
+    let dir = workspace_with(CI_SECURITY_CONFIG);
+    let repo = dir.path().join("unsafe");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"unsafe\"\n",
+    );
+    let workflow = repo.join(".github/workflows/release.yml");
+    write(
+        &workflow,
+        r#"on:
+  pull_request_target:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: echo "${{ github.event.pull_request.title }}"
+"#,
+    );
+
+    let output = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "does not declare `permissions`",
+        "`pull_request_target`",
+        "does not set `timeout-minutes`",
+        "`continue-on-error`",
+        "required dimension(s): os",
+        "attacker-controlled",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+
+    write(
+        &workflow,
+        r#"on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+"#,
+    );
+    let output = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
+}
+
+#[test]
+fn workflow_structure_and_action_versions() {
+    const CONFIG: &str = r#"
+[profiles.ci]
+detect_all = ["pyproject.toml"]
+
+[profiles.ci.checks]
+require_ci = true
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("ci");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"ci\"\n");
+    write(
+        &repo.join(".github/workflows/broken.yml"),
+        "jobs:\n  lint:\n    steps: []\n",
+    );
+    write(
+        &repo.join(".github/workflows/outdated.yml"),
+        "on:\n  push:\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v2\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "ci,parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "Workflow has no `on:` trigger",
+        "does not set `runs-on`",
+        "defines no steps",
+        "Outdated action version: \"actions/checkout@v2\"",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+}
+
+const TOOLCHAIN_CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+
+[profiles.crate.checks]
+check_toolchain_consistency = true
+
+[profiles.py]
+detect_all = ["pyproject.toml"]
+
+[profiles.py.checks]
+check_toolchain_consistency = true
+"#;
+
+#[test]
+fn toolchain_pins_must_match_ci_versions() {
+    let dir = workspace_with(TOOLCHAIN_CONFIG);
+
+    let rust = dir.path().join("rusty");
+    write(
+        &rust.join("Cargo.toml"),
+        "[package]\nname = \"rusty\"\nversion = \"0.1.0\"\nrust-version = \"1.85\"\n",
+    );
+    write(
+        &rust.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.88.0\"\n",
+    );
+    write(
+        &rust.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        toolchain: [\"1.80\", \"1.90\"]\n    steps:\n      - uses: dtolnay/rust-toolchain@stable\n        with:\n          toolchain: ${{ matrix.toolchain }}\n",
+    );
+
+    let python = dir.path().join("py");
+    write(
+        &python.join("pyproject.toml"),
+        "[project]\nname = \"py\"\nrequires-python = \">=3.11\"\n",
+    );
+    write(&python.join(".python-version"), "3.9\n");
+    write(
+        &python.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.10\"\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "CI installs Rust 1.80 but Cargo.toml requires rust-version 1.85",
+        "CI installs Rust 1.90 but rust-toolchain pins 1.88.0",
+        "CI installs Python 3.10 but pyproject.toml requires Python >=3.11",
+        ".python-version pins Python 3.9 but pyproject.toml requires Python >=3.11",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+}
+
+const PREK_CONFIG: &str = r#"
+[profiles.prek]
+detect_all = ["pyproject.toml"]
+
+[profiles.prek.checks]
+require_prek = true
+require_pre_commit_config = true
+"#;
+
+#[test]
+fn prek_configuration_and_runner_are_checked() {
+    let dir = workspace_with(PREK_CONFIG);
+    let repo = dir.path().join("hooked");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"hooked\"\n",
+    );
+    write(
+        &repo.join("prek.toml"),
+        "[[repos]]\nrepo = \"https://github.com/astral-sh/ruff-pre-commit\"\nhooks = [{ id = \"ruff\" }]\n",
+    );
+    write(
+        &repo.join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: local\n    hooks:\n      - id: ruff\n        entry: ruff check\n",
+    );
+    let hook = repo.join(".git/hooks/pre-commit");
+    write(&hook, "#!/bin/sh\npre-commit run --all-files\n");
+    set_executable(&hook);
+
+    let output = run(&["scan", ".", "--only", "hooks"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "Multiple hook configurations found",
+        "cannot read it",
+        "has no `rev` pin",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+
+    fs::remove_file(repo.join(".pre-commit-config.yaml")).unwrap();
+    write(
+        &repo.join("prek.toml"),
+        "[[repos]]\nrepo = \"https://github.com/astral-sh/ruff-pre-commit\"\nrev = \"v0.8.4\"\nhooks = [{ id = \"ruff\" }]\n",
+    );
+    write(&hook, "#!/bin/sh\nprek run --all-files\n");
+    let output = run(&["scan", ".", "--only", "hooks"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
 }

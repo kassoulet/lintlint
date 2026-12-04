@@ -1,12 +1,30 @@
 //! CI workflow auditing: presence, triggers, steps and branch filters.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_yaml::Value;
 
 use crate::checks::git_hook;
+use crate::config::CiChecks;
 use crate::report::{Severity, Violation};
+
+/// Contexts an attacker controls in `pull_request` and `pull_request_target` runs.
+const UNTRUSTED_CONTEXTS: &[&str] = &[
+    "github.event.pull_request.title",
+    "github.event.pull_request.body",
+    "github.event.pull_request.head.ref",
+    "github.event.pull_request.head.label",
+    "github.event.pull_request.head.sha",
+    "github.event.pull_request.head.repo",
+    "github.event.issue.title",
+    "github.event.issue.body",
+    "github.event.comment.body",
+    "github.event.review.body",
+    "github.event.commits[0].message",
+    "github.head_ref",
+];
 
 pub struct Workflow {
     pub rel: String,
@@ -207,6 +225,385 @@ pub fn check_branch_filters(root: &Path) -> Vec<Violation> {
     violations
 }
 
+/// Structural validation of the things GitHub rejects: no trigger, no runner,
+/// no steps.
+pub fn check_workflow_structure(root: &Path) -> Vec<Violation> {
+    let mut violations = Vec::new();
+
+    for workflow in load_workflows(root) {
+        let Some(document) = &workflow.doc else {
+            continue;
+        };
+        let rel = workflow.rel.clone();
+
+        if workflow_triggers(document).is_empty() {
+            violations.push(
+                Violation::new(
+                    "ci_workflow",
+                    Severity::Error,
+                    "Workflow has no `on:` trigger and never runs",
+                )
+                .with_file(rel.clone()),
+            );
+        }
+
+        let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
+            violations.push(
+                Violation::new("ci_workflow", Severity::Error, "Workflow defines no jobs")
+                    .with_file(rel.clone()),
+            );
+            continue;
+        };
+
+        for (name, job) in jobs {
+            let name = name.as_str().unwrap_or("job");
+            if get(job, "uses").is_some() {
+                continue;
+            }
+            if get(job, "runs-on").is_none() {
+                violations.push(
+                    Violation::new(
+                        "ci_workflow",
+                        Severity::Error,
+                        format!("CI job \"{name}\" does not set `runs-on`"),
+                    )
+                    .with_file(rel.clone()),
+                );
+            }
+            match get(job, "steps") {
+                Some(Value::Sequence(steps)) if !steps.is_empty() => {}
+                _ => violations.push(
+                    Violation::new(
+                        "ci_workflow",
+                        Severity::Error,
+                        format!("CI job \"{name}\" defines no steps"),
+                    )
+                    .with_file(rel.clone()),
+                ),
+            }
+        }
+    }
+
+    dedup(violations)
+}
+
+/// Security and robustness checks for GitHub Actions workflows.
+pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
+    let mut violations = Vec::new();
+
+    for workflow in load_workflows(root) {
+        let Some(document) = &workflow.doc else {
+            continue;
+        };
+        let rel = workflow.rel.clone();
+        let triggers: Vec<String> = workflow_triggers(document)
+            .iter()
+            .map(|trigger| trigger.to_ascii_lowercase())
+            .collect();
+
+        if ci.require_permissions {
+            match get(document, "permissions") {
+                None => violations.push(
+                    Violation::new(
+                        "ci_permissions",
+                        Severity::Warn,
+                        "Workflow does not declare `permissions`: add a least-privilege block such as `permissions: contents: read`",
+                    )
+                    .with_file(rel.clone()),
+                ),
+                Some(permissions) => {
+                    if permissions_are_broad(permissions) {
+                        let violation = Violation::new(
+                            "ci_permissions",
+                            Severity::Warn,
+                            "Workflow grants broad permissions: prefer a least-privilege `permissions` block",
+                        );
+                        violations.push(match line_of(&workflow.raw, "permissions") {
+                            Some(line) => violation.with_file_line(rel.clone(), line),
+                            None => violation.with_file(rel.clone()),
+                        });
+                    }
+                }
+            }
+        }
+
+        if ci.forbid_pull_request_target
+            && triggers
+                .iter()
+                .any(|trigger| trigger == "pull_request_target")
+        {
+            if let Some(line) = untrusted_context(&workflow.raw) {
+                violations.push(
+                    Violation::new(
+                        "ci_pull_request_target",
+                        Severity::Error,
+                        "Workflow runs under `pull_request_target` and reads data from the pull request head: untrusted code would run with repository secrets",
+                    )
+                    .with_file_line(rel.clone(), line),
+                );
+            }
+        }
+
+        if ci.forbid_untrusted_expressions {
+            let mut reported: BTreeSet<Option<usize>> = BTreeSet::new();
+            for script in run_scripts(document) {
+                for line in script.lines() {
+                    if !UNTRUSTED_CONTEXTS
+                        .iter()
+                        .any(|context| line.contains(context))
+                    {
+                        continue;
+                    }
+                    let number = line_of(&workflow.raw, line.trim());
+                    if !reported.insert(number) {
+                        continue;
+                    }
+                    let violation = Violation::new(
+                        "ci_injection",
+                        Severity::Error,
+                        "Workflow `run` script interpolates attacker-controlled `github.event` data: pass it through an `env` variable instead",
+                    );
+                    violations.push(match number {
+                        Some(line) => violation.with_file_line(rel.clone(), line),
+                        None => violation.with_file(rel.clone()),
+                    });
+                }
+            }
+        }
+
+        if ci.require_timeout_minutes {
+            for (name, job) in jobs(document) {
+                if get(job, "uses").is_some() || get(job, "timeout-minutes").is_some() {
+                    continue;
+                }
+                violations.push(
+                    Violation::new(
+                        "ci_timeout",
+                        Severity::Warn,
+                        format!("CI job \"{name}\" does not set `timeout-minutes`"),
+                    )
+                    .with_file(rel.clone()),
+                );
+            }
+        }
+
+        if ci.forbid_continue_on_error {
+            for (job_name, job) in jobs(document) {
+                if is_true(get(job, "continue-on-error")) {
+                    violations.push(
+                        Violation::new(
+                            "ci_continue_on_error",
+                            Severity::Warn,
+                            format!(
+                                "CI job \"{job_name}\" ignores failures with `continue-on-error`"
+                            ),
+                        )
+                        .with_file(rel.clone()),
+                    );
+                }
+                let Some(Value::Sequence(steps)) = get(job, "steps") else {
+                    continue;
+                };
+                for (index, step) in steps.iter().enumerate() {
+                    if !is_true(get(step, "continue-on-error")) {
+                        continue;
+                    }
+                    violations.push(
+                        Violation::new(
+                            "ci_continue_on_error",
+                            Severity::Warn,
+                            format!(
+                                "CI step \"{}\" in job \"{job_name}\" ignores failures with `continue-on-error`",
+                                step_label(step, index)
+                            ),
+                        )
+                        .with_file(rel.clone()),
+                    );
+                }
+            }
+        }
+
+        if !ci.require_matrix_dimensions.is_empty() {
+            let mut covered: BTreeSet<String> = BTreeSet::new();
+            let mut combined = false;
+            for (_, job) in jobs(document) {
+                let keys = matrix_keys(job);
+                for key in &keys {
+                    covered.insert(key.clone());
+                }
+                if ci
+                    .require_matrix_dimensions
+                    .iter()
+                    .all(|dimension| keys.contains(dimension))
+                {
+                    combined = true;
+                }
+            }
+            if !combined {
+                let missing: Vec<&str> = ci
+                    .require_matrix_dimensions
+                    .iter()
+                    .filter(|dimension| !covered.contains(*dimension))
+                    .map(String::as_str)
+                    .collect();
+                let message = if missing.is_empty() {
+                    format!(
+                        "No CI job defines a matrix combining all required dimensions: {}",
+                        ci.require_matrix_dimensions.join(", ")
+                    )
+                } else {
+                    format!(
+                        "CI matrix does not cover required dimension(s): {}",
+                        missing.join(", ")
+                    )
+                };
+                violations.push(
+                    Violation::new("ci_matrix", Severity::Warn, message).with_file(rel.clone()),
+                );
+            }
+        }
+
+        if ci.require_concurrency
+            && (triggers.iter().any(|trigger| trigger == "push")
+                || triggers.iter().any(|trigger| trigger == "pull_request"))
+            && get(document, "concurrency").is_none()
+        {
+            violations.push(
+                Violation::new(
+                    "ci_concurrency",
+                    Severity::Warn,
+                    "Workflow has no `concurrency` group: superseded runs are not cancelled",
+                )
+                .with_file(rel.clone()),
+            );
+        }
+    }
+
+    dedup(violations)
+}
+
+fn jobs(document: &Value) -> Vec<(&str, &Value)> {
+    let mut list = Vec::new();
+    let Some(Value::Mapping(mapping)) = get(document, "jobs") else {
+        return list;
+    };
+    for (name, job) in mapping {
+        list.push((name.as_str().unwrap_or("job"), job));
+    }
+    list
+}
+
+fn run_scripts(document: &Value) -> Vec<String> {
+    let mut scripts = Vec::new();
+    for (_, job) in jobs(document) {
+        let Some(Value::Sequence(steps)) = get(job, "steps") else {
+            continue;
+        };
+        for step in steps {
+            if let Some(Value::String(script)) = get(step, "run") {
+                scripts.push(script.clone());
+            }
+        }
+    }
+    scripts
+}
+
+fn matrix_keys(job: &Value) -> Vec<String> {
+    let mut keys = BTreeSet::new();
+    let Some(strategy) = get(job, "strategy") else {
+        return Vec::new();
+    };
+    let Some(Value::Mapping(matrix)) = get(strategy, "matrix") else {
+        return Vec::new();
+    };
+
+    for (key, value) in matrix {
+        let Some(name) = key.as_str() else {
+            continue;
+        };
+        match name {
+            "include" => {
+                if let Value::Sequence(entries) = value {
+                    for entry in entries {
+                        if let Value::Mapping(fields) = entry {
+                            for (field, _) in fields {
+                                if let Some(field) = field.as_str() {
+                                    keys.insert(field.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "exclude" => {}
+            name => {
+                keys.insert(name.to_string());
+            }
+        }
+    }
+
+    keys.into_iter().collect()
+}
+
+fn step_label(step: &Value, index: usize) -> String {
+    for key in ["name", "id", "uses"] {
+        if let Some(Value::String(text)) = get(step, key) {
+            return text.clone();
+        }
+    }
+    format!("#{}", index + 1)
+}
+
+fn is_true(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::String(text)) => text.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+fn permissions_are_broad(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.trim().eq_ignore_ascii_case("write-all"),
+        Value::Mapping(mapping) => mapping.iter().any(|(key, value)| {
+            key.as_str() == Some("*")
+                && matches!(value, Value::String(text) if text.eq_ignore_ascii_case("write"))
+        }),
+        _ => false,
+    }
+}
+
+fn untrusted_context(raw: &str) -> Option<usize> {
+    raw.lines()
+        .position(|line| {
+            UNTRUSTED_CONTEXTS
+                .iter()
+                .any(|context| line.contains(context))
+        })
+        .map(|index| index + 1)
+}
+
+fn line_of(contents: &str, needle: &str) -> Option<usize> {
+    contents
+        .lines()
+        .position(|line| line.contains(needle))
+        .map(|index| index + 1)
+}
+
+fn dedup(violations: Vec<Violation>) -> Vec<Violation> {
+    let mut seen = BTreeSet::new();
+    violations
+        .into_iter()
+        .filter(|violation| {
+            seen.insert((
+                violation.file.clone(),
+                violation.line,
+                violation.message.clone(),
+            ))
+        })
+        .collect()
+}
+
 pub fn workflow_triggers(doc: &Value) -> Vec<String> {
     let Value::Mapping(mapping) = doc else {
         return Vec::new();
@@ -285,7 +682,7 @@ fn on_key(mapping: &serde_yaml::Mapping) -> Option<&Value> {
     None
 }
 
-fn job_steps(doc: &Value) -> Vec<String> {
+pub(crate) fn job_steps(doc: &Value) -> Vec<String> {
     let mut steps = Vec::new();
     let Some(Value::Mapping(jobs)) = get(doc, "jobs") else {
         return steps;
@@ -305,7 +702,7 @@ fn job_steps(doc: &Value) -> Vec<String> {
     steps
 }
 
-fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+pub(crate) fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     match value {
         Value::Mapping(mapping) => mapping
             .iter()
@@ -315,8 +712,8 @@ fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     }
 }
 
-/// Minimal glob matcher for git branch patterns: `*`, `**` and `?`.
-fn glob_match(pattern: &str, text: &str) -> bool {
+/// Minimal glob matcher for git branch and ignore patterns: `*`, `**` and `?`.
+pub(crate) fn glob_match(pattern: &str, text: &str) -> bool {
     match_glob(pattern.as_bytes(), text.as_bytes())
 }
 

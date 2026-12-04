@@ -1,6 +1,8 @@
+mod baseline;
 mod checks;
 mod cli;
 mod config;
+mod diff;
 mod profile;
 mod report;
 mod reporter;
@@ -14,9 +16,9 @@ use std::time::Instant;
 use clap::Parser;
 use rayon::prelude::*;
 
-use crate::cli::{Cli, Command, ProfileCommand, ScanArgs};
+use crate::cli::{BaselineArgs, Cli, Command, ProfileCommand, ScanArgs};
 use crate::config::{Config, Profile, Result};
-use crate::report::{ProjectReport, Severity, Violation, WorkspaceReport};
+use crate::report::{BaselineReport, ProjectReport, Severity, Violation, WorkspaceReport};
 use crate::reporter::OutputFormat;
 
 fn main() -> ExitCode {
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<u8> {
     match cli.command {
         Command::Scan(args) => run_scan(args),
+        Command::Baseline(args) => run_baseline(args),
         Command::Profile(args) => match args.command {
             ProfileCommand::List { name, config } => run_profile_list(name, config),
         },
@@ -40,6 +43,62 @@ fn run(cli: Cli) -> Result<u8> {
 }
 
 fn run_scan(args: ScanArgs) -> Result<u8> {
+    let mut report = audit(&args)?;
+
+    if let Some(path) = &args.baseline {
+        let loaded =
+            baseline::Baseline::load(path).map_err(|err| format!("{}: {err}", path.display()))?;
+        let target = PathBuf::from(&report.target);
+        let diff = loaded.apply(&mut report, &target);
+        report.baseline = Some(BaselineReport {
+            path: path.display().to_string(),
+            suppressed: diff.suppressed,
+            resolved: diff.resolved,
+        });
+        report.refresh_summary();
+    }
+
+    let colorize = args.format == OutputFormat::Human
+        && std::io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none();
+    colored::control::set_override(colorize);
+
+    let stdout = std::io::stdout();
+    let mut handle = stdout.lock();
+    reporter::write(&report, args.format, &mut handle)?;
+    handle.flush()?;
+    drop(handle);
+
+    let threshold = if args.strict {
+        Severity::Warn
+    } else {
+        args.fail_on.severity()
+    };
+    let exceeded = report
+        .projects
+        .iter()
+        .flat_map(|project| project.violations.iter())
+        .any(|violation| violation.severity >= threshold);
+
+    Ok(if exceeded { 1 } else { 0 })
+}
+
+fn run_baseline(args: BaselineArgs) -> Result<u8> {
+    let report = audit(&args.as_scan())?;
+    let target = PathBuf::from(&report.target);
+    let snapshot = baseline::Baseline::from_report(&report, &target);
+    snapshot.save(&args.output)?;
+    let count = snapshot.entries.len();
+    println!(
+        "Wrote {count} baseline entr{} to {}",
+        if count == 1 { "y" } else { "ies" },
+        args.output.display()
+    );
+    Ok(0)
+}
+
+/// Run the audit described by `args` and build the workspace report.
+fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
     if !args.path.exists() {
         return Err(format!("target path does not exist: {}", args.path.display()).into());
     }
@@ -68,7 +127,23 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
 
     let started = Instant::now();
     let markers = profile::detection_markers(&config.profiles);
-    let projects = scanner::discover(&args.path, &config.settings, &markers)?;
+    let mut projects = scanner::discover(&args.path, &config.settings, &markers)?;
+
+    let filtering = args.since.is_some() || args.dirty_only;
+    if filtering {
+        let selection = diff::filter(
+            projects,
+            args.since.as_deref(),
+            args.dirty_only,
+            &config.settings,
+        )?;
+        if args.verbose {
+            for note in &selection.notes {
+                eprintln!("{note}");
+            }
+        }
+        projects = selection.projects;
+    }
 
     let mut pool = rayon::ThreadPoolBuilder::new();
     if let Some(jobs) = args.jobs {
@@ -83,12 +158,21 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         None
     };
     let verbose = args.verbose;
+    let filter = checks::Filter::new(
+        args.only.clone().unwrap_or_default(),
+        args.skip.clone().unwrap_or_default(),
+    );
     let config = &config;
 
     let mut reports: Vec<ProjectReport> = pool.install(|| {
         projects
             .par_iter()
             .map(|project| {
+                let parent = project
+                    .parent
+                    .as_ref()
+                    .map(|root| root.display().to_string());
+
                 let matched: Option<(String, &Profile)> = match forced_profile {
                     Some(name) => config
                         .profiles
@@ -106,10 +190,18 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
                         if verbose {
                             eprintln!("{} -> {name}", project.root.display());
                         }
-                        checks::analyze(&project.root, &name, profile, &config.settings)
+                        checks::analyze(
+                            &project.root,
+                            parent,
+                            &name,
+                            profile,
+                            &config.settings,
+                            &filter,
+                        )
                     }
                     None => {
                         let mut skipped = ProjectReport::skipped(&project.root);
+                        skipped.parent = parent;
                         skipped.violations.push(Violation::new(
                             "profile",
                             Severity::Info,
@@ -124,11 +216,20 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
 
     if reports.is_empty() {
         let mut skipped = ProjectReport::skipped(&args.path);
-        skipped.violations.push(Violation::new(
-            "discovery",
-            Severity::Info,
-            "no project markers found (looked for pyproject.toml, Cargo.toml, package.json, .git)",
-        ));
+        let (check, message) = if filtering {
+            (
+                "diff",
+                "no project has changes matching --since/--dirty-only",
+            )
+        } else {
+            (
+                "discovery",
+                "no project markers found (looked for pyproject.toml, Cargo.toml, package.json, .git)",
+            )
+        };
+        skipped
+            .violations
+            .push(Violation::new(check, Severity::Info, message));
         reports.push(skipped);
     }
 
@@ -139,27 +240,12 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         .unwrap_or_else(|_| args.path.clone())
         .display()
         .to_string();
-    let report = WorkspaceReport::new(Some(config_source), target, elapsed_ms, reports);
-
-    let colorize = args.format == OutputFormat::Human
-        && std::io::stdout().is_terminal()
-        && std::env::var_os("NO_COLOR").is_none();
-    colored::control::set_override(colorize);
-
-    let stdout = std::io::stdout();
-    let mut handle = stdout.lock();
-    reporter::write(&report, args.format, &mut handle)?;
-    handle.flush()?;
-    drop(handle);
-
-    let threshold = args.fail_on.severity();
-    let exceeded = report
-        .projects
-        .iter()
-        .flat_map(|project| project.violations.iter())
-        .any(|violation| violation.severity >= threshold);
-
-    Ok(if exceeded { 1 } else { 0 })
+    Ok(WorkspaceReport::new(
+        Some(config_source),
+        target,
+        elapsed_ms,
+        reports,
+    ))
 }
 
 fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Result<u8> {
@@ -197,7 +283,39 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
             "  hooks:        {}",
             join_or(&profile.checks.require_installed_hooks)
         )?;
+        writeln!(
+            out,
+            "  hook stages:  {}",
+            join_or(&profile.checks.required_hook_stages)
+        )?;
         writeln!(out, "  require CI:   {}", profile.checks.require_ci)?;
+        writeln!(
+            out,
+            "  parity:       {}",
+            profile.checks.check_ci_hook_parity
+        )?;
+        writeln!(out, "  lockfile:     {}", profile.checks.require_lockfile)?;
+        writeln!(
+            out,
+            "  wildcards:    {}",
+            profile.checks.forbid_wildcard_deps
+        )?;
+        writeln!(
+            out,
+            "  workspaces:   {}",
+            profile.checks.check_workspace_deps
+        )?;
+        writeln!(
+            out,
+            "  suppress:     {}",
+            profile.checks.require_suppression_reason
+        )?;
+        writeln!(out, "  prek:         {}", profile.checks.require_prek)?;
+        writeln!(
+            out,
+            "  toolchain:    {}",
+            profile.checks.check_toolchain_consistency
+        )?;
         writeln!(
             out,
             "  required:     {}",
@@ -212,6 +330,16 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
             out,
             "  files:        {}",
             join_or(&profile.checks.required_files)
+        )?;
+        writeln!(
+            out,
+            "  lockfiles:    {}",
+            join_or(&profile.dependencies.lockfiles)
+        )?;
+        writeln!(
+            out,
+            "  advisories:   {}",
+            join_or(&profile.dependencies.advisory_tools)
         )?;
         if profile.toml_sections.is_empty() {
             writeln!(out, "  sections:     -")?;
@@ -249,12 +377,18 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
         )?;
         writeln!(
             out,
-            "  detect: all of [{}]{}",
+            "  detect: all of [{}]{}{}",
             join_or(&profile.detect_all),
             if profile.detect_any.is_empty() {
                 String::new()
             } else {
                 format!(" or any of [{}]", join_or(&profile.detect_any))
+            },
+            match &profile.ci {
+                Some(ci) if !ci.required_steps.is_empty() => {
+                    format!(", ci steps [{}]", join_or(&ci.required_steps))
+                }
+                _ => String::new(),
             }
         )?;
         let enabled = check_summary(profile);
@@ -306,10 +440,25 @@ fn check_summary(profile: &Profile) -> Vec<&'static str> {
     if !profile.toml_sections.is_empty() {
         names.push("toml sections");
     }
-    if profile.ci.as_ref().is_some_and(|ci| {
-        !ci.required_workflow_triggers.is_empty() || !ci.required_steps.is_empty()
-    }) {
-        names.push("ci triggers/steps");
+    if let Some(ci) = &profile.ci {
+        if !ci.required_workflow_triggers.is_empty() || !ci.required_steps.is_empty() {
+            names.push("ci triggers/steps");
+        }
+        if ci.security_enabled() {
+            names.push("ci security");
+        }
+    }
+    if profile.checks.require_prek {
+        names.push("prek");
+    }
+    if profile.checks.check_toolchain_consistency {
+        names.push("toolchain");
+    }
+    if checks::deps::is_configured(profile) {
+        names.push("deps");
+    }
+    if profile.checks.check_ci_hook_parity || !profile.checks.required_hook_stages.is_empty() {
+        names.push("parity");
     }
     names.push("hygiene");
     names

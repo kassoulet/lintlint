@@ -1,0 +1,452 @@
+//! Hook/CI parity, action pinning and hook stage coverage.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use serde_yaml::Value;
+
+use crate::checks::ci_auditor::{get, job_steps, load_workflows};
+use crate::checks::git_hook;
+use crate::checks::token_scanner::line_matches;
+use crate::report::{Severity, Violation};
+
+/// Tools whose presence is compared between hook configuration and CI.
+const WATCHED_TOOLS: &[&str] = &[
+    "ruff",
+    "black",
+    "isort",
+    "mypy",
+    "pyright",
+    "ty",
+    "pylint",
+    "flake8",
+    "pydocstyle",
+    "bandit",
+    "pytest",
+    "cargo clippy",
+    "cargo fmt",
+    "rustfmt",
+    "eslint",
+    "prettier",
+    "tsc",
+    "biome",
+    "shellcheck",
+    "hadolint",
+    "markdownlint",
+    "taplo",
+    "actionlint",
+    "golangci-lint",
+    "gofmt",
+    "rubocop",
+    "phpstan",
+    "ktlint",
+    "swiftlint",
+    "dprint",
+];
+
+/// Action majors that are no longer maintained upstream.
+const DEPRECATED_ACTION_MAJORS: &[(&str, u64)] = &[
+    ("actions/checkout", 2),
+    ("actions/setup-python", 3),
+    ("actions/setup-node", 3),
+    ("actions/cache", 3),
+    ("actions/upload-artifact", 3),
+    ("actions/download-artifact", 3),
+    ("actions/github-script", 6),
+];
+
+const DEPRECATED_RUNNERS: &[&str] = &[
+    "ubuntu-18.04",
+    "ubuntu-20.04",
+    "macos-10.15",
+    "macos-11",
+    "windows-2016",
+    "windows-2019",
+];
+
+struct HookConfig {
+    path: String,
+    tools: BTreeSet<&'static str>,
+    stages: BTreeSet<String>,
+}
+
+/// Flag tools configured for hooks but absent from CI, and the reverse.
+pub fn check_parity(root: &Path) -> Vec<Violation> {
+    let Some(hooks) = hook_config(root) else {
+        return Vec::new();
+    };
+    let workflows = load_workflows(root);
+    if workflows.is_empty() {
+        return Vec::new();
+    }
+
+    let mut commands = Vec::new();
+    for workflow in &workflows {
+        if let Some(document) = &workflow.doc {
+            commands.extend(job_steps(document));
+        }
+    }
+    let ci_tools = detect(&commands.join("\n"));
+    if hooks.tools.is_empty() || ci_tools.is_empty() {
+        return Vec::new();
+    }
+
+    let fallback = workflows
+        .first()
+        .map(|workflow| workflow.rel.clone())
+        .unwrap_or_default();
+
+    let mut violations = Vec::new();
+    for tool in hooks.tools.union(&ci_tools) {
+        let in_hooks = hooks.tools.contains(tool);
+        let in_ci = ci_tools.contains(tool);
+        if in_hooks && !in_ci {
+            violations.push(
+                Violation::new(
+                    "parity",
+                    Severity::Warn,
+                    format!(
+                        "Hook/CI parity: \"{tool}\" is configured in {} but no CI workflow runs it",
+                        hooks.path
+                    ),
+                )
+                .with_file(hooks.path.clone()),
+            );
+        } else if in_ci && !in_hooks {
+            violations.push(
+                Violation::new(
+                    "parity",
+                    Severity::Warn,
+                    format!(
+                        "Hook/CI parity: \"{tool}\" runs in CI but is not configured in {}",
+                        hooks.path
+                    ),
+                )
+                .with_file(fallback.clone()),
+            );
+        }
+    }
+    violations
+}
+
+/// Verify that the required git stages are registered for hooks.
+pub fn check_stages(root: &Path, required: &[String]) -> Vec<Violation> {
+    let hooks = hook_config(root);
+    let hooks_dir = git_hook::hooks_dir(root);
+    let mut violations = Vec::new();
+
+    for stage in required {
+        let installed = hooks_dir
+            .as_ref()
+            .map(|directory| directory.join(stage).is_file())
+            .unwrap_or(false);
+        let declared = hooks
+            .as_ref()
+            .map(|config| config.stages.contains(stage))
+            .unwrap_or(false);
+        if installed || declared {
+            continue;
+        }
+
+        let mut message = format!("Hook stage \"{stage}\" is not registered");
+        match &hooks {
+            Some(config) => message.push_str(&format!(
+                " (add it to default_install_hook_types or a hook stages entry in {})",
+                config.path
+            )),
+            None => message.push_str(" (install the hook or add a pre-commit configuration)"),
+        }
+        violations.push(Violation::new("hook_stage", Severity::Warn, message));
+    }
+    violations
+}
+
+/// Flag workflow actions that are pinned to a moving ref and deprecated runners.
+pub fn check_actions(root: &Path) -> Vec<Violation> {
+    let mut violations = Vec::new();
+
+    for workflow in load_workflows(root) {
+        let Some(document) = &workflow.doc else {
+            continue;
+        };
+
+        for uses in action_refs(document) {
+            if let Some((action, major)) = action_major(&uses) {
+                if let Some((_, deprecated)) = DEPRECATED_ACTION_MAJORS
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(action))
+                {
+                    if major <= *deprecated {
+                        let mut violation = Violation::new(
+                            "ci_actions",
+                            Severity::Warn,
+                            format!(
+                                "Outdated action version: \"{uses}\" (major {major} is no longer supported upstream)"
+                            ),
+                        )
+                        .with_file(workflow.rel.clone());
+                        if let Some(line) = line_of(&workflow.raw, &uses) {
+                            violation = violation.with_file_line(workflow.rel.clone(), line);
+                        }
+                        violations.push(violation);
+                    }
+                }
+            }
+
+            if !action_is_unpinned(&uses) {
+                continue;
+            }
+            let mut violation = Violation::new(
+                "ci_actions",
+                Severity::Warn,
+                format!("Third-party action is not pinned: \"{uses}\" (use a version tag or a commit SHA)"),
+            )
+            .with_file(workflow.rel.clone());
+            if let Some(line) = line_of(&workflow.raw, &uses) {
+                violation = violation.with_file_line(workflow.rel.clone(), line);
+            }
+            violations.push(violation);
+        }
+
+        for label in runner_labels(document) {
+            if !DEPRECATED_RUNNERS.contains(&label.as_str()) {
+                continue;
+            }
+            let mut violation = Violation::new(
+                "ci_actions",
+                Severity::Warn,
+                format!("Deprecated runner label: \"{label}\" (migrate to a supported runner)"),
+            )
+            .with_file(workflow.rel.clone());
+            if let Some(line) = line_of(&workflow.raw, &label) {
+                violation = violation.with_file_line(workflow.rel.clone(), line);
+            }
+            violations.push(violation);
+        }
+    }
+
+    violations
+}
+
+fn hook_config(root: &Path) -> Option<HookConfig> {
+    let source = crate::checks::prek::config_sources(root)
+        .into_iter()
+        .next()?;
+    let raw = fs::read_to_string(root.join(&source)).ok()?;
+
+    if source.ends_with(".yaml") || source.ends_with(".yml") {
+        let document: Value = serde_yaml::from_str(&raw).ok()?;
+        return Some(parse_hook_yaml(&source, &document));
+    }
+
+    let document = crate::checks::prek::prek_table(root, &source)?;
+    let mut commands = Vec::new();
+    let mut stages = BTreeSet::new();
+    walk_toml(&document, &mut commands, &mut stages);
+    Some(HookConfig {
+        path: source,
+        tools: detect(&commands.join("\n")),
+        stages,
+    })
+}
+
+fn parse_hook_yaml(path: &str, document: &Value) -> HookConfig {
+    let mut commands = Vec::new();
+    let mut stages = BTreeSet::new();
+
+    if let Some(Value::Sequence(types)) = get(document, "default_install_hook_types") {
+        collect_strings(types, &mut stages);
+    }
+
+    if let Some(Value::Sequence(repos)) = get(document, "repos") {
+        for repo in repos {
+            let Some(Value::Sequence(hooks)) = get(repo, "hooks") else {
+                continue;
+            };
+            for hook in hooks {
+                for key in ["id", "entry"] {
+                    if let Some(Value::String(text)) = get(hook, key) {
+                        commands.push(text.clone());
+                    }
+                }
+                if let Some(Value::Sequence(list)) = get(hook, "stages") {
+                    collect_strings(list, &mut stages);
+                }
+            }
+        }
+    }
+
+    HookConfig {
+        path: path.to_string(),
+        tools: detect(&commands.join("\n")),
+        stages,
+    }
+}
+
+fn walk_toml(value: &toml::Value, commands: &mut Vec<String>, stages: &mut BTreeSet<String>) {
+    match value {
+        toml::Value::Table(table) => {
+            for (key, value) in table {
+                match (key.as_str(), value) {
+                    ("id" | "entry", toml::Value::String(text)) => commands.push(text.clone()),
+                    ("stages" | "default_install_hook_types", toml::Value::Array(items)) => {
+                        for item in items {
+                            if let toml::Value::String(text) = item {
+                                stages.insert(text.clone());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                walk_toml(value, commands, stages);
+            }
+        }
+        toml::Value::Array(items) => {
+            for item in items {
+                walk_toml(item, commands, stages);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_strings(items: &[Value], out: &mut BTreeSet<String>) {
+    for item in items {
+        if let Some(text) = item.as_str() {
+            out.insert(text.to_string());
+        }
+    }
+}
+
+fn detect(text: &str) -> BTreeSet<&'static str> {
+    let mut found = BTreeSet::new();
+    for line in text.lines() {
+        for tool in WATCHED_TOOLS {
+            if line_matches(line, tool) {
+                found.insert(*tool);
+            }
+        }
+    }
+    found
+}
+
+fn action_refs(document: &Value) -> Vec<String> {
+    let mut refs = Vec::new();
+    let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
+        return refs;
+    };
+    for (_, job) in jobs {
+        let Some(Value::Sequence(steps)) = get(job, "steps") else {
+            continue;
+        };
+        for step in steps {
+            if let Some(Value::String(text)) = get(step, "uses") {
+                refs.push(text.clone());
+            }
+        }
+    }
+    refs
+}
+
+/// The action name and major version of a pinned `uses:` reference.
+fn action_major(uses: &str) -> Option<(&str, u64)> {
+    let (action, reference) = uses.trim().rsplit_once('@')?;
+    let digits: String = reference
+        .trim()
+        .strip_prefix('v')?
+        .chars()
+        .take_while(|character| character.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    Some((action, digits.parse().ok()?))
+}
+
+fn action_is_unpinned(uses: &str) -> bool {
+    let uses = uses.trim();
+    if uses.starts_with("./") || uses.starts_with("docker://") {
+        return false;
+    }
+    let Some((_, reference)) = uses.rsplit_once('@') else {
+        return true;
+    };
+    let reference = reference.trim();
+    if reference.len() >= 7
+        && reference
+            .chars()
+            .all(|character| character.is_ascii_hexdigit())
+    {
+        return false;
+    }
+    let version_tag = reference
+        .strip_prefix('v')
+        .map(|rest| {
+            !rest.is_empty()
+                && rest
+                    .chars()
+                    .all(|character| character.is_ascii_digit() || character == '.')
+        })
+        .unwrap_or(false);
+    !version_tag
+}
+
+fn runner_labels(document: &Value) -> Vec<String> {
+    let mut labels = Vec::new();
+    let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
+        return labels;
+    };
+    for (_, job) in jobs {
+        match get(job, "runs-on") {
+            Some(Value::String(label)) => labels.push(label.clone()),
+            Some(Value::Sequence(list)) => {
+                for item in list {
+                    if let Some(label) = item.as_str() {
+                        labels.push(label.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    labels
+}
+
+fn line_of(contents: &str, needle: &str) -> Option<usize> {
+    contents
+        .lines()
+        .position(|line| line.contains(needle))
+        .map(|index| index + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{action_is_unpinned, action_major};
+
+    #[test]
+    fn pinned_actions() {
+        assert!(!action_is_unpinned("actions/checkout@v4"));
+        assert!(!action_is_unpinned(
+            "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
+        ));
+        assert!(!action_is_unpinned("./local-action"));
+        assert!(!action_is_unpinned("docker://alpine:3"));
+        assert!(action_is_unpinned("actions/checkout@main"));
+        assert!(action_is_unpinned("some/action"));
+    }
+
+    #[test]
+    fn action_majors() {
+        assert_eq!(
+            action_major("actions/checkout@v2"),
+            Some(("actions/checkout", 2))
+        );
+        assert_eq!(
+            action_major("actions/checkout@v4.1.7"),
+            Some(("actions/checkout", 4))
+        );
+        assert_eq!(action_major("actions/checkout@main"), None);
+        assert_eq!(action_major("./local-action"), None);
+    }
+}

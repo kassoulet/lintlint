@@ -81,6 +81,7 @@ pub struct Profile {
     /// A section may list alternatives separated by `|`.
     pub toml_sections: BTreeMap<String, Vec<String>>,
     pub ci: Option<CiChecks>,
+    pub dependencies: Dependencies,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -97,6 +98,26 @@ pub struct Checks {
     pub forbidden_tools: Vec<String>,
     /// Files that must exist relative to the project root.
     pub required_files: Vec<String>,
+    /// Lockfiles implied by the manifests must exist and must not be ignored.
+    pub require_lockfile: bool,
+    /// Compare the tools configured for hooks with the tools run in CI.
+    pub check_ci_hook_parity: bool,
+    /// Reject wildcard, unbounded or missing dependency version constraints.
+    pub forbid_wildcard_deps: bool,
+    /// Cargo workspace members must inherit dependencies instead of pinning a
+    /// conflicting version of their own.
+    pub check_workspace_deps: bool,
+    /// Hook stages (`pre-commit`, `pre-push`, ...) that must be registered.
+    pub required_hook_stages: Vec<String>,
+    /// Inline `lintlint-ignore` annotations must carry a non-empty reason.
+    pub require_suppression_reason: bool,
+    /// The hook manager must be prek: nothing may invoke `pre-commit` while a
+    /// prek-only configuration is in use.
+    pub require_prek: bool,
+    /// Compare repository toolchain pins (`.python-version`, `rust-toolchain`,
+    /// `rust-version`, `requires-python`, `engines.node`) with the versions CI
+    /// installs.
+    pub check_toolchain_consistency: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -106,6 +127,51 @@ pub struct CiChecks {
     pub required_workflow_triggers: Vec<String>,
     /// Step command fragments that must appear in a workflow `run`, `name` or `uses`.
     pub required_steps: Vec<String>,
+    /// Every workflow must declare a least-privilege `permissions` block.
+    pub require_permissions: bool,
+    /// Reject `pull_request_target` workflows that read the pull request head.
+    pub forbid_pull_request_target: bool,
+    /// Every CI job must set `timeout-minutes`.
+    pub require_timeout_minutes: bool,
+    /// Reject `continue-on-error` on jobs and steps.
+    pub forbid_continue_on_error: bool,
+    /// Matrix dimensions that at least one job must combine, e.g. `["os"]`.
+    pub require_matrix_dimensions: Vec<String>,
+    /// Reject attacker-controlled `github.event` data interpolated into `run` scripts.
+    pub forbid_untrusted_expressions: bool,
+    /// Workflows triggered by pushes or pull requests must set `concurrency`.
+    pub require_concurrency: bool,
+}
+
+impl CiChecks {
+    /// Whether any security or robustness check is enabled.
+    pub fn security_enabled(&self) -> bool {
+        self.require_permissions
+            || self.forbid_pull_request_target
+            || self.require_timeout_minutes
+            || self.forbid_continue_on_error
+            || self.forbid_untrusted_expressions
+            || self.require_concurrency
+            || !self.require_matrix_dimensions.is_empty()
+    }
+
+    /// Whether this section makes CI auditing run at all.
+    pub fn configured(&self) -> bool {
+        !self.required_workflow_triggers.is_empty()
+            || !self.required_steps.is_empty()
+            || self.security_enabled()
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Dependencies {
+    /// Lockfiles that must exist and be committed, e.g. `["uv.lock", "Cargo.lock"]`.
+    /// When empty, the lockfiles implied by the manifests are checked.
+    pub lockfiles: Vec<String>,
+    /// Dependency advisory commands (e.g. `cargo audit`) that some CI step or
+    /// hook must run.
+    pub advisory_tools: Vec<String>,
 }
 
 pub struct LoadedConfig {

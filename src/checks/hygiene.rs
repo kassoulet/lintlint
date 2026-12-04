@@ -37,7 +37,7 @@ pub fn check(root: &Path, settings: &Settings) -> Vec<Violation> {
                 .filter(|line| !line.is_empty())
                 .collect();
             for (entry, reason) in expected {
-                if !entries.iter().any(|line| *line == entry) {
+                if !entries.contains(&entry) {
                     violations.push(Violation::new(
                         "hygiene",
                         Severity::Warn,

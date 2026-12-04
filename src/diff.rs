@@ -1,0 +1,752 @@
+//! Change selection for `--dirty-only` and `--since`.
+//!
+//! The selection is computed from `.git` metadata only: the index stat data is
+//! used for the working tree, and commit/tree/blob objects (loose or packed)
+//! are read directly for `--since`. No git binary and no project code is run.
+//!
+//! Limits: index format v4 (path compression) and repositories whose objects
+//! cannot be decoded are treated as "unknown", and the project is kept.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use flate2::read::ZlibDecoder;
+use ignore::WalkBuilder;
+use sha1::{Digest, Sha1};
+
+use crate::config::{Result, Settings};
+use crate::scanner::{Project, ignore_set};
+
+pub struct Selection {
+    pub projects: Vec<Project>,
+    /// Human readable notes about projects that could not be filtered.
+    pub notes: Vec<String>,
+}
+
+pub fn filter(
+    projects: Vec<Project>,
+    since: Option<&str>,
+    dirty_only: bool,
+    settings: &Settings,
+) -> Result<Selection> {
+    let mut selected = Vec::new();
+    let mut notes = Vec::new();
+
+    for project in projects {
+        let Some(repo) = Repo::find(&project.root) else {
+            notes.push(format!(
+                "{}: not inside a git repository, kept",
+                project.root.display()
+            ));
+            selected.push(project);
+            continue;
+        };
+
+        let mut keep = true;
+        if dirty_only {
+            match repo.dirty(&project.root, settings) {
+                Some(true) => {}
+                Some(false) => keep = false,
+                None => notes.push(format!(
+                    "{}: cannot read the git index, kept",
+                    project.root.display()
+                )),
+            }
+        }
+        if keep {
+            if let Some(reference) = since {
+                match repo.changed_since(&project.root, reference, settings) {
+                    Some(true) => {}
+                    Some(false) => keep = false,
+                    None => notes.push(format!(
+                        "{}: cannot evaluate changes since {reference}, kept",
+                        project.root.display()
+                    )),
+                }
+            }
+        }
+        if keep {
+            selected.push(project);
+        }
+    }
+
+    Ok(Selection {
+        projects: selected,
+        notes,
+    })
+}
+
+struct Repo {
+    work: PathBuf,
+    git_dir: PathBuf,
+    common: PathBuf,
+}
+
+impl Repo {
+    fn find(start: &Path) -> Option<Self> {
+        for directory in start.ancestors().take(8) {
+            let git = directory.join(".git");
+            let git_dir = if git.is_dir() {
+                git
+            } else if git.is_file() {
+                let contents = fs::read_to_string(&git).ok()?;
+                let target = contents.lines().find_map(|line| {
+                    line.trim()
+                        .strip_prefix("gitdir:")
+                        .map(|value| value.trim().to_string())
+                })?;
+                let path = PathBuf::from(target);
+                if path.is_absolute() {
+                    path
+                } else {
+                    directory.join(path)
+                }
+            } else {
+                continue;
+            };
+
+            let common = if git_dir.join("commondir").is_file() {
+                let contents = fs::read_to_string(git_dir.join("commondir")).ok()?;
+                let path = PathBuf::from(contents.trim());
+                if path.is_absolute() {
+                    path
+                } else {
+                    git_dir.join(path)
+                }
+            } else {
+                git_dir.clone()
+            };
+
+            return Some(Self {
+                work: directory.to_path_buf(),
+                git_dir,
+                common,
+            });
+        }
+        None
+    }
+
+    fn prefix(&self, project: &Path) -> Option<String> {
+        let stripped = project.strip_prefix(&self.work).ok()?;
+        Some(stripped.to_string_lossy().replace('\\', "/"))
+    }
+
+    /// Whether the working tree under `project` differs from the index.
+    fn dirty(&self, project: &Path, settings: &Settings) -> Option<bool> {
+        let entries = read_index(&self.git_dir.join("index"))?;
+        let tracked: HashSet<String> = entries.iter().map(|entry| entry.path.clone()).collect();
+        let prefix = self.prefix(project)?;
+
+        for entry in &entries {
+            if !under(&entry.path, &prefix) {
+                continue;
+            }
+            let path = self.work.join(&entry.path);
+            let Ok(metadata) = fs::metadata(&path) else {
+                return Some(true);
+            };
+            let modified = metadata
+                .modified()
+                .ok()?
+                .duration_since(UNIX_EPOCH)
+                .ok()?
+                .as_secs();
+            if metadata.len() != u64::from(entry.size) || modified != entry.mtime {
+                return Some(true);
+            }
+        }
+
+        Some(
+            untracked(project, settings)
+                .iter()
+                .any(|path| !tracked.contains(&key(&prefix, path))),
+        )
+    }
+
+    /// Whether the working tree under `project` differs from the tree of
+    /// `reference`.
+    fn changed_since(&self, project: &Path, reference: &str, settings: &Settings) -> Option<bool> {
+        let mut store = Store::open(&self.common);
+        let commit = self.resolve(&mut store, reference)?;
+        let (kind, body) = store.object(&commit)?;
+        if kind != "commit" {
+            return None;
+        }
+        let tree = commit_tree(&body)?;
+
+        let mut files: HashMap<String, String> = HashMap::new();
+        store.walk_tree(&tree, "", &mut files)?;
+
+        let prefix = self.prefix(project)?;
+        for (path, sha) in &files {
+            if !under(path, &prefix) {
+                continue;
+            }
+            let Ok(contents) = fs::read(self.work.join(path)) else {
+                return Some(true);
+            };
+            if blob_sha(&contents) != *sha {
+                return Some(true);
+            }
+        }
+
+        Some(
+            untracked(project, settings)
+                .iter()
+                .any(|path| !files.contains_key(&key(&prefix, path))),
+        )
+    }
+
+    fn resolve(&self, store: &mut Store, reference: &str) -> Option<String> {
+        let reference = reference.trim();
+        if reference.is_empty() {
+            return None;
+        }
+        let (base, depth) = match reference.rsplit_once('~') {
+            Some((base, suffix)) => (base, suffix.parse::<usize>().ok()?),
+            None => (reference, 0),
+        };
+
+        let mut sha = self.peel(store, base)?;
+        for _ in 0..depth {
+            let (kind, body) = store.object(&sha)?;
+            if kind != "commit" {
+                return None;
+            }
+            sha = first_parent(&body)?;
+        }
+        Some(sha)
+    }
+
+    fn peel(&self, store: &mut Store, name: &str) -> Option<String> {
+        let mut sha = self.read_ref(name)?;
+        for _ in 0..4 {
+            let (kind, body) = store.object(&sha)?;
+            match kind.as_str() {
+                "commit" => return Some(sha),
+                "tag" => sha = tag_target(&body)?,
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    fn read_ref(&self, name: &str) -> Option<String> {
+        if is_sha(name) {
+            return Some(name.to_ascii_lowercase());
+        }
+
+        let candidates = [
+            self.git_dir.join(name),
+            self.common.join(name),
+            self.common.join("refs").join("heads").join(name),
+            self.common.join("refs").join("tags").join(name),
+            self.common.join("refs").join("remotes").join(name),
+        ];
+        for candidate in candidates {
+            let Ok(contents) = fs::read_to_string(&candidate) else {
+                continue;
+            };
+            let first = contents.lines().next()?.trim().to_string();
+            if let Some(target) = first.strip_prefix("ref:") {
+                return self.read_ref(target.trim());
+            }
+            if is_sha(&first) {
+                return Some(first.to_ascii_lowercase());
+            }
+        }
+
+        let contents = fs::read_to_string(self.common.join("packed-refs")).ok()?;
+        for line in contents.lines() {
+            let line = line.trim();
+            if line.starts_with('#') || line.starts_with('^') {
+                continue;
+            }
+            let Some((sha, reference)) = line.split_once(' ') else {
+                continue;
+            };
+            let reference = reference.trim();
+            if reference == name
+                || reference == format!("refs/heads/{name}")
+                || reference == format!("refs/tags/{name}")
+            {
+                return Some(sha.to_ascii_lowercase());
+            }
+        }
+        None
+    }
+}
+
+/// Files inside `project` that the index does not know about.
+fn untracked(project: &Path, settings: &Settings) -> Vec<String> {
+    let ignores = ignore_set(settings);
+    let mut builder = WalkBuilder::new(project);
+    builder
+        .hidden(false)
+        .parents(false)
+        .ignore(false)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(false)
+        .max_depth(Some(8));
+
+    let walker = builder.filter_entry(move |entry| {
+        if entry.depth() == 0 {
+            return true;
+        }
+        match entry.file_name().to_str() {
+            Some(name) => !ignores.contains(name),
+            None => true,
+        }
+    });
+
+    let mut paths = Vec::new();
+    for entry in walker.build().flatten() {
+        if entry.depth() == 0
+            || !entry
+                .file_type()
+                .map(|kind| kind.is_file())
+                .unwrap_or(false)
+        {
+            continue;
+        }
+        if let Ok(relative) = entry.path().strip_prefix(project) {
+            paths.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    paths
+}
+
+struct IndexEntry {
+    path: String,
+    mtime: u64,
+    size: u32,
+}
+
+fn read_index(path: &Path) -> Option<Vec<IndexEntry>> {
+    let data = fs::read(path).ok()?;
+    if data.len() < 12 || &data[0..4] != b"DIRC" {
+        return None;
+    }
+    let version = u32::from_be_bytes(data[4..8].try_into().ok()?);
+    if version == 4 {
+        return None;
+    }
+    let count = u32::from_be_bytes(data[8..12].try_into().ok()?) as usize;
+
+    let mut entries = Vec::with_capacity(count);
+    let mut position = 12;
+    for _ in 0..count {
+        let start = position;
+        let entry = data.get(position..position + 62)?;
+        let mtime = u32::from_be_bytes(entry[8..12].try_into().ok()?);
+        let size = u32::from_be_bytes(entry[36..40].try_into().ok()?);
+        let flags = u16::from_be_bytes(entry[60..62].try_into().ok()?);
+
+        let mut name_start = position + 62;
+        if version >= 3 && flags & 0x4000 != 0 {
+            name_start += 2;
+        }
+        let name_end = data.get(name_start..)?.iter().position(|byte| *byte == 0)? + name_start;
+        let path = String::from_utf8_lossy(data.get(name_start..name_end)?).to_string();
+        entries.push(IndexEntry {
+            path,
+            mtime: u64::from(mtime),
+            size,
+        });
+
+        // Entries are NUL-padded so that their length is a multiple of eight.
+        let length = name_end - start + 1;
+        position = start + length.div_ceil(8) * 8;
+    }
+    Some(entries)
+}
+
+/// Index/tree key of a project-relative path.
+fn key(prefix: &str, path: &str) -> String {
+    if prefix.is_empty() {
+        path.to_string()
+    } else {
+        format!("{prefix}/{path}")
+    }
+}
+
+fn under(path: &str, prefix: &str) -> bool {
+    prefix.is_empty()
+        || path == prefix
+        || (path.starts_with(prefix) && path.as_bytes().get(prefix.len()) == Some(&b'/'))
+}
+
+fn is_sha(value: &str) -> bool {
+    (value.len() == 40 || value.len() == 64)
+        && value.chars().all(|character| character.is_ascii_hexdigit())
+}
+
+fn blob_sha(contents: &[u8]) -> String {
+    let mut hasher = Sha1::new();
+    hasher.update(format!("blob {}\0", contents.len()).as_bytes());
+    hasher.update(contents);
+    hex(&hasher.finalize())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+fn inflate(data: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = ZlibDecoder::new(data);
+    let mut out = Vec::new();
+    decoder.read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
+fn commit_tree(body: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(body).ok()?;
+    text.lines()
+        .next()?
+        .strip_prefix("tree ")
+        .map(|value| value.trim().to_ascii_lowercase())
+}
+
+fn first_parent(body: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(body).ok()?;
+    text.lines().find_map(|line| {
+        line.strip_prefix("parent ")
+            .map(|value| value.trim().to_ascii_lowercase())
+    })
+}
+
+fn tag_target(body: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(body).ok()?;
+    text.lines().find_map(|line| {
+        line.strip_prefix("object ")
+            .map(|value| value.trim().to_ascii_lowercase())
+    })
+}
+
+struct Store {
+    common: PathBuf,
+    packs: Vec<Pack>,
+    cache: HashMap<String, (String, Vec<u8>)>,
+}
+
+impl Store {
+    fn open(common: &Path) -> Self {
+        let mut packs = Vec::new();
+        let directory = common.join("objects").join("pack");
+        if let Ok(entries) = fs::read_dir(&directory) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|value| value.to_str()) != Some("idx") {
+                    continue;
+                }
+                if let Some(pack) = Pack::load(&path) {
+                    packs.push(pack);
+                }
+            }
+        }
+        Self {
+            common: common.to_path_buf(),
+            packs,
+            cache: HashMap::new(),
+        }
+    }
+
+    fn object(&mut self, sha: &str) -> Option<(String, Vec<u8>)> {
+        if let Some(cached) = self.cache.get(sha) {
+            return Some(cached.clone());
+        }
+        let mut found = None;
+        if let Some(loose) = loose_object(&self.common, sha) {
+            found = Some(loose);
+        } else {
+            for pack in &self.packs {
+                if pack.contains(sha) {
+                    found = pack.read(sha);
+                    break;
+                }
+            }
+        }
+        let (kind, body) = found?;
+        self.cache
+            .insert(sha.to_string(), (kind.clone(), body.clone()));
+        Some((kind, body))
+    }
+
+    /// Collect `path -> blob sha` for every file of a tree.
+    fn walk_tree(
+        &mut self,
+        sha: &str,
+        prefix: &str,
+        files: &mut HashMap<String, String>,
+    ) -> Option<()> {
+        let (kind, body) = self.object(sha)?;
+        if kind != "tree" {
+            return None;
+        }
+
+        let mut position = 0;
+        while position < body.len() {
+            let space = body
+                .get(position..)?
+                .iter()
+                .position(|byte| *byte == b' ')?
+                + position;
+            let mode = std::str::from_utf8(body.get(position..space)?).ok()?;
+            let null = body.get(space + 1..)?.iter().position(|byte| *byte == 0)? + space + 1;
+            let name = std::str::from_utf8(body.get(space + 1..null)?).ok()?;
+            let entry_sha = hex(body.get(null + 1..null + 21)?);
+            position = null + 21;
+
+            let path = if prefix.is_empty() {
+                name.to_string()
+            } else {
+                format!("{prefix}/{name}")
+            };
+
+            if mode == "40000" || mode == "040000" {
+                self.walk_tree(&entry_sha, &path, files)?;
+            } else if mode != "160000" {
+                files.insert(path, entry_sha);
+            }
+        }
+        Some(())
+    }
+}
+
+fn loose_object(common: &Path, sha: &str) -> Option<(String, Vec<u8>)> {
+    if sha.len() < 4 {
+        return None;
+    }
+    let path = common.join("objects").join(&sha[..2]).join(&sha[2..]);
+    let raw = fs::read(path).ok()?;
+    let inflated = inflate(&raw)?;
+
+    let null = inflated.iter().position(|byte| *byte == 0)?;
+    let header = std::str::from_utf8(inflated.get(..null)?).ok()?;
+    let (kind, size) = header.split_once(' ')?;
+    let size: usize = size.parse().ok()?;
+    let body = inflated.get(null + 1..)?.to_vec();
+    if body.len() != size {
+        return None;
+    }
+    Some((kind.to_string(), body))
+}
+
+struct Pack {
+    offsets: HashMap<String, u64>,
+    data: Vec<u8>,
+}
+
+impl Pack {
+    fn load(index_path: &Path) -> Option<Self> {
+        let index = fs::read(index_path).ok()?;
+        if index.len() < 8 || &index[0..4] != b"\xfftOc" {
+            return None;
+        }
+        if u32::from_be_bytes(index[4..8].try_into().ok()?) != 2 {
+            return None;
+        }
+
+        let fanout_start = 8;
+        let count = u32::from_be_bytes(
+            index[fanout_start + 255 * 4..fanout_start + 256 * 4]
+                .try_into()
+                .ok()?,
+        ) as usize;
+        let sha_start = fanout_start + 256 * 4;
+        let offset_start = sha_start + count * 20 + count * 4;
+        let large_start = offset_start + count * 4;
+
+        let mut offsets = HashMap::with_capacity(count);
+        for entry in 0..count {
+            let sha = hex(index.get(sha_start + entry * 20..sha_start + entry * 20 + 20)?);
+            let raw = u32::from_be_bytes(
+                index
+                    .get(offset_start + entry * 4..offset_start + entry * 4 + 4)?
+                    .try_into()
+                    .ok()?,
+            );
+            let offset = if raw & 0x8000_0000 != 0 {
+                let index_offset = (raw & 0x7fff_ffff) as usize;
+                u64::from_be_bytes(
+                    index
+                        .get(large_start + index_offset * 8..large_start + index_offset * 8 + 8)?
+                        .try_into()
+                        .ok()?,
+                )
+            } else {
+                u64::from(raw)
+            };
+            offsets.insert(sha, offset);
+        }
+
+        let data = fs::read(index_path.with_extension("pack")).ok()?;
+        Some(Self { offsets, data })
+    }
+
+    fn contains(&self, sha: &str) -> bool {
+        self.offsets.contains_key(sha)
+    }
+
+    fn read(&self, sha: &str) -> Option<(String, Vec<u8>)> {
+        let offset = *self.offsets.get(sha)?;
+        let (kind, body) = self.read_at(offset, 0)?;
+        let kind = match kind {
+            1 => "commit",
+            2 => "tree",
+            3 => "blob",
+            4 => "tag",
+            _ => return None,
+        };
+        Some((kind.to_string(), body))
+    }
+
+    fn read_at(&self, offset: u64, depth: usize) -> Option<(u8, Vec<u8>)> {
+        if depth > 32 {
+            return None;
+        }
+        let mut position = offset as usize;
+        let mut byte = *self.data.get(position)?;
+        position += 1;
+
+        let kind = (byte >> 4) & 0b111;
+        let mut shift = 4;
+        while byte & 0x80 != 0 {
+            byte = *self.data.get(position)?;
+            position += 1;
+            shift += 7;
+            if shift > 63 {
+                return None;
+            }
+        }
+
+        match kind {
+            1..=4 => {
+                let body = inflate(self.data.get(position..)?)?;
+                Some((kind, body))
+            }
+            6 => {
+                let mut byte = *self.data.get(position)?;
+                position += 1;
+                let mut distance = u64::from(byte & 0x7f);
+                while byte & 0x80 != 0 {
+                    byte = *self.data.get(position)?;
+                    position += 1;
+                    distance = ((distance + 1) << 7) | u64::from(byte & 0x7f);
+                }
+                let delta = inflate(self.data.get(position..)?)?;
+                let base_offset = offset.checked_sub(distance)?;
+                let (base_kind, base) = self.read_at(base_offset, depth + 1)?;
+                Some((base_kind, apply_delta(&base, &delta)?))
+            }
+            7 => {
+                let base_sha = hex(self.data.get(position..position + 20)?);
+                let delta = inflate(self.data.get(position + 20..)?)?;
+                let base_offset = *self.offsets.get(&base_sha)?;
+                let (base_kind, base) = self.read_at(base_offset, depth + 1)?;
+                Some((base_kind, apply_delta(&base, &delta)?))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn apply_delta(base: &[u8], delta: &[u8]) -> Option<Vec<u8>> {
+    let mut position = 0;
+    let base_size = read_varint(delta, &mut position)?;
+    let result_size = read_varint(delta, &mut position)?;
+    if base_size as usize != base.len() {
+        return None;
+    }
+
+    let mut out = Vec::with_capacity(result_size as usize);
+    while position < delta.len() {
+        let instruction = delta[position];
+        position += 1;
+
+        if instruction & 0x80 != 0 {
+            let mut copy_offset = 0usize;
+            let mut copy_size = 0usize;
+            for byte_index in 0..4 {
+                if instruction & (1 << byte_index) != 0 {
+                    copy_offset |= usize::from(*delta.get(position)?) << (8 * byte_index);
+                    position += 1;
+                }
+            }
+            for byte_index in 0..3 {
+                if instruction & (0x10 << byte_index) != 0 {
+                    copy_size |= usize::from(*delta.get(position)?) << (8 * byte_index);
+                    position += 1;
+                }
+            }
+            if copy_size == 0 {
+                copy_size = 0x10000;
+            }
+            let end = copy_offset.checked_add(copy_size)?;
+            out.extend_from_slice(base.get(copy_offset..end)?);
+        } else if instruction != 0 {
+            let length = usize::from(instruction);
+            out.extend_from_slice(delta.get(position..position + length)?);
+            position += length;
+        } else {
+            return None;
+        }
+    }
+
+    if out.len() != result_size as usize {
+        return None;
+    }
+    Some(out)
+}
+
+fn read_varint(data: &[u8], position: &mut usize) -> Option<u64> {
+    let mut value = 0u64;
+    let mut shift = 0;
+    loop {
+        let byte = *data.get(*position)?;
+        *position += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+        shift += 7;
+        if shift > 63 {
+            return None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_delta, read_index, under};
+
+    #[test]
+    fn prefix_matching() {
+        assert!(under("src/main.rs", ""));
+        assert!(under("src/main.rs", "src"));
+        assert!(!under("srcx/main.rs", "src"));
+        assert!(under("srcx/main.rs", "srcx"));
+        assert!(under("src", "src"));
+    }
+
+    #[test]
+    fn missing_index_is_unknown() {
+        assert!(read_index(std::path::Path::new("/nonexistent/index")).is_none());
+    }
+
+    #[test]
+    fn delta_copy_and_insert() {
+        // copy the whole base (size 3), then insert "hi"
+        let base = b"abc";
+        let delta = [3u8, 5, 0x90, 3, 0x02, b'h', b'i'];
+        assert_eq!(apply_delta(base, &delta).as_deref(), Some(&b"abchi"[..]));
+    }
+}

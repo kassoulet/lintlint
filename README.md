@@ -28,6 +28,18 @@ lintlint scan ~/projects --profile python_rs --format json
 # Machine readable output for CI
 lintlint scan . --format github --fail-on warn
 
+# Record current findings so only new violations fail future runs
+lintlint baseline . --output .lintlint-baseline.json
+lintlint scan . --baseline .lintlint-baseline.json
+
+# Only audit projects that changed
+lintlint scan . --dirty-only
+lintlint scan . --since HEAD~5 --format json
+
+# Focus on one class of checks
+lintlint scan . --only deps,parity
+lintlint scan . --skip hygiene --strict
+
 # List the profiles available in the resolved configuration
 lintlint profile list
 lintlint profile list python_rs
@@ -40,7 +52,16 @@ lintlint profile list python_rs
 | `-f, --format <FORMAT>` | `human` (default), `json`, `junit`, `github` |
 | `--fail-on <SEVERITY>` | Exit 1 threshold: `error` (default), `warn`, `info` |
 | `-j, --jobs <N>` | Worker threads for project analysis (default: logical CPUs) |
-| `-v, --verbose` | Print the resolved config and profile assignments to stderr |
+| `--baseline <PATH>` | Compare findings with a baseline: known violations are suppressed and resolved ones reported |
+| `--since <GIT_REF>` | Only audit projects with changes since a git ref (branch, tag, `HEAD~N`) |
+| `--dirty-only` | Only audit projects with uncommitted or untracked changes (`--changed-only` is an alias) |
+| `--only <CHECKS>` | Run only these categories: `hooks`, `ci`, `tokens`, `hygiene`, `deps`, `parity` |
+| `--skip <CHECKS>` | Skip these categories |
+| `--strict` | Treat warnings as errors |
+| `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
+
+`lintlint baseline [PATH] -o, --output <PATH>` writes `.lintlint-baseline.json`
+(default) with every current finding.
 
 Exit codes: `0` success, `1` threshold exceeded, `2` usage or configuration error.
 
@@ -73,6 +94,18 @@ require_ci = true
 required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
 required_files = ["README.md", "LICENSE", ".gitignore"]
+require_lockfile = true              # lockfiles implied by the manifests must exist
+forbid_wildcard_deps = true          # reject `*`, `>=0.0.0` and bare requirements
+check_workspace_deps = true          # cargo members must inherit workspace deps
+check_ci_hook_parity = true          # hooks and CI must run the same tools
+required_hook_stages = ["pre-commit", "pre-push"]
+require_suppression_reason = true    # lintlint-ignore annotations need a reason
+require_prek = true                  # prek must be the hook runner, not pre-commit
+check_toolchain_consistency = true   # pins in the repo must match the versions CI installs
+
+[profiles.python_rs.dependencies]
+lockfiles = ["uv.lock", "Cargo.lock"]
+advisory_tools = ["cargo audit", "cargo deny"]
 
 [profiles.python_rs.toml_sections]
 "pyproject.toml" = ["tool.ruff", "tool.ty"]
@@ -81,6 +114,13 @@ required_files = ["README.md", "LICENSE", ".gitignore"]
 [profiles.python_rs.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["ruff check", "cargo clippy"]
+require_permissions = true               # least-privilege `permissions` block
+require_timeout_minutes = true           # every job sets a timeout
+require_concurrency = true               # superseded runs are cancelled
+require_matrix_dimensions = ["os"]       # at least one job combines these matrix keys
+forbid_pull_request_target = true        # never read the PR head under pull_request_target
+forbid_untrusted_expressions = true      # github.event data must go through env
+forbid_continue_on_error = true          # failures cannot be ignored
 ```
 
 ## What is checked
@@ -88,7 +128,8 @@ required_steps = ["ruff check", "cargo clippy"]
 | Check | Severity | Behaviour |
 | --- | --- | --- |
 | `require_git` | error | `.git` exists (directory or worktree file) |
-| `require_pre_commit_config` | error | `.pre-commit-config.yaml` / `.yml` exists |
+| `require_pre_commit_config` | error | A hook configuration exists: `prek.toml`, `.pre-commit-config.yaml`/`.yml`, `[tool.prek]` or Cargo `metadata.prek` |
+| `require_prek` | error | Hook configuration exists and nothing runs `pre-commit` against a prek-only config |
 | `require_installed_hooks` | error / warn | Hook exists in the git hooks directory (honours worktrees and `core.hooksPath`), is executable, has a shebang and is not the stock sample |
 | `require_ci` | error | At least one `.github/workflows/*.yml` exists and parses |
 | `required_tools` | error | Token appears in a scanned configuration file |
@@ -99,6 +140,26 @@ required_steps = ["ruff check", "cargo clippy"]
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
 | `ci.required_steps` | error | Step appears in a workflow `run`/`name`/`uses`; a step that only survives in comments is reported as such |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
+| `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; an ignored lockfile is a warning |
+| `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
+| `forbid_wildcard_deps` | warn | `Cargo.toml` and `pyproject.toml` requirements are pinned: flags `*`, `>=0.0.0`, lower-bound-only specs and bare Python requirements |
+| `check_workspace_deps` | warn | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning a conflicting version |
+| `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
+| `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI |
+| `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory |
+| action & runner hygiene | warn | GitHub Actions are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged |
+| `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
+| `ci_permissions` | warn | Workflows declare a least-privilege `permissions` block (`require_permissions`) |
+| `ci_pull_request_target` | error | `pull_request_target` workflows never read the pull request head (`forbid_pull_request_target`) |
+| `ci_injection` | error | `run:` scripts do not interpolate attacker-controlled `github.event` data (`forbid_untrusted_expressions`) |
+| `ci_timeout` | warn | Jobs set `timeout-minutes` (`require_timeout_minutes`) |
+| `ci_matrix` | warn | At least one job matrix combines the configured dimensions (`require_matrix_dimensions`) |
+| `ci_concurrency` | warn | Push and pull request workflows cancel superseded runs (`require_concurrency`) |
+| `ci_continue_on_error` | warn | Jobs and steps do not ignore failures (`forbid_continue_on_error`) |
+| `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
+| `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |
+| `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
+| inline suppressions | warn / error | `# lintlint-ignore: <rule> -- <reason>` hides a violation on the same or previous line; a missing reason is reported (error when `require_suppression_reason` is set) |
 
 Tokens are matched case-insensitively on word boundaries, so `black` does not
 match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
@@ -108,6 +169,38 @@ match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins and ties are resolved by name. A profile
 without detection rules acts as a fallback.
+
+## Baselines, suppressions and change scoping
+
+A baseline freezes the findings a project already has, so a strict profile can
+be enabled immediately:
+
+```bash
+lintlint baseline . --output .lintlint-baseline.json
+lintlint scan . --baseline .lintlint-baseline.json --strict
+```
+
+The baseline is a JSON document with a `tool`/`version` header and one entry
+per finding (`project` relative to the scan target, `check`, optional `file`,
+`message`). Scanning with `--baseline` suppresses matching findings, reports
+only the new ones and lists the entries that no longer occur; project statuses
+and the summary are recomputed afterwards.
+
+Single findings can be suppressed inline, in any scanned configuration file:
+
+```yaml
+# lintlint-ignore: forbidden_tools -- legacy plugin, tracked in issue 42
+```
+
+Rules are check ids (`forbidden_tools`, `hygiene`, ...) or `*`, comma separated,
+and must be followed by `-- ` and a non-empty reason. The annotation applies to
+the same line or the line below it. Suppressions only work on findings that
+carry a file location; file-less findings (a missing hook or tool) belong in a
+baseline.
+
+`--dirty-only` and `--since <REF>` filter projects before analysis. Both read
+`.git` metadata directly: the index stat data for the working tree and, for
+`--since`, commit/tree/blob objects (loose or packed, including deltas).
 
 ## Output
 
@@ -125,7 +218,7 @@ Target: /home/user/projects (2 projects scanned)
   ✗ Git hook missing: .git/hooks/pre-commit is not installed (run `pre-commit install`)
 
 [PASS] /home/user/projects/telemetry-pipeline (Profile: python_rs)
-  ✓ All 12 checks passed (pre-commit active, uv/ruff/ty/cargo clippy/cargo fmt enforced)
+  ✓ All 12 checks passed (hooks active, uv/ruff/ty/cargo clippy/cargo fmt enforced)
 
 --------------------------------------------------------------------------------
 Summary: 1 Passed | 0 Warning | 1 Failed | 0 Skipped (Elapsed: 14.2ms)
@@ -149,24 +242,51 @@ src/
 ├── main.rs               CLI dispatch, parallel analysis, exit code
 ├── cli.rs                clap definitions
 ├── config.rs             schema, resolution order, embedded defaults
-├── scanner.rs            ignore-based traversal + project discovery
+├── scanner.rs            ignore-based traversal, nested roots, project discovery
 ├── profile.rs            marker matching and scoring
+├── baseline.rs           baseline snapshots and inline suppressions
+├── diff.rs               --dirty-only / --since change selection (.git reading)
 ├── report.rs             result model (serialisable)
 ├── reporter.rs           human / json / junit / github renderers
 └── checks/
-    ├── mod.rs            per-project orchestration
+    ├── mod.rs            per-project orchestration and check filters
     ├── git_hook.rs       .git, hooks dir, worktrees, refs
     ├── token_scanner.rs  word-boundary token search
     ├── ci_auditor.rs     workflow triggers, steps, branch filters
+    ├── deps.rs           lockfiles, version constraints, workspace inheritance
+    ├── parity.rs         hook/CI drift, action pinning, hook stages
+    ├── prek.rs           prek/pre-commit configuration and runner checks
     ├── toml_sections.rs  required sections
+    ├── toolchain.rs      toolchain pins versus CI setup versions
     └── hygiene.rs        ignore entries and stray files
 ```
 
 Traversal uses `ignore` (respecting `.gitignore`, pruning heavy build
-directories) and per-project analysis runs on a `rayon` thread pool sized by
+directories) and never stops at a repository root: sub-projects inside a
+monorepo are discovered too, and their report records the enclosing project
+(`parent`). Per-project analysis runs on a `rayon` thread pool sized by
 `--jobs`.
 
-## Not implemented
+## Limitations
 
-`--fix` from the specification is stage 2 and intentionally absent: the tool
-reports problems rather than mutating repositories.
+* `--fix` from the specification is stage 2 and intentionally absent: the tool
+  reports problems rather than mutating repositories.
+* `--dirty-only` compares the index stat data (modification time and size), as
+  git does; a content change that keeps both identical is not detected.
+* `--since` decodes loose and packed git objects itself, without running `git`
+  and without executing project code. Repositories with a v4 index, partial
+  clones or object alternates cannot be filtered: those projects are kept and a
+  note is printed with `--verbose`.
+* Inline suppressions apply to findings that carry a file location. File-less
+  findings (a missing hook, a missing tool) are handled with a baseline.
+* Hook/CI parity compares a fixed list of common lint, format and type tools,
+  not arbitrary commands.
+* Toolchain consistency compares concrete versions only: `stable`, `nightly`
+  and `${{ ... }}` expressions are skipped, and Node requirements use the
+  lowest version of an `engines.node` range.
+* CI security checks are static and workflow-level: `permissions` is read at
+  workflow level, and `pull_request_target` is reported when a step or script
+  reads `github.event.pull_request.head`.
+* prek configuration validation covers the TOML formats (`prek.toml`,
+  `[tool.prek]`, Cargo `metadata.prek`); `.pre-commit-config.yaml` is read for
+  parity and stages but not schema-validated.

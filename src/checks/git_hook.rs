@@ -18,7 +18,7 @@ pub fn check_git_present(root: &Path) -> Vec<Violation> {
 }
 
 pub fn pre_commit_config_present(root: &Path) -> bool {
-    root.join(".pre-commit-config.yaml").is_file() || root.join(".pre-commit-config.yml").is_file()
+    !crate::checks::prek::config_sources(root).is_empty()
 }
 
 pub fn check_pre_commit_config(root: &Path) -> Vec<Violation> {
@@ -28,7 +28,7 @@ pub fn check_pre_commit_config(root: &Path) -> Vec<Violation> {
         vec![Violation::new(
             "pre_commit_config",
             Severity::Error,
-            "Missing pre-commit configuration: .pre-commit-config.yaml",
+            "Missing hook configuration: add prek.toml or .pre-commit-config.yaml",
         )]
     }
 }
@@ -115,9 +115,9 @@ pub fn check_installed_hook(root: &Path, hook: &str) -> Vec<Violation> {
 
 fn install_hint(hook: &str) -> String {
     if hook == "pre-commit" {
-        "run `pre-commit install`".to_string()
+        "run `prek install` or `pre-commit install`".to_string()
     } else {
-        format!("run `pre-commit install --hook-type {hook}`")
+        format!("run `prek install --hook-type {hook}` or `pre-commit install --hook-type {hook}`")
     }
 }
 

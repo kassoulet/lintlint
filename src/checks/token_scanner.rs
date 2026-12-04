@@ -116,6 +116,13 @@ impl ConfigFiles {
     pub fn count_hits(&self, token: &str) -> usize {
         self.hits(token).len()
     }
+
+    /// Every loaded file as `(path relative to the project root, contents)`.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.files
+            .iter()
+            .map(|file| (file.path.as_str(), file.contents.as_str()))
+    }
 }
 
 /// Case-insensitive whole-word match. `-`, `_` and alphanumerics count as word

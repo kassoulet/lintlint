@@ -72,13 +72,23 @@ pub struct ProjectReport {
     pub profile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Outer project root this report is nested in, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
     pub status: Status,
     pub checks_run: usize,
+    /// Violations dropped by inline `lintlint-ignore` annotations.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub suppressed: usize,
     /// Extra detail printed next to a passing project, e.g. `pre-commit active`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub violations: Vec<Violation>,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 impl ProjectReport {
@@ -87,10 +97,35 @@ impl ProjectReport {
             root: display_path(root),
             profile: None,
             description: None,
+            parent: None,
             status: Status::Skipped,
             checks_run: 0,
+            suppressed: 0,
             detail: None,
             violations: Vec::new(),
+        }
+    }
+
+    /// Recompute the status from the remaining violations, e.g. after a
+    /// baseline filtered out known findings.
+    pub fn refresh_status(&mut self) {
+        if self.status == Status::Skipped {
+            return;
+        }
+        if self
+            .violations
+            .iter()
+            .any(|violation| violation.severity == Severity::Error)
+        {
+            self.status = Status::Fail;
+        } else if self
+            .violations
+            .iter()
+            .any(|violation| violation.severity == Severity::Warn)
+        {
+            self.status = Status::Warn;
+        } else {
+            self.status = Status::Pass;
         }
     }
 
@@ -112,7 +147,21 @@ pub struct Summary {
     pub violations_error: usize,
     pub violations_warn: usize,
     pub violations_info: usize,
+    /// Violations hidden by inline suppressions.
+    pub violations_suppressed: usize,
+    /// Violations matched by the baseline file.
+    pub baseline_suppressed: usize,
+    /// Baseline entries that no longer occur.
+    pub baseline_resolved: usize,
     pub checks_run: usize,
+}
+
+/// Comparison of the current findings with a baseline file.
+#[derive(Debug, Clone, Serialize)]
+pub struct BaselineReport {
+    pub path: String,
+    pub suppressed: usize,
+    pub resolved: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -123,6 +172,8 @@ pub struct WorkspaceReport {
     pub config_source: Option<String>,
     pub target: String,
     pub elapsed_ms: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<BaselineReport>,
     pub summary: Summary,
     pub projects: Vec<ProjectReport>,
 }
@@ -134,33 +185,49 @@ impl WorkspaceReport {
         elapsed_ms: f64,
         projects: Vec<ProjectReport>,
     ) -> Self {
-        let mut summary = Summary::default();
-        for project in &projects {
-            match project.status {
-                Status::Pass => summary.projects_passed += 1,
-                Status::Warn => summary.projects_warn += 1,
-                Status::Fail => summary.projects_failed += 1,
-                Status::Skipped => summary.projects_skipped += 1,
-            }
-            summary.checks_run += project.checks_run;
-            for violation in &project.violations {
-                match violation.severity {
-                    Severity::Error => summary.violations_error += 1,
-                    Severity::Warn => summary.violations_warn += 1,
-                    Severity::Info => summary.violations_info += 1,
-                }
-            }
-        }
+        let summary = summarize(&projects, None);
         Self {
             tool: "lintlint".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             config_source,
             target,
             elapsed_ms,
+            baseline: None,
             summary,
             projects,
         }
     }
+
+    /// Recompute the summary after violations were filtered out.
+    pub fn refresh_summary(&mut self) {
+        self.summary = summarize(&self.projects, self.baseline.as_ref());
+    }
+}
+
+fn summarize(projects: &[ProjectReport], baseline: Option<&BaselineReport>) -> Summary {
+    let mut summary = Summary::default();
+    for project in projects {
+        match project.status {
+            Status::Pass => summary.projects_passed += 1,
+            Status::Warn => summary.projects_warn += 1,
+            Status::Fail => summary.projects_failed += 1,
+            Status::Skipped => summary.projects_skipped += 1,
+        }
+        summary.checks_run += project.checks_run;
+        summary.violations_suppressed += project.suppressed;
+        for violation in &project.violations {
+            match violation.severity {
+                Severity::Error => summary.violations_error += 1,
+                Severity::Warn => summary.violations_warn += 1,
+                Severity::Info => summary.violations_info += 1,
+            }
+        }
+    }
+    if let Some(baseline) = baseline {
+        summary.baseline_suppressed = baseline.suppressed;
+        summary.baseline_resolved = baseline.resolved.len();
+    }
+    summary
 }
 
 pub fn display_path(path: &Path) -> String {
