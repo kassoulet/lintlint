@@ -236,7 +236,7 @@ per finding (`project` relative to the scan target, `check`, optional `file`,
 `message`). Scanning with `--baseline` suppresses matching findings, reports
 only the new ones and lists the entries that no longer occur; project statuses
 and the summary are recomputed afterwards. Entries match on the rule, file and
-a normalized message, so one more occurrence of a known finding, or a different
+a normalized message, so every occurrence of a known finding, or a different
 sample file in a stray-file summary, is still the same entry.
 
 Single findings can be suppressed inline, in any scanned configuration file:
@@ -545,9 +545,6 @@ monorepo are discovered too, and their report records the enclosing project
   accepted as pins: the ref selects the toolchain, not the action code. That
   action can still change under the workflow, so treat it as a documented
   exception rather than an immutable SHA pin.
-* Inline suppressions on an aggregated finding apply only to the line it reports
-  (the first occurrence); a baseline is the reliable way to suppress a tool that
-  appears several times.
 * Workspace drift compares Python/Rust/Node pins, lockfile format versions
   (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`,
   `Cargo.lock`), CI runtime pins (setup actions, local reusable workflows, local

@@ -79,13 +79,6 @@ impl ConfigFiles {
         Self { files }
     }
 
-    /// First occurrence of `token` (whole word, case-insensitive), including
-    /// comments. Used for forbidden tools, where a commented-out invocation
-    /// still signals that the tool is wired into the project.
-    pub fn find(&self, token: &str) -> Option<Hit> {
-        self.hits(token).into_iter().next()
-    }
-
     /// First occurrence outside comment lines. Used for required tools: a tool
     /// that only appears in a comment is not actually configured.
     pub fn find_code(&self, token: &str) -> Option<Hit> {
@@ -118,10 +111,6 @@ impl ConfigFiles {
             }
         }
         hits
-    }
-
-    pub fn count_hits(&self, token: &str) -> usize {
-        self.hits(token).len()
     }
 
     /// Every loaded file as `(path relative to the project root, contents)`.
@@ -194,7 +183,7 @@ mod config_tests {
         .unwrap();
 
         let files = ConfigFiles::load(&dir);
-        assert!(files.find("uv").is_some());
+        assert!(!files.hits("uv").is_empty());
         assert!(files.find_code("uv").is_none());
         assert!(files.find_code("ruff").is_some());
 

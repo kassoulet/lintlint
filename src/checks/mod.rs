@@ -148,21 +148,21 @@ pub fn analyze(
         }
 
         // Hits in the workspace root belong to the root project's report, so
-        // members only search their own files.
+        // members only search their own files. Each occurrence is its own
+        // finding, so an annotation suppresses only the line it sits on.
         for tool in &checks.forbidden_tools {
             checks_run += 1;
-            if let Some(hit) = files.find(tool) {
-                let mut message = format!("Forbidden tool detected: \"{tool}\"");
-                let extra = files.count_hits(tool).saturating_sub(1);
-                if extra > 0 {
-                    message.push_str(&format!(" (+{extra} more occurrence(s))"));
-                }
+            for hit in files.hits(tool) {
                 violations.push(
-                    Violation::new("forbidden_tools", Severity::Error, message)
-                        .with_file_line(hit.path, hit.line)
-                        .with_hint(format!(
-                            "replace \"{tool}\" or suppress it with `# lintlint-ignore: forbidden_tools -- <reason>`"
-                        )),
+                    Violation::new(
+                        "forbidden_tools",
+                        Severity::Error,
+                        format!("Forbidden tool detected: \"{tool}\""),
+                    )
+                    .with_file_line(hit.path, hit.line)
+                    .with_hint(format!(
+                        "replace \"{tool}\" or suppress it with `# lintlint-ignore: forbidden_tools -- <reason>`"
+                    )),
                 );
             }
         }

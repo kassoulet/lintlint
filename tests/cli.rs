@@ -1741,7 +1741,7 @@ forbidden_tools = ["black"]
         String::from_utf8_lossy(&created.stderr)
     );
 
-    // One more occurrence changes the message but not the finding.
+    // The additional occurrence matches the same baseline entry.
     write(
         &repo.join("pyproject.toml"),
         "[project]\nname = \"demo\"\n\n# black\n# black again\n",
@@ -1750,9 +1750,36 @@ forbidden_tools = ["black"]
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     assert!(
-        stdout.contains("1 known violation(s) suppressed, 0 resolved"),
+        stdout.contains("2 known violation(s) suppressed, 0 resolved"),
         "stdout: {stdout}"
     );
+}
+
+#[test]
+fn each_forbidden_occurrence_is_suppressed_on_its_own_line() {
+    const CONFIG: &str = r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.checks]
+forbidden_tools = ["black"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nblack = true\nblack = true  # lintlint-ignore: forbidden_tools -- tracked\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["suppressed"], 1, "report: {report}");
+    let violations = report["projects"][0]["violations"].as_array().unwrap();
+    assert_eq!(violations.len(), 1, "report: {report}");
+    assert_eq!(violations[0]["line"], 3, "report: {report}");
 }
 
 #[test]
