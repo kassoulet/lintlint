@@ -1170,6 +1170,68 @@ detect_all = ["Cargo.toml"]
 }
 
 #[test]
+fn workspace_report_detects_lockfile_and_ci_runtime_drift() {
+    const CONFIG: &str = r#"
+[profiles.node]
+detect_all = ["package.json"]
+"#;
+    let dir = workspace_with(CONFIG);
+    for (name, lockfile, node) in [
+        ("alpha", "9.0", "20"),
+        ("beta", "9.0", "20"),
+        ("gamma", "6.0", "18"),
+    ] {
+        let repo = dir.path().join(name);
+        write(&repo.join("package.json"), "{\"name\": \"demo\"}\n");
+        write(
+            &repo.join("pnpm-lock.yaml"),
+            &format!("lockfileVersion: '{lockfile}'\n"),
+        );
+        write(
+            &repo.join(".github/workflows/ci.yml"),
+            &format!(
+                "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: {node}\n"
+            ),
+        );
+    }
+
+    let output = run(&["workspace-report", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let digest: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let dimensions: Vec<&str> = digest["drift"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|dimension| dimension["dimension"].as_str())
+        .collect();
+    assert!(
+        dimensions.contains(&"lockfile pnpm"),
+        "drift: {dimensions:?}"
+    );
+    assert!(dimensions.contains(&"ci node"), "drift: {dimensions:?}");
+
+    let gamma = digest["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/gamma"))
+        .unwrap();
+    let drift: Vec<&str> = gamma["drift"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(drift.contains(&"lockfile pnpm=6.0"), "drift: {drift:?}");
+    assert!(drift.contains(&"ci node=18"), "drift: {drift:?}");
+}
+
+#[test]
 fn json_schema_is_available() {
     let dir = workspace();
     let output = run(&["scan", ".", "--json-schema"], dir.path());

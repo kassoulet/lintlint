@@ -295,12 +295,13 @@ nothing and `--fix-only` / `--skip-fix` restrict the action set.
 lintlint workspace-report ~/projects --format json
 ```
 
-Compares Python/Rust/Node pins, hook configuration files and pinned action
-references across projects, reports the outliers, flags stale repositories (no
-commit for `stale_after_days`), missing git remotes or upstream references, and
-CI that does not run on the default branch. Each project gets a deterministic
-score (100 minus the configured severity weights) and grade; the workspace
-gets the average.
+Compares Python/Rust/Node pins, lockfile format versions, CI runtime pins
+(setup actions and container images), hook configuration files and pinned
+action references across projects, reports the outliers, flags stale
+repositories (no commit for `stale_after_days`), missing git remotes or
+upstream references, and CI that does not run on the default branch. Each
+project gets a deterministic score (100 minus the configured severity weights)
+and grade; the workspace gets the average.
 
 ## Output
 
@@ -405,7 +406,9 @@ monorepo are discovered too, and their report records the enclosing project
 * `--fix` never deletes or rewrites findings: forbidden tools and unpinned
   dependencies are reported as `destructive` manual actions. Hook shims delegate
   to `prek` or `pre-commit`, so the hook manager must be on PATH at commit time.
-* Workspace drift compares Python/Rust/Node pins, hook configuration files and
-  `uses:` action refs; other tool versions are not compared. Health scores start
-  at 100 and subtract the configured severity weights, so they are stable for
-  identical trees.
+* Workspace drift compares Python/Rust/Node pins, lockfile format versions
+  (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`,
+  `Cargo.lock`), CI runtime pins (setup actions and GitLab/CircleCI container
+  images), hook configuration files and `uses:` action refs; other tool versions
+  are not compared. Health scores start at 100 and subtract the configured
+  severity weights, so they are stable for identical trees.

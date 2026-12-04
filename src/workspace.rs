@@ -500,6 +500,12 @@ impl Facts {
         if let Some(value) = node_pin(root) {
             values.insert("node".to_string(), value);
         }
+        for (dimension, version) in lockfile_versions(root) {
+            values.insert(dimension, version);
+        }
+        for (dimension, version) in ci_runtime_pins(root) {
+            values.insert(dimension, version);
+        }
         if let Some(value) = prek::config_sources(root).into_iter().next() {
             values.insert("hooks".to_string(), value);
         }
@@ -572,6 +578,244 @@ fn node_pin(root: &Path) -> Option<String> {
         .get("node")?
         .as_str()
         .map(str::to_string)
+}
+
+/// Lockfile format versions, which track the package-manager generation in
+/// use. Each ecosystem is its own dimension so a npm/pnpm mix does not read as
+/// drift.
+fn lockfile_versions(root: &Path) -> BTreeMap<String, String> {
+    let mut versions = BTreeMap::new();
+
+    if let Ok(contents) = fs::read_to_string(root.join("package-lock.json")) {
+        if let Ok(document) = serde_json::from_str::<serde_json::Value>(&contents) {
+            if let Some(version) = json_scalar(&document["lockfileVersion"]) {
+                versions.insert("lockfile npm".to_string(), version);
+            }
+        }
+    }
+    if let Ok(contents) = fs::read_to_string(root.join("yarn.lock")) {
+        if let Some(version) = yarn_lock_version(&contents) {
+            versions.insert("lockfile yarn".to_string(), version);
+        }
+    }
+    if let Ok(contents) = fs::read_to_string(root.join("pnpm-lock.yaml")) {
+        if let Ok(document) = serde_yaml::from_str::<Value>(&contents) {
+            if let Some(version) = get(&document, "lockfileVersion").and_then(scalar_string) {
+                versions.insert("lockfile pnpm".to_string(), version);
+            }
+        }
+    }
+
+    for (file, key, dimension) in [
+        ("uv.lock", "version", "lockfile uv"),
+        ("poetry.lock", "lock-version", "lockfile poetry"),
+        ("Cargo.lock", "version", "lockfile cargo"),
+    ] {
+        let Ok(contents) = fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let Ok(document) = contents.parse::<toml::Value>() else {
+            continue;
+        };
+        if let Some(version) = document.get(key).and_then(toml_scalar) {
+            versions.insert(dimension.to_string(), version);
+        }
+    }
+
+    versions
+}
+
+fn yarn_lock_version(contents: &str) -> Option<String> {
+    let mut in_metadata = false;
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed == "__metadata:" {
+            in_metadata = true;
+            continue;
+        }
+        if in_metadata {
+            if !line.starts_with(' ') && !line.starts_with('\t') {
+                break;
+            }
+            if let Some(rest) = trimmed.strip_prefix("version:") {
+                let version = rest.trim().trim_matches('"');
+                if !version.is_empty() {
+                    return Some(version.to_string());
+                }
+            }
+        }
+    }
+
+    contents
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("# yarn lockfile v"))
+        .map(|version| version.trim().to_string())
+        .filter(|version| !version.is_empty())
+}
+
+fn json_scalar(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => {
+            Some(text.trim().to_string()).filter(|text| !text.is_empty())
+        }
+        serde_json::Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+fn scalar_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.trim().to_string()).filter(|text| !text.is_empty()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+fn toml_scalar(value: &toml::Value) -> Option<String> {
+    match value {
+        toml::Value::String(text) => Some(text.trim().to_string()).filter(|text| !text.is_empty()),
+        toml::Value::Integer(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+/// Runtime versions pinned by CI: setup actions and container images, so a
+/// repository still building on an old runtime shows up as drift.
+fn ci_runtime_pins(root: &Path) -> BTreeMap<String, String> {
+    let mut pins: BTreeMap<String, String> = BTreeMap::new();
+
+    for workflow in load_workflows(root) {
+        let Some(document) = &workflow.doc else {
+            continue;
+        };
+        let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
+            continue;
+        };
+        for (_, job) in jobs {
+            let Some(Value::Sequence(steps)) = get(job, "steps") else {
+                continue;
+            };
+            for step in steps {
+                let Some(Value::String(uses)) = get(step, "uses") else {
+                    continue;
+                };
+                if let Some((runtime, version)) = setup_runtime(uses.trim(), step) {
+                    pins.insert(format!("ci {runtime}"), version);
+                }
+            }
+        }
+    }
+
+    for source in ci_sources(root) {
+        if source.kind == CiKind::Github {
+            continue;
+        }
+        let Some(document) = &source.doc else {
+            continue;
+        };
+        let mut images = Vec::new();
+        container_images(document, &mut images);
+        for image in images {
+            if let Some((runtime, version)) = image_runtime(&image) {
+                pins.entry(format!("ci {runtime}")).or_insert(version);
+            }
+        }
+    }
+
+    pins
+}
+
+fn setup_runtime(uses: &str, step: &Value) -> Option<(&'static str, String)> {
+    let (action, reference) = uses.rsplit_once('@')?;
+    let action = action.trim().to_ascii_lowercase();
+    let (runtime, value) = match action.as_str() {
+        "actions/setup-node" => ("node", runtime_input(step, "node-version")),
+        "actions/setup-python" => ("python", runtime_input(step, "python-version")),
+        "actions/setup-go" => ("go", runtime_input(step, "go-version")),
+        "actions/setup-java" => ("java", runtime_input(step, "java-version")),
+        "ruby/setup-ruby" => ("ruby", runtime_input(step, "ruby-version")),
+        "oven-sh/setup-bun" => ("bun", runtime_input(step, "bun-version")),
+        "pnpm/action-setup" => ("pnpm", runtime_input(step, "version")),
+        "astral-sh/setup-uv" => ("uv", runtime_input(step, "version")),
+        "actions-rust-lang/setup-rust-toolchain" => ("rust", runtime_input(step, "toolchain")),
+        "dtolnay/rust-toolchain" => ("rust", runtime_channel(reference)),
+        _ => return None,
+    };
+    Some((runtime, value?))
+}
+
+fn runtime_input(step: &Value, key: &str) -> Option<String> {
+    let value = get(step, "with").and_then(|with| get(with, key))?;
+    let text = match value {
+        Value::String(text) => text.trim().to_string(),
+        Value::Number(number) => number.to_string(),
+        _ => return None,
+    };
+    if text.is_empty() || text.contains("${{") {
+        return None;
+    }
+    Some(text)
+}
+
+fn runtime_channel(reference: &str) -> Option<String> {
+    let reference = reference.trim();
+    if reference.is_empty() || reference.contains("${{") || reference.eq_ignore_ascii_case("master")
+    {
+        return None;
+    }
+    Some(reference.to_string())
+}
+
+fn container_images(value: &Value, images: &mut Vec<String>) {
+    match value {
+        Value::Mapping(mapping) => {
+            for (key, value) in mapping {
+                if key.as_str() == Some("image") {
+                    match value {
+                        Value::String(image) => images.push(image.clone()),
+                        Value::Mapping(_) => {
+                            if let Some(Value::String(name)) = get(value, "name") {
+                                images.push(name.clone());
+                            }
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+                container_images(value, images);
+            }
+        }
+        Value::Sequence(items) => {
+            for item in items {
+                container_images(item, images);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `python:3.12`, `cimg/node:20.11`, `rust:1.85` and similar CI images carry a
+/// runtime tag. The digest is dropped and untagged images are ignored.
+fn image_runtime(image: &str) -> Option<(&'static str, String)> {
+    let image = image.trim();
+    if image.is_empty() || image.contains("${{") {
+        return None;
+    }
+    let reference = image.split('@').next()?.trim();
+    let (repository, tag) = reference.rsplit_once(':')?;
+    if tag.is_empty() {
+        return None;
+    }
+    let runtime = match repository.rsplit('/').next()? {
+        "python" => "python",
+        "node" => "node",
+        "rust" => "rust",
+        "golang" => "go",
+        "ruby" => "ruby",
+        "openjdk" | "eclipse-temurin" | "maven" | "gradle" => "java",
+        _ => return None,
+    };
+    Some((runtime, tag.to_string()))
 }
 
 fn action_pins(root: &Path) -> BTreeMap<String, String> {
@@ -681,7 +925,9 @@ fn drift_dimensions(facts: &[Facts]) -> (Vec<DriftDimension>, BTreeMap<String, V
 
 #[cfg(test)]
 mod tests {
-    use super::{Facts, drift_dimensions, grade_for, parse_git_config};
+    use super::{
+        Facts, drift_dimensions, grade_for, image_runtime, parse_git_config, yarn_lock_version,
+    };
     use std::collections::BTreeMap;
 
     fn facts(root: &str, python: &str) -> Facts {
@@ -717,6 +963,28 @@ mod tests {
         assert_eq!(grade_for(70), "C");
         assert_eq!(grade_for(60), "D");
         assert_eq!(grade_for(0), "F");
+    }
+
+    #[test]
+    fn lockfile_and_image_versions_are_normalized() {
+        assert_eq!(
+            yarn_lock_version("__metadata:\n  version: 8\n  cacheKey: 10c0\n"),
+            Some("8".to_string())
+        );
+        assert_eq!(
+            yarn_lock_version("# yarn lockfile v1\n\nfoo@^1.0.0:\n"),
+            Some("1".to_string())
+        );
+        assert_eq!(
+            image_runtime("cimg/python:3.12"),
+            Some(("python", "3.12".to_string()))
+        );
+        assert_eq!(
+            image_runtime("node:20@sha256:abc"),
+            Some(("node", "20".to_string()))
+        );
+        assert_eq!(image_runtime("ubuntu:24.04"), None);
+        assert_eq!(image_runtime("node"), None);
     }
 
     #[test]
