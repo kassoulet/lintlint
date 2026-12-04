@@ -14,11 +14,11 @@ max_depth = 8
 # ------------------------------------------------------------------------------
 # PROFILE: modern Python project
 # ------------------------------------------------------------------------------
-[profiles.python]
-description = "Python project using uv + ruff + ty"
+[profiles.python-fast]
+description = "Python project using uv + ruff + ty (fast path)"
 detect_all = ["pyproject.toml"]
 
-[profiles.python.checks]
+[profiles.python-fast.checks]
 require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
@@ -33,13 +33,13 @@ check_ci_hook_parity = true
 check_toolchain_consistency = true
 required_hook_stages = ["pre-commit"]
 
-[profiles.python.dependencies]
+[profiles.python-fast.dependencies]
 lockfiles = ["uv.lock"]
 
-[profiles.python.toml_sections]
+[profiles.python-fast.toml_sections]
 "pyproject.toml" = ["tool.ruff"]
 
-[profiles.python.ci]
+[profiles.python-fast.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["ruff check"]
 require_permissions = true
@@ -51,11 +51,11 @@ forbid_untrusted_expressions = true
 # ------------------------------------------------------------------------------
 # PROFILE: Python with black + pylint
 # ------------------------------------------------------------------------------
-[profiles.python_black]
-description = "Python project using uv + black + pylint"
+[profiles.python-slow]
+description = "Python project using uv + black + pylint (slower path)"
 detect_all = ["pyproject.toml"]
 
-[profiles.python_black.checks]
+[profiles.python-slow.checks]
 require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
@@ -70,13 +70,13 @@ check_ci_hook_parity = true
 check_toolchain_consistency = true
 required_hook_stages = ["pre-commit"]
 
-[profiles.python_black.dependencies]
+[profiles.python-slow.dependencies]
 lockfiles = ["uv.lock"]
 
-[profiles.python_black.toml_sections]
+[profiles.python-slow.toml_sections]
 "pyproject.toml" = ["tool.black"]
 
-[profiles.python_black.ci]
+[profiles.python-slow.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["black", "pylint"]
 require_permissions = true

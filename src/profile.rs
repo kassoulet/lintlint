@@ -58,7 +58,7 @@ pub fn score(profile: &Profile) -> usize {
 ///
 /// Several Python profiles share the same marker, so tool coverage is a better
 /// tie-breaker than the profile name: a pyproject that configures black and
-/// pylint should select `python_black`, not whichever name sorts first.
+/// pylint should select `python-slow`, not whichever name sorts first.
 fn configured_tools(root: &Path, profile: &Profile) -> usize {
     let Ok(contents) = std::fs::read_to_string(root.join("pyproject.toml")) else {
         return 0;

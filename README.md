@@ -92,13 +92,13 @@ Resolution order, first match wins:
 1. `--config <PATH>`;
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
-4. the built-in profiles (`python`, `python_black`, `python_mypy`,
+4. the built-in profiles (`python-fast`, `python-slow`, `python_mypy`,
    `python_legacy`, `python_rs`, `rust`, `node`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
-   require a `pyproject.toml` and forbid `setup.py`; `python` is the uv + ruff +
-   ty variant, `python_black` and `python_mypy` target those toolchains, and
-   `python_legacy` finds `setup.py`-only projects and points them at
-   `pyproject.toml`.
+   require a `pyproject.toml` and forbid `setup.py`; `python-fast` is the uv +
+   ruff + ty variant and the default Python match, `python-slow` is uv + black +
+   pylint, `python_mypy` targets mypy, and `python_legacy` finds `setup.py`-only
+   projects and points them at `pyproject.toml`.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
@@ -232,7 +232,7 @@ match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins. When marker scores tie, the profile
 whose `required_tools` appear most often in `pyproject.toml` wins, so a project
-configuring black + pylint selects `python_black` instead of the ruff profile;
+configuring black + pylint selects `python-slow` instead of the ruff profile;
 remaining ties are resolved by name. A profile without detection rules acts as
 a fallback.
 

@@ -1341,7 +1341,7 @@ fn maven_build_files_feed_ci_parity() {
 
 #[test]
 fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
-    for (profile, tool) in [("python_black", "black"), ("python_mypy", "mypy")] {
+    for (profile, tool) in [("python-slow", "black"), ("python_mypy", "mypy")] {
         let dir = tempfile::tempdir().unwrap();
         write(
             &dir.path().join("pyproject.toml"),
@@ -1388,8 +1388,8 @@ fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
 #[test]
 fn builtin_python_profile_is_selected_from_pyproject_tools() {
     for (expected, tools) in [
-        ("python", vec!["ruff", "ty"]),
-        ("python_black", vec!["black", "pylint"]),
+        ("python-fast", vec!["ruff", "ty"]),
+        ("python-slow", vec!["black", "pylint"]),
         ("python_mypy", vec!["mypy"]),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -1880,7 +1880,7 @@ fn builtin_profiles_split_hybrid_and_single_stack_projects() {
             .map(str::to_string)
     };
     assert_eq!(profile_of("/hybrid").as_deref(), Some("python_rs"));
-    assert_eq!(profile_of("/py").as_deref(), Some("python"));
+    assert_eq!(profile_of("/py").as_deref(), Some("python-fast"));
     assert_eq!(profile_of("/rust").as_deref(), Some("rust"));
     assert!(
         report["projects"][0]["checks_run"].as_u64().unwrap() > 0,
