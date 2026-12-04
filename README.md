@@ -93,6 +93,12 @@ Resolution order, first match wins:
 4. the built-in profiles (`python`, `python_rs`, `rust`, `node`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml).
 
+Nested configurations apply per project: a discovered project root that
+contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
+and settings. The configuration resolved for the scan still drives traversal
+(including `settings.exclude`), and an explicit `--config` or `--profile`
+disables nested resolution for every project.
+
 ```toml
 [settings]
 default_profile = "auto"                # or a profile name used when nothing matches
@@ -273,7 +279,8 @@ suppressions keep working across releases.
 Profiles compose: `extends = ["base"]` merges the parent's rules, and
 `[profiles.x.inheritance]` decides whether inherited lists are replaced or
 appended. The default is `replace`: a non-empty child list wins, an empty one
-keeps the inherited list. Inheritance is resolved once at load time, so cycles
+keeps the inherited list. Use `clear` to drop the inherited entries even when
+the child list is empty. Inheritance is resolved once at load time, so cycles
 and unknown parents are configuration errors instead of silent gaps.
 
 ```toml
@@ -313,6 +320,11 @@ nothing and `--fix-only` / `--skip-fix` restrict the action set.
   files are never overwritten.
 - `manual`: forbidden tools and unpinned dependencies are reported with the
   `destructive` label and never modified, because no migration rule is defined.
+
+After applying the actions, lintlint audits the tree again, so a finding the
+fix repaired no longer fails the same run. The applied actions stay in the
+report and in `summary.fixes_applied`, and any finding the fix did not address
+still decides the exit code.
 
 ### Workspace reports
 
@@ -414,14 +426,17 @@ requests:
   `before..sha` for pushes, and the whole history when a force push leaves the
   previous tip unavailable. GitHub never runs a `commit-msg` hook for pushed
   commits, so this step is what enforces the rule on the server.
-* `cargo` runs `cargo test`. Formatting and lints are not repeated here: the
-  `prek` job already runs them from the repository's own hook definitions.
+* `cargo` runs `cargo test`, then `cargo run -- scan . --fail-on warn`: the
+  repository audits itself with its own `.lintlint.toml`, which excludes the
+  fixture trees. Formatting and lints are not repeated here: the `prek` job
+  already runs them from the repository's own hook definitions.
 
 Local equivalent of the CI checks:
 
 ```bash
 prek run --all-files   # cargo fmt --check and cargo clippy, from the hooks
 cargo test
+cargo run -- scan . --fail-on warn   # the repository audits itself
 ```
 
 ## Architecture
@@ -504,9 +519,7 @@ monorepo are discovered too, and their report records the enclosing project
   dependencies are reported as `destructive` manual actions. Hook shims delegate
   to `prek` or `pre-commit`, so the hook manager must be on PATH at commit time.
   A failed write is reported and exits 1, and `--fix` refuses to write through a
-  symlink (a repository can commit `.gitignore -> ~/somefile`). The plan and the
-  exit code come from the findings of the same run, so a repaired finding keeps
-  failing that run and is gone on the next scan.
+  symlink (a repository can commit `.gitignore -> ~/somefile`).
 * `workspace-report` takes the default branch from `refs/remotes/origin/HEAD`,
   then `init.defaultBranch`, then `main`/`master` when they exist, and only then
   the checked-out branch.

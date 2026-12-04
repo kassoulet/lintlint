@@ -16,6 +16,7 @@ jobs:
   prek:
     name: prek
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -45,6 +46,7 @@ jobs:
   cargo:
     name: cargo
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -58,3 +60,8 @@ jobs:
       # hooks from `.pre-commit-config.yaml`; this job only builds and tests.
       - name: Tests
         run: cargo test
+
+      # lintlint audits this repository with its own configuration, so a rule
+      # that stops holding here fails the build.
+      - name: Self-scan
+        run: cargo run --quiet -- scan . --fail-on warn

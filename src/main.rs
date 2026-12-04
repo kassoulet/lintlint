@@ -55,20 +55,9 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
     }
 
     let mut report = audit(&args)?;
+    apply_baseline(&mut report, args.baseline.as_deref())?;
     let mut fix_failed = false;
-
-    if let Some(path) = &args.baseline {
-        let loaded =
-            baseline::Baseline::load(path).map_err(|err| format!("{}: {err}", path.display()))?;
-        let target = PathBuf::from(&report.target);
-        let diff = loaded.apply(&mut report, &target);
-        report.baseline = Some(BaselineReport {
-            path: path.display().to_string(),
-            suppressed: diff.suppressed,
-            resolved: diff.resolved,
-        });
-        report.refresh_summary();
-    }
+    let mut repaired = false;
 
     if args.fix || args.dry_run {
         let fix_filter = fix::FixFilter::new(
@@ -89,6 +78,11 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         for error in errors {
             eprintln!("lintlint: fix failed: {error}");
         }
+        repaired = applying
+            && report
+                .projects
+                .iter()
+                .any(|project| project.fixes.iter().any(|action| action.applied));
         if !applying {
             let planned: usize = report
                 .projects
@@ -100,6 +94,27 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
             }
         }
         report.refresh_summary();
+    }
+
+    // Findings that `--fix` just repaired must not fail the same run: audit the
+    // tree again now that the files are on disk. The applied actions replace
+    // the fresh plan so the report still shows what was written.
+    if repaired {
+        let previous = report;
+        let mut fresh = audit(&args)?;
+        for project in &mut fresh.projects {
+            if let Some(old) = previous
+                .projects
+                .iter()
+                .find(|old| old.root == project.root)
+            {
+                project.fixes = old.fixes.clone();
+            }
+        }
+        fresh.elapsed_ms += previous.elapsed_ms;
+        fresh.refresh_summary();
+        apply_baseline(&mut fresh, args.baseline.as_deref())?;
+        report = fresh;
     }
 
     let colorize = args.format == OutputFormat::Human
@@ -129,6 +144,24 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
     Ok(if exceeded || fix_failed { 1 } else { 0 })
 }
 
+/// Apply the baseline file to `report`, recording the comparison for output.
+fn apply_baseline(report: &mut WorkspaceReport, path: Option<&Path>) -> Result<()> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+    let loaded =
+        baseline::Baseline::load(path).map_err(|err| format!("{}: {err}", path.display()))?;
+    let target = PathBuf::from(&report.target);
+    let diff = loaded.apply(report, &target);
+    report.baseline = Some(BaselineReport {
+        path: path.display().to_string(),
+        suppressed: diff.suppressed,
+        resolved: diff.resolved,
+    });
+    report.refresh_summary();
+    Ok(())
+}
+
 fn run_baseline(args: BaselineArgs) -> Result<u8> {
     let report = audit(&args.as_scan())?;
     let target = PathBuf::from(&report.target);
@@ -145,6 +178,12 @@ fn run_baseline(args: BaselineArgs) -> Result<u8> {
 
 /// Run the audit described by `args` and build the workspace report.
 fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
+    audit_with(args, None)
+}
+
+/// Audit with an already resolved configuration, so callers that need the
+/// settings themselves do not parse it twice.
+fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<WorkspaceReport> {
     if !args.path.exists() {
         return Err(format!("target path does not exist: {}", args.path.display()).into());
     }
@@ -152,7 +191,10 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
         return Err(format!("target is not a directory: {}", args.path.display()).into());
     }
 
-    let loaded = config::resolve(args.config.as_deref(), &args.path)?;
+    let loaded = match loaded {
+        Some(loaded) => loaded,
+        None => config::resolve(args.config.as_deref(), &args.path)?,
+    };
     let config_source = loaded.source_label();
     let config = loaded.config;
     if args.verbose {
@@ -209,12 +251,18 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
     }
     let pool = pool.build()?;
 
-    let forced_profile = args.profile.as_ref();
-    let fallback = if config.settings.default_profile != "auto" {
-        config.profiles.get(&config.settings.default_profile)
+    // A nested `.lintlint.toml` applies to the project that contains it. An
+    // explicit `--config` or `--profile` is a global override and wins.
+    let nested_configs: Vec<Option<Config>> = if args.config.is_some() || args.profile.is_some() {
+        vec![None; projects.len()]
     } else {
-        None
+        projects
+            .iter()
+            .map(|project| load_nested_config(&project.root))
+            .collect::<Result<_>>()?
     };
+
+    let forced_profile = args.profile.as_ref();
     let verbose = args.verbose;
     let plan_fixes = args.fix || args.dry_run;
     let filter = checks::Filter::new(
@@ -226,7 +274,12 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
     let mut reports: Vec<ProjectReport> = pool.install(|| {
         projects
             .par_iter()
-            .map(|project| {
+            .zip(nested_configs.par_iter())
+            .map(|(project, nested)| {
+                // A project with its own configuration uses its profiles,
+                // default profile and settings (path exclusions still come
+                // from the workspace config, which drove traversal).
+                let config = nested.as_ref().unwrap_or(config);
                 let parent = project
                     .parent
                     .as_ref()
@@ -239,7 +292,9 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
                         .map(|profile| (name.clone(), profile)),
                     None => match profile::detect(&project.root, &config.profiles) {
                         Some((name, profile)) => Some((name.to_string(), profile)),
-                        None => fallback
+                        None => config
+                            .profiles
+                            .get(&config.settings.default_profile)
                             .map(|profile| (config.settings.default_profile.clone(), profile)),
                     },
                 };
@@ -306,6 +361,29 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
         elapsed_ms,
         reports,
     ))
+}
+
+/// Load `<root>/.lintlint.toml` when the project carries its own rules.
+fn load_nested_config(root: &Path) -> Result<Option<Config>> {
+    let path = root.join(config::CONFIG_FILE_NAME);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let loaded = config::resolve(Some(&path), root)?;
+    let config = loaded.config;
+    if config.settings.default_profile != "auto"
+        && !config
+            .profiles
+            .contains_key(&config.settings.default_profile)
+    {
+        return Err(format!(
+            "default_profile \"{}\" is not defined in {}",
+            config.settings.default_profile,
+            path.display()
+        )
+        .into());
+    }
+    Ok(Some(config))
 }
 
 fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Result<u8> {
@@ -477,8 +555,9 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
 fn run_workspace_report(args: WorkspaceArgs) -> Result<u8> {
     let scan = args.as_scan();
     let loaded = config::resolve(scan.config.as_deref(), &scan.path)?;
-    let report = audit(&scan)?;
-    let digest = workspace::build(&report, &loaded.config.settings, &args.path);
+    let settings = loaded.config.settings.clone();
+    let report = audit_with(&scan, Some(loaded))?;
+    let digest = workspace::build(&report, &settings, &args.path);
 
     let mut handle = std::io::stdout().lock();
     workspace::write(&digest, args.format, &mut handle)?;

@@ -22,7 +22,17 @@ const UNTRUSTED_CONTEXTS: &[&str] = &[
     "github.event.issue.body",
     "github.event.comment.body",
     "github.event.review.body",
-    "github.event.commits[0].message",
+    "github.event.commits[",
+    "github.event.commits.",
+    "github.event.head_commit.message",
+    "github.event.head_commit.author",
+    "github.event.pull_request.user.login",
+    "github.event.issue.user.login",
+    "github.event.review_comment.body",
+    "github.event.workflow_run.head_branch",
+    "github.event.discussion.title",
+    "github.event.discussion.body",
+    "github.event[",
     "github.head_ref",
 ];
 

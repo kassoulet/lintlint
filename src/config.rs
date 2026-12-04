@@ -201,6 +201,9 @@ pub enum MergeMode {
     Replace,
     /// The child list is appended to the inherited one.
     Extend,
+    /// The child list replaces the inherited one even when it is empty, which
+    /// is how a profile drops an inherited entry list.
+    Clear,
 }
 
 /// Per-field merge modes for `extends` composition.
@@ -462,8 +465,22 @@ fn normalize_profile(profile: &mut toml::map::Map<String, toml::Value>) {
     };
     for key in ["required_tools", "forbidden_tools", "required_files"] {
         if let Some(value) = profile.remove(key) {
-            if !checks.contains_key(key) {
-                checks.insert(key.to_string(), value);
+            match checks.get_mut(key) {
+                // Both spellings may be present; keep every entry instead of
+                // silently dropping the top-level list.
+                Some(toml::Value::Array(existing)) => {
+                    if let toml::Value::Array(items) = &value {
+                        for item in items {
+                            if !existing.contains(item) {
+                                existing.push(item.clone());
+                            }
+                        }
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    checks.insert(key.to_string(), value);
+                }
             }
         }
     }
@@ -497,9 +514,10 @@ fn read_modes(
         let mode = match value.as_str() {
             Some("replace") => MergeMode::Replace,
             Some("extend") => MergeMode::Extend,
+            Some("clear") => MergeMode::Clear,
             Some(other) => {
                 return Err(format!(
-                    "invalid configuration in {origin}: profile \"{name}\" inheritance.{key}: unknown mode \"{other}\" (expected \"replace\" or \"extend\")"
+                    "invalid configuration in {origin}: profile \"{name}\" inheritance.{key}: unknown mode \"{other}\" (expected \"replace\", \"extend\" or \"clear\")"
                 )
                 .into());
             }
@@ -573,6 +591,7 @@ fn merge_arrays(
             }
             merged
         }
+        MergeMode::Clear => child.to_vec(),
     }
 }
 

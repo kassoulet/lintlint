@@ -1,0 +1,33 @@
+# lintlint's own configuration. CI runs `lintlint scan . --fail-on warn`, so
+# this file must keep the repository compliant with the rules it ships.
+[settings]
+default_profile = "auto"
+# Fixture trees are lintlint inputs with deliberately varied setups; they are
+# not projects of this workspace.
+exclude = ["tests/fixtures"]
+
+[profiles.rust]
+description = "Rust crate or workspace using cargo fmt + clippy"
+detect_all = ["Cargo.toml"]
+
+[profiles.rust.checks]
+require_git = true
+require_ci = true
+required_tools = ["cargo fmt", "cargo clippy"]
+required_files = [".gitignore"]
+require_lockfile = true
+forbid_wildcard_deps = true
+check_workspace_deps = true
+check_toolchain_consistency = true
+
+[profiles.rust.dependencies]
+lockfiles = ["Cargo.lock"]
+
+[profiles.rust.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["cargo clippy"]
+require_permissions = true
+require_timeout_minutes = true
+require_concurrency = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true

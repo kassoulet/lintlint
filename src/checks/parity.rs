@@ -69,6 +69,8 @@ const DEPRECATED_RUNNERS: &[&str] = &[
     "ubuntu-20.04",
     "macos-10.15",
     "macos-11",
+    "macos-12",
+    "macos-13",
     "windows-2016",
     "windows-2019",
 ];
@@ -284,8 +286,10 @@ fn parse_hook_yaml(path: &str, document: &Value) -> HookConfig {
     let mut commands = Vec::new();
     let mut stages = BTreeSet::new();
 
-    if let Some(Value::Sequence(types)) = get(document, "default_install_hook_types") {
-        collect_strings(types, &mut stages);
+    for key in ["default_install_hook_types", "default_stages"] {
+        if let Some(Value::Sequence(types)) = get(document, key) {
+            collect_strings(types, &mut stages);
+        }
     }
 
     if let Some(Value::Sequence(repos)) = get(document, "repos") {
@@ -372,10 +376,13 @@ fn walk_toml(value: &toml::Value, commands: &mut Vec<String>, stages: &mut BTree
             for (key, value) in table {
                 match (key.as_str(), value) {
                     ("id" | "entry", toml::Value::String(text)) => commands.push(text.clone()),
-                    ("stages" | "default_install_hook_types", toml::Value::Array(items)) => {
+                    (
+                        "stages" | "default_stages" | "default_install_hook_types",
+                        toml::Value::Array(items),
+                    ) => {
                         for item in items {
                             if let toml::Value::String(text) = item {
-                                stages.insert(text.clone());
+                                insert_stage(stages, text);
                             }
                         }
                     }
@@ -396,8 +403,23 @@ fn walk_toml(value: &toml::Value, commands: &mut Vec<String>, stages: &mut BTree
 fn collect_strings(items: &[Value], out: &mut BTreeSet<String>) {
     for item in items {
         if let Some(text) = item.as_str() {
-            out.insert(text.to_string());
+            insert_stage(out, text);
         }
+    }
+}
+
+/// Record a stage, plus the legacy git name it is an alias for.
+fn insert_stage(stages: &mut BTreeSet<String>, stage: &str) {
+    stages.insert(stage.to_string());
+    let alias = match stage {
+        "commit" => Some("pre-commit"),
+        "merge-commit" => Some("pre-merge-commit"),
+        "push" => Some("pre-push"),
+        "message" => Some("commit-msg"),
+        _ => None,
+    };
+    if let Some(alias) = alias {
+        stages.insert(alias.to_string());
     }
 }
 
@@ -494,15 +516,14 @@ fn action_is_unpinned(uses: &str) -> bool {
     {
         return false;
     }
-    let version_tag = reference
-        .strip_prefix('v')
-        .map(|rest| {
-            !rest.is_empty()
-                && rest
-                    .chars()
-                    .all(|character| character.is_ascii_digit() || character == '.')
-        })
-        .unwrap_or(false);
+    // Both `v1.2.3` and the plain `1.2.3` form are version tags.
+    let version_tag = {
+        let rest = reference.strip_prefix('v').unwrap_or(reference);
+        rest.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && rest
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+    };
     !version_tag
 }
 
@@ -541,6 +562,8 @@ mod tests {
     #[test]
     fn pinned_actions() {
         assert!(!action_is_unpinned("actions/checkout@v4"));
+        assert!(!action_is_unpinned("actions/checkout@4.1.7"));
+        assert!(!action_is_unpinned("actions/checkout@v4.1.7"));
         assert!(!action_is_unpinned(
             "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
         ));

@@ -204,14 +204,39 @@ fn read_core_hooks_path(config: &Path) -> Option<String> {
         }
         if let Some((key, value)) = line.split_once('=') {
             if key.trim().eq_ignore_ascii_case("hooksPath") {
-                let value = value.trim().trim_matches('"');
+                let value = strip_inline_comment(value).trim().trim_matches('"');
+                let value = expand_home(value);
                 if !value.is_empty() {
-                    return Some(value.to_string());
+                    return Some(value);
                 }
             }
         }
     }
     None
+}
+
+/// Git treats `;` and `#` as comment starters in config values unless they are
+/// inside quotes.
+fn strip_inline_comment(value: &str) -> &str {
+    let mut quoted = false;
+    for (index, character) in value.char_indices() {
+        match character {
+            '"' => quoted = !quoted,
+            ';' | '#' if !quoted => return &value[..index],
+            _ => {}
+        }
+    }
+    value
+}
+
+/// Expand a leading `~/` because `core.hooksPath` may point into the home dir.
+fn expand_home(value: &str) -> String {
+    if let Some(rest) = value.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(rest).display().to_string();
+        }
+    }
+    value.to_string()
 }
 
 /// Local branch names, used to validate workflow branch filters.

@@ -151,7 +151,10 @@ pub fn line_matches(line: &str, token: &str) -> bool {
         if before_ok && after_ok {
             return true;
         }
-        start = index + 1;
+        // Both strings have the same byte length (`to_ascii_lowercase` only
+        // touches ASCII), but `index + 1` can land inside a multi-byte
+        // character and panic the next slice; step to the next char instead.
+        start = index + haystack[index..].chars().next().map_or(1, char::len_utf8);
     }
     false
 }
@@ -161,7 +164,11 @@ fn is_word_byte(byte: u8) -> bool {
 }
 
 pub fn is_comment_line(line: &str) -> bool {
-    line.trim_start().starts_with('#')
+    let line = line.trim_start();
+    line.starts_with('#')
+        || line.starts_with("//")
+        || line.starts_with("<!--")
+        || line.starts_with("/*")
 }
 
 #[cfg(test)]
@@ -206,5 +213,17 @@ mod tests {
             "entry: cargo clippy --all-targets",
             "cargo clippy"
         ));
+    }
+
+    #[test]
+    fn non_ascii_tokens_do_not_panic() {
+        // A token whose first character is multi-byte used to make the search
+        // resume inside that character, panicking on the next slice.
+        assert!(line_matches("café noir", "café"));
+        // The first match is not a whole word, so the search continues past
+        // the multi-byte match to find the standalone one.
+        assert!(line_matches("écran é", "é"));
+        assert!(!line_matches("éclair", "é"));
+        assert!(line_matches("naïve", "naïve"));
     }
 }

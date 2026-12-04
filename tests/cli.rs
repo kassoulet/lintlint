@@ -1119,18 +1119,30 @@ fn fix_plans_and_applies_only_enabled_actions() {
         &["scan", ".", "--fix", "--fix-only", "gitignore"],
         dir.path(),
     );
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stdout: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
     assert!(repo.join(".gitignore").is_file());
     assert!(!repo.join("README.md").exists());
     assert!(!repo.join(".git/hooks/pre-commit").exists());
     let ignore = fs::read_to_string(repo.join(".gitignore")).unwrap();
     assert!(ignore.contains(".venv/"), "gitignore: {ignore}");
 
+    // The hook and template are repaired; `.gitignore` was written by the
+    // previous run, so the re-audited project passes.
     let output = run(
         &["scan", ".", "--fix", "--skip-fix", "gitignore"],
         dir.path(),
     );
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
     assert!(repo.join("README.md").is_file());
     assert_eq!(
         fs::read_to_string(repo.join("README.md")).unwrap(),
@@ -1851,4 +1863,101 @@ detect_all = ["Cargo.toml"]
         !stdout.contains("no CI trigger for default branch"),
         "stdout: {stdout}"
     );
+}
+
+#[test]
+fn fixed_findings_no_longer_fail_the_same_run() {
+    const CONFIG: &str = r#"
+[profiles.fix]
+detect_all = ["pyproject.toml"]
+
+[profiles.fix.checks]
+required_files = [".gitignore"]
+
+[profiles.fix.remediation]
+allow_gitignore_append = true
+gitignore_entries = [".venv/", "__pycache__/", "*.pyc"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+
+    // Before the fix the missing `.gitignore` is a warning-level finding, so
+    // `--fail-on warn` fails; after the fix the run must re-audit and pass.
+    let output = run(&["scan", ".", "--fix", "--fail-on", "warn"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout: {stdout}\nstderr: {stderr}"
+    );
+    assert!(stdout.contains("PASS"), "stdout: {stdout}");
+    assert!(
+        fs::read_to_string(repo.join(".gitignore"))
+            .unwrap()
+            .contains("__pycache__/"),
+        "the fix was not written"
+    );
+    // The action stays in the report so it is clear what changed.
+    assert!(
+        stdout.contains("applied") || stdout.contains(".gitignore"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn a_nested_config_applies_to_its_own_project() {
+    const ROOT: &str = r#"
+[profiles.outer]
+detect_all = ["outer.txt"]
+"#;
+    const NESTED: &str = r#"
+[profiles.inner]
+detect_all = ["Cargo.toml"]
+
+[profiles.inner.checks]
+required_files = ["INNER.md"]
+"#;
+    let dir = workspace_with(ROOT);
+    // The workspace profile only recognizes `outer.txt`; without per-project
+    // resolution `inner` would be skipped instead of using its own profile.
+    write(&dir.path().join("outer.txt"), "");
+    write(&dir.path().join(".gitignore"), "target/\n");
+    write(
+        &dir.path().join("inner/Cargo.toml"),
+        "[package]\nname = \"inner\"\n",
+    );
+    write(&dir.path().join("inner/INNER.md"), "# inner\n");
+    write(&dir.path().join("inner/.gitignore"), "target/\n");
+    write(&dir.path().join("inner/.lintlint.toml"), NESTED);
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    let inner = projects
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/inner"))
+        .expect("inner project");
+    assert_eq!(inner["profile"], "inner", "report: {report}");
+    assert_eq!(inner["status"], "pass", "report: {report}");
+}
+
+#[test]
+fn clear_inheritance_drops_the_parent_list() {
+    const CONFIG: &str = r#"
+[profiles.base]
+required_tools = ["uv", "ruff"]
+
+[profiles.empty]
+extends = ["base"]
+required_tools = []
+
+[profiles.empty.inheritance]
+required_tools_mode = "clear"
+"#;
+    let dir = workspace_with(CONFIG);
+    let output = run(&["profile", "list", "empty"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("required:     -"), "stdout: {stdout}");
 }
