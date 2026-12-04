@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_yaml::Value;
+use serde_norway::Value;
 
 use crate::checks::git_hook;
 use crate::checks::token_scanner::line_matches;
@@ -67,7 +67,7 @@ pub fn load_workflows(root: &Path) -> Vec<Workflow> {
         .into_iter()
         .map(|path| {
             let raw = fs::read_to_string(&path).unwrap_or_default();
-            let doc = serde_yaml::from_str::<Value>(&raw).ok();
+            let doc = serde_norway::from_str::<Value>(&raw).ok();
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -108,6 +108,11 @@ impl CiSource {
     }
 }
 
+/// Whether the project has any readable CI pipeline.
+pub fn has_ci(root: &Path) -> bool {
+    !ci_sources(root).is_empty()
+}
+
 /// Every CI pipeline in the project: GitHub Actions, GitLab CI and CircleCI.
 pub fn ci_sources(root: &Path) -> Vec<CiSource> {
     let mut sources: Vec<CiSource> = load_workflows(root)
@@ -130,7 +135,7 @@ pub fn ci_sources(root: &Path) -> Vec<CiSource> {
             continue;
         }
         let raw = fs::read_to_string(&path).unwrap_or_default();
-        let doc = serde_yaml::from_str::<Value>(&raw).ok();
+        let doc = serde_norway::from_str::<Value>(&raw).ok();
         let kind = if name.starts_with(".circleci") {
             CiKind::CircleCi
         } else {
@@ -858,7 +863,7 @@ fn branch_filters(doc: &Value) -> Vec<(String, Vec<String>)> {
     filters
 }
 
-pub(crate) fn on_key(mapping: &serde_yaml::Mapping) -> Option<&Value> {
+pub(crate) fn on_key(mapping: &serde_norway::Mapping) -> Option<&Value> {
     for (key, value) in mapping.iter() {
         let is_on = match key {
             Value::String(name) => name == "on",

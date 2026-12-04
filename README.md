@@ -181,16 +181,16 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `require_pre_commit_config` | error | A hook configuration exists: `prek.toml`, `.pre-commit-config.yaml`/`.yml`, `[tool.prek]` or Cargo `metadata.prek` |
 | `require_prek` | error | Hook configuration exists and nothing runs `pre-commit` against a prek-only config |
 | `require_installed_hooks` | error / warn | Hook exists in the git hooks directory (honours worktrees and `core.hooksPath`), is executable, has a shebang and is not the stock sample |
-| `require_ci` | error | At least one GitHub Actions workflow, `.gitlab-ci.yml` or `.circleci/config.yml` exists and parses |
-| `required_tools` | error | Token appears in a scanned configuration file |
+| `require_ci` | error | At least one GitHub Actions workflow, `.gitlab-ci.yml` or `.circleci/config.yml` exists and parses; workspace members are covered by the workspace root's CI |
+| `required_tools` | error | Token appears in a scanned configuration file; a workspace member also counts tools referenced at the workspace root |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
 | `required_files` | warn | File exists relative to the project root |
-| `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files |
+| `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
 | `ci.required_steps` | error | Step appears as a whole-word command in a GitHub `run`/`uses`, a GitLab job script or a CircleCI `run` step, so a step merely *named* after the tool does not count; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
-| `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; an ignored lockfile is a warning |
+| `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; Cargo, uv and npm workspace members use the workspace root's lockfile, and an ignored lockfile is a warning |
 | `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
 | `forbid_wildcard_deps` | warn | `Cargo.toml` and `pyproject.toml` requirements are pinned: flags `*`, `>=0.0.0`, lower-bound-only specs and bare Python requirements |
 | `check_workspace_deps` | warn | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning a conflicting version |

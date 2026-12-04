@@ -140,6 +140,10 @@ fn is_workspace_root(directory: &Path, lockfile: &str) -> bool {
                 .and_then(|uv| uv.get("workspace"))
                 .is_some()
         }),
+        "package-lock.json" | "pnpm-lock.yaml" | "yarn.lock" => {
+            read_json(&directory.join("package.json"))
+                .is_some_and(|document| document.get("workspaces").is_some())
+        }
         _ => false,
     }
 }

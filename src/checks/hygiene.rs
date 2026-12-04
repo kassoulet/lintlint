@@ -10,6 +10,8 @@ use crate::report::{Severity, Violation};
 use crate::scanner::ignore_set;
 
 const STRAY_NAMES: &[&str] = &[".DS_Store", "Thumbs.db", ".directory"];
+/// Files `cargo vendor` writes, which are not editor or merge leftovers.
+const VENDOR_ARTEFACTS: &[&str] = &["Cargo.toml.orig"];
 const STRAY_SUFFIXES: &[&str] = &[".pyc", ".pyo", ".orig", ".rej", ".swp", ".swo", ".tmp"];
 const MAX_STRAYS: usize = 20;
 
@@ -171,6 +173,9 @@ fn find_strays(root: &Path, settings: &Settings, nested_roots: &[PathBuf]) -> Ve
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
+        if VENDOR_ARTEFACTS.contains(&name.as_str()) {
+            continue;
+        }
         let stray = STRAY_NAMES.contains(&name.as_str())
             || STRAY_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
             || name.ends_with('~');

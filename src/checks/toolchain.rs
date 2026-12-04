@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use serde_yaml::Value;
+use serde_norway::Value;
 
 use crate::checks::ci_auditor::{get, load_workflows};
 use crate::report::{Severity, Violation};

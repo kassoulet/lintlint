@@ -2209,3 +2209,126 @@ required_files = ["EXPLICIT.md"]
         "report: {report}"
     );
 }
+
+#[test]
+fn workspace_members_use_the_workspace_ci_tools_and_lockfile() {
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_any = ["Cargo.toml"]
+
+[profiles.crate.checks]
+require_ci = true
+require_lockfile = true
+required_tools = ["cargo clippy"]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/app\"]\n",
+    );
+    write(&dir.path().join(".gitignore"), "/target\n");
+    write(&dir.path().join("Cargo.lock"), "# lockfile\n");
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo clippy --all-targets\n",
+    );
+    write(
+        &dir.path().join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: local\n    hooks:\n      - id: clippy\n        entry: cargo clippy\n        language: system\n",
+    );
+    write(
+        &dir.path().join("crates/app/Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1\"\n",
+    );
+    write(&dir.path().join("crates/app/.gitignore"), "/target\n");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2, "report: {report}");
+    for project in projects {
+        assert_eq!(project["status"], "pass", "report: {report}");
+    }
+}
+
+#[test]
+fn npm_workspace_members_use_the_root_lockfile() {
+    const CONFIG: &str = r#"
+[profiles.node]
+detect_any = ["package.json"]
+
+[profiles.node.checks]
+require_lockfile = true
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("package.json"),
+        "{\n  \"name\": \"root\",\n  \"private\": true,\n  \"workspaces\": [\"packages/*\"],\n  \"dependencies\": { \"typescript\": \"5.0.0\" }\n}\n",
+    );
+    write(&dir.path().join("package-lock.json"), "{}\n");
+    write(
+        &dir.path().join("packages/ui/package.json"),
+        "{\n  \"name\": \"ui\",\n  \"dependencies\": { \"react\": \"18.0.0\" }\n}\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let ui = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/packages/ui"))
+        .expect("ui project");
+    let messages: Vec<String> = ui["violations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|violation| violation["message"].as_str().map(str::to_string))
+        .collect();
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.contains("Missing lockfile")),
+        "report: {report}"
+    );
+}
+
+#[test]
+fn vendor_and_patch_directories_are_not_scanned() {
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("Cargo.toml"),
+        "[package]\nname = \"root\"\nversion = \"0.1.0\"\n",
+    );
+    write(&dir.path().join(".gitignore"), "/target\n");
+    // `cargo vendor` writes this next to each vendored manifest.
+    write(
+        &dir.path().join("Cargo.toml.orig"),
+        "[package]\nname = \"root\"\n",
+    );
+    write(
+        &dir.path().join("vendor/dep/Cargo.toml"),
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        &dir.path().join("patches/fix/Cargo.toml"),
+        "[package]\nname = \"fix\"\nversion = \"0.1.0\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["projects"].as_array().unwrap().len(),
+        1,
+        "report: {report}"
+    );
+    assert!(
+        !report.to_string().contains("stray"),
+        "Cargo.toml.orig is not a stray file: {report}"
+    );
+}

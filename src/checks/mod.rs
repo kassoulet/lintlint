@@ -46,11 +46,14 @@ impl Filter {
 }
 
 /// Where a project sits in the scanned tree.
-pub struct Layout<'a> {
+pub struct Layout {
     /// Outer project root, if this project is nested in another one.
     pub parent: Option<String>,
     /// Project roots nested inside this one, which report their own findings.
-    pub nested: &'a [PathBuf],
+    pub nested: Vec<PathBuf>,
+    /// Enclosing workspace root whose CI, tool configuration and lockfile
+    /// apply to this project as a member.
+    pub workspace: Option<PathBuf>,
 }
 
 pub fn analyze(
@@ -64,6 +67,12 @@ pub fn analyze(
 ) -> ProjectReport {
     let checks = &profile.checks;
     let files = token_scanner::ConfigFiles::load(root);
+    // A workspace member inherits the workspace root's tool configuration and
+    // CI; the root project reports findings in those files itself.
+    let workspace_files = layout
+        .workspace
+        .as_deref()
+        .map(token_scanner::ConfigFiles::load);
     let mut violations: Vec<Violation> = Vec::new();
     let mut checks_run: usize = 0;
 
@@ -87,8 +96,12 @@ pub fn analyze(
     if filter.allows(Category::Ci) {
         let ci_configured = profile.ci.as_ref().is_some_and(|ci| ci.configured());
         if checks.require_ci || ci_configured {
-            checks_run += 1;
-            violations.extend(ci_auditor::check_ci_present(root));
+            // The workspace root's CI covers its members.
+            let covered = layout.workspace.as_deref().is_some_and(ci_auditor::has_ci);
+            if !covered {
+                checks_run += 1;
+                violations.extend(ci_auditor::check_ci_present(root));
+            }
         }
         checks_run += 1;
         violations.extend(ci_auditor::check_workflow_structure(root));
@@ -116,7 +129,11 @@ pub fn analyze(
     if filter.allows(Category::Tokens) {
         for tool in &checks.required_tools {
             checks_run += 1;
-            if files.find_code(tool).is_none() {
+            let found = files.find_code(tool).is_some()
+                || workspace_files
+                    .as_ref()
+                    .is_some_and(|files| files.find_code(tool).is_some());
+            if !found {
                 violations.push(
                     Violation::new(
                         "required_tools",
@@ -130,6 +147,8 @@ pub fn analyze(
             }
         }
 
+        // Hits in the workspace root belong to the root project's report, so
+        // members only search their own files.
         for tool in &checks.forbidden_tools {
             checks_run += 1;
             if let Some(hit) = files.find(tool) {
@@ -201,7 +220,7 @@ pub fn analyze(
         violations.extend(hygiene::check(
             root,
             settings,
-            layout.nested,
+            &layout.nested,
             gitignore_required,
         ));
     }

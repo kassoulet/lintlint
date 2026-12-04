@@ -22,6 +22,39 @@ pub fn ignore_set(settings: &Settings) -> HashSet<String> {
     set
 }
 
+/// Whether `root` declares a workspace that projects below it join: a Cargo
+/// `[workspace]`, a uv workspace or npm `workspaces`.
+pub fn is_workspace_root(root: &Path) -> bool {
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).ok();
+    if cargo
+        .as_deref()
+        .and_then(|contents| toml::from_str::<toml::Value>(contents).ok())
+        .is_some_and(|document| document.get("workspace").is_some())
+    {
+        return true;
+    }
+
+    let python = std::fs::read_to_string(root.join("pyproject.toml")).ok();
+    if python
+        .as_deref()
+        .and_then(|contents| toml::from_str::<toml::Value>(contents).ok())
+        .is_some_and(|document| {
+            document
+                .get("tool")
+                .and_then(|tool| tool.get("uv"))
+                .and_then(|uv| uv.get("workspace"))
+                .is_some()
+        })
+    {
+        return true;
+    }
+
+    let node = std::fs::read_to_string(root.join("package.json")).ok();
+    node.as_deref()
+        .and_then(|contents| serde_json::from_str::<serde_json::Value>(contents).ok())
+        .is_some_and(|document| document.get("workspaces").is_some())
+}
+
 /// Matcher for `settings.exclude`, anchored at the scan target.
 fn exclusion_matcher(root: &Path, settings: &Settings) -> Option<Gitignore> {
     if settings.exclude.is_empty() {

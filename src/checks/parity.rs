@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
-use serde_yaml::Value;
+use serde_norway::Value;
 
 use crate::checks::ci_auditor::{ci_sources, get, load_workflows};
 use crate::checks::git_hook;
@@ -281,7 +281,7 @@ fn hook_config(root: &Path) -> Option<HookConfig> {
     let raw = fs::read_to_string(root.join(&source)).ok()?;
 
     if source.ends_with(".yaml") || source.ends_with(".yml") {
-        let document: Value = serde_yaml::from_str(&raw).ok()?;
+        let document: Value = serde_norway::from_str(&raw).ok()?;
         return Some(parse_hook_yaml(&source, &document));
     }
 

@@ -262,17 +262,32 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
             .collect::<Result<_>>()?
     };
 
-    // Nested project roots, so a parent does not report their findings twice.
-    let nested_roots: Vec<Vec<PathBuf>> = projects
+    let layouts: Vec<checks::Layout> = projects
         .iter()
-        .map(|project| {
-            projects
+        .map(|project| checks::Layout {
+            parent: project
+                .parent
+                .as_ref()
+                .map(|root| root.display().to_string()),
+            // Nested project roots report their own findings.
+            nested: projects
                 .iter()
                 .filter(|candidate| {
                     candidate.root != project.root && candidate.root.starts_with(&project.root)
                 })
                 .map(|candidate| candidate.root.clone())
-                .collect()
+                .collect(),
+            // The nearest enclosing workspace root provides CI, tool
+            // configuration and the lockfile for its members.
+            workspace: projects
+                .iter()
+                .filter(|candidate| {
+                    candidate.root != project.root
+                        && project.root.starts_with(&candidate.root)
+                        && scanner::is_workspace_root(&candidate.root)
+                })
+                .max_by_key(|candidate| candidate.root.components().count())
+                .map(|candidate| candidate.root.clone()),
         })
         .collect();
 
@@ -289,16 +304,12 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
         projects
             .par_iter()
             .zip(nested_configs.par_iter())
-            .zip(nested_roots.par_iter())
-            .map(|((project, nested), nested_roots)| {
+            .zip(layouts.par_iter())
+            .map(|((project, nested), layout)| {
                 // A project with its own configuration uses its profiles,
                 // default profile and settings (path exclusions still come
                 // from the workspace config, which drove traversal).
                 let config = nested.as_ref().unwrap_or(config);
-                let parent = project
-                    .parent
-                    .as_ref()
-                    .map(|root| root.display().to_string());
 
                 let matched: Option<(String, &Profile)> = match forced_profile {
                     Some(name) => config
@@ -321,10 +332,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                         }
                         checks::analyze(
                             &project.root,
-                            &checks::Layout {
-                                parent,
-                                nested: nested_roots,
-                            },
+                            layout,
                             &name,
                             profile,
                             &config.settings,
@@ -334,7 +342,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                     }
                     None => {
                         let mut skipped = ProjectReport::skipped(&project.root);
-                        skipped.parent = parent;
+                        skipped.parent = layout.parent.clone();
                         skipped.violations.push(Violation::new(
                             "profile",
                             Severity::Info,

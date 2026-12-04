@@ -35,6 +35,9 @@ pub const DEFAULT_IGNORE_DIRECTORIES: &[&str] = &[
     ".tox",
     ".next",
     ".turbo",
+    // Vendored dependencies and patch sources are third-party trees.
+    "vendor",
+    "patches",
 ];
 
 #[derive(Debug, Clone, Deserialize)]

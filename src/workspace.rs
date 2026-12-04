@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::ValueEnum;
 use serde::Serialize;
-use serde_yaml::Value;
+use serde_norway::Value;
 
 use crate::checks::ci_auditor::{CiKind, ci_sources, get, glob_match, load_workflows, on_key};
 use crate::checks::git_hook;
@@ -650,7 +650,7 @@ fn lockfile_versions(root: &Path) -> BTreeMap<String, String> {
         }
     }
     if let Ok(contents) = fs::read_to_string(root.join("pnpm-lock.yaml")) {
-        if let Ok(document) = serde_yaml::from_str::<Value>(&contents) {
+        if let Ok(document) = serde_norway::from_str::<Value>(&contents) {
             if let Some(version) = get(&document, "lockfileVersion").and_then(scalar_string) {
                 versions.insert("lockfile pnpm".to_string(), version);
             }
@@ -827,7 +827,7 @@ fn follow_local_workflow(
     };
     if visited.insert(relative.clone()) {
         if let Ok(contents) = fs::read_to_string(root.join(&relative)) {
-            if let Ok(included) = serde_yaml::from_str::<Value>(&contents) {
+            if let Ok(included) = serde_norway::from_str::<Value>(&contents) {
                 github_runtimes(root, &included, pins, visited, depth + 1);
             }
         }
@@ -869,7 +869,7 @@ fn gitlab_runtimes(
         let Ok(contents) = fs::read_to_string(root.join(&relative)) else {
             continue;
         };
-        let Ok(included) = serde_yaml::from_str::<Value>(&contents) else {
+        let Ok(included) = serde_norway::from_str::<Value>(&contents) else {
             continue;
         };
         gitlab_runtimes(root, &included, pins, visited, depth + 1);
@@ -900,7 +900,7 @@ fn gitlab_local_includes(document: &Value) -> Vec<String> {
     paths
 }
 
-fn collect_include(mapping: &serde_yaml::Mapping, paths: &mut Vec<String>) {
+fn collect_include(mapping: &serde_norway::Mapping, paths: &mut Vec<String>) {
     for (key, value) in mapping {
         if key.as_str() != Some("local") {
             continue;
@@ -1131,7 +1131,7 @@ mod tests {
         Facts, drift_dimensions, gitlab_local_includes, grade_for, image_runtime, local_workflow,
         parse_git_config, yarn_lock_version,
     };
-    use serde_yaml::Value;
+    use serde_norway::Value;
     use std::collections::BTreeMap;
 
     fn facts(root: &str, python: &str) -> Facts {
@@ -1200,7 +1200,7 @@ mod tests {
         assert_eq!(local_workflow("actions/setup-node@v4"), None);
         assert_eq!(local_workflow("./.github/workflows/../escape.yml"), None);
 
-        let document: Value = serde_yaml::from_str(
+        let document: Value = serde_norway::from_str(
             "include:\n  - local: /ci/a.yml\n  - local: ../escape.yml\n  - remote: https://example.com/b.yml\n  - template: Python.gitlab-ci.yml\n",
         )
         .unwrap();
