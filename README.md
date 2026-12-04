@@ -253,7 +253,7 @@ carry a specific line; file-level or file-less summaries (a missing hook,
 tool or CI step) belong in a baseline. An annotation that matches no current
 finding is reported as a stale `suppression` warning so it can be removed;
 this cleanup is skipped for `--only`/`--skip` scans, where a rule may simply
-not have run.
+not have run; pass `--report-stale-suppressions` to check them anyway.
 
 For example, a missing required CI step has no line to annotate, so record it
 in a baseline instead (the command captures every current finding):

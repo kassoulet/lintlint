@@ -303,6 +303,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
     let filter = checks::Filter::new(
         args.only.clone().unwrap_or_default(),
         args.skip.clone().unwrap_or_default(),
+        args.report_stale_suppressions,
     );
     let config = &config;
 

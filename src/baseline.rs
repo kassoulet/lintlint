@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::checks::token_scanner::ConfigFiles;
 use crate::config::Result;
-use crate::report::{Severity, Violation, WorkspaceReport};
+use crate::report::{STALE_SUPPRESSION_PREFIX, Severity, Violation, WorkspaceReport};
 
 const MARKER: &str = "lintlint-ignore:";
 
@@ -192,7 +192,7 @@ pub fn suppress(
                     "suppression",
                     Severity::Warn,
                     format!(
-                        "Stale lintlint-ignore annotation: no finding matches {} on this line or the line below",
+                        "{STALE_SUPPRESSION_PREFIX}: no finding matches {} on this line or the line below",
                         annotation.rules.join(", ")
                     ),
                 )

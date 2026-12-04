@@ -79,6 +79,10 @@ pub struct ScanArgs {
     #[arg(long, value_enum, value_delimiter = ',', value_name = "CHECKS")]
     pub skip: Option<Vec<Category>>,
 
+    /// Report stale inline suppressions even when --only/--skip is active
+    #[arg(long)]
+    pub report_stale_suppressions: bool,
+
     /// Treat warnings as errors
     #[arg(long)]
     pub strict: bool,
@@ -168,6 +172,7 @@ impl BaselineArgs {
             dirty_only: false,
             only: None,
             skip: None,
+            report_stale_suppressions: false,
             strict: false,
             fix: false,
             dry_run: false,
@@ -221,6 +226,7 @@ impl WorkspaceArgs {
             dirty_only: false,
             only: None,
             skip: None,
+            report_stale_suppressions: false,
             strict: false,
             fix: false,
             dry_run: false,

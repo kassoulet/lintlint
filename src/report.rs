@@ -6,6 +6,9 @@ use serde::Serialize;
 
 use crate::fix::FixAction;
 
+/// Start of the warning emitted for an annotation that matches no finding.
+pub const STALE_SUPPRESSION_PREFIX: &str = "Stale lintlint-ignore annotation";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -64,6 +67,11 @@ impl Violation {
         self.file = Some(file.into());
         self.line = Some(line);
         self
+    }
+
+    /// Whether this is a stale inline-suppression warning.
+    pub fn is_stale_suppression(&self) -> bool {
+        self.check == "suppression" && self.message.starts_with(STALE_SUPPRESSION_PREFIX)
     }
 
     /// Human readable message including the file location.

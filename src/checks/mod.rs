@@ -33,11 +33,16 @@ pub enum Category {
 pub struct Filter {
     only: Vec<Category>,
     skip: Vec<Category>,
+    report_stale_suppressions: bool,
 }
 
 impl Filter {
-    pub fn new(only: Vec<Category>, skip: Vec<Category>) -> Self {
-        Self { only, skip }
+    pub fn new(only: Vec<Category>, skip: Vec<Category>, report_stale_suppressions: bool) -> Self {
+        Self {
+            only,
+            skip,
+            report_stale_suppressions,
+        }
     }
 
     pub fn allows(&self, category: Category) -> bool {
@@ -48,6 +53,12 @@ impl Filter {
     /// is genuinely stale.
     pub fn is_unrestricted(&self) -> bool {
         self.only.is_empty() && self.skip.is_empty()
+    }
+
+    /// Stale suppressions are checked on full scans, or when explicitly asked
+    /// for even though filtered scans make absence ambiguous.
+    pub fn reports_stale_suppressions(&self) -> bool {
+        self.is_unrestricted() || self.report_stale_suppressions
     }
 }
 
@@ -250,7 +261,7 @@ pub fn analyze(
         &files,
         violations,
         checks.require_suppression_reason,
-        filter.is_unrestricted(),
+        filter.reports_stale_suppressions(),
     );
     violations.extend(annotation_problems);
     sort(&mut violations);

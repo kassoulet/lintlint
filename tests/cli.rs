@@ -538,8 +538,15 @@ forbidden_tools = ["black"]
     );
     assert_eq!(stale["line"], 3, "report: {report}");
 
+    let output = run(&["scan", "."], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Stale suppressions: 1 lintlint-ignore annotation(s) match no finding"),
+        "stdout: {stdout}"
+    );
+
     // A filtered scan cannot tell whether the missing rule ran, so it stays
-    // quiet about annotations for checks outside the filter.
+    // quiet about annotations for checks outside the filter by default.
     let output = run(
         &["scan", ".", "--only", "deps", "--format", "json"],
         dir.path(),
@@ -551,6 +558,29 @@ forbidden_tools = ["black"]
             .is_none_or(|violations| violations
                 .iter()
                 .all(|violation| violation["check"] != "suppression")),
+        "report: {report}"
+    );
+
+    // The explicit flag opts back in.
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--only",
+            "deps",
+            "--report-stale-suppressions",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        report["projects"][0]["violations"]
+            .as_array()
+            .is_some_and(|violations| violations
+                .iter()
+                .any(|violation| violation["check"] == "suppression")),
         "report: {report}"
     );
 }

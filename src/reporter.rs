@@ -147,6 +147,18 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             report.summary.violations_suppressed
         )?;
     }
+    let stale_suppressions = report
+        .projects
+        .iter()
+        .flat_map(|project| &project.violations)
+        .filter(|violation| violation.is_stale_suppression())
+        .count();
+    if stale_suppressions > 0 {
+        writeln!(
+            out,
+            "Stale suppressions: {stale_suppressions} lintlint-ignore annotation(s) match no finding"
+        )?;
+    }
     if report.summary.fixes_planned > 0 {
         writeln!(
             out,
