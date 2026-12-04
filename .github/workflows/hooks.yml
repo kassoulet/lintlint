@@ -48,6 +48,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Restores the cargo registry and `target/`, keyed on Cargo.lock and the
+      # compiler version, so clippy and test reuse each other's artifacts.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
       - name: Install toolchain components
         run: rustup component add rustfmt clippy
 
