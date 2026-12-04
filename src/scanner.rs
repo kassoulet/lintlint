@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 use crate::config::{Result, Settings};
 
@@ -21,6 +22,18 @@ pub fn ignore_set(settings: &Settings) -> HashSet<String> {
     set
 }
 
+/// Matcher for `settings.exclude`, anchored at the scan target.
+fn exclusion_matcher(root: &Path, settings: &Settings) -> Option<Gitignore> {
+    if settings.exclude.is_empty() {
+        return None;
+    }
+    let mut builder = GitignoreBuilder::new(root);
+    for pattern in &settings.exclude {
+        let _ = builder.add_line(None, pattern);
+    }
+    builder.build().ok()
+}
+
 /// Walk `target` and return every directory that looks like a project root,
 /// sorted by path. `.gitignore` rules are respected and heavy build
 /// directories are pruned.
@@ -36,6 +49,7 @@ pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Resul
     }
 
     let ignores = ignore_set(settings);
+    let excluded = exclusion_matcher(&root, settings);
     let mut builder = WalkBuilder::new(&root);
     builder
         .hidden(false)
@@ -51,6 +65,13 @@ pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Resul
     let walker = builder.filter_entry(move |entry| {
         if entry.depth() == 0 {
             return true;
+        }
+        if let Some(matcher) = &excluded {
+            if let Ok(relative) = entry.path().strip_prefix(&root) {
+                if matcher.matched(relative, true).is_ignore() {
+                    return false;
+                }
+            }
         }
         match entry.file_name().to_str() {
             Some(name) => !ignores.contains(name),

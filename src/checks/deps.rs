@@ -276,10 +276,19 @@ fn python_requirement_is_loose(requirement: &str) -> bool {
     if requirement.is_empty() || requirement.contains(" @ ") || requirement.contains("git+") {
         return false;
     }
+    // `==4.2.*` is a bounded range, unlike a bare `4.2.*`.
+    if requirement.contains("==") && requirement.contains(".*") {
+        return false;
+    }
     if requirement.contains('*') {
         return true;
     }
-    !requirement.contains(['>', '<', '=', '~', '!'])
+    // A lower bound alone leaves the upper end open, in Python as in Cargo.
+    if requirement.contains(">=") && !requirement.contains('<') {
+        return true;
+    }
+    // Poetry writes `^1.2` / `~1.2` for a bounded range.
+    !requirement.contains(['>', '<', '=', '~', '!', '^'])
 }
 
 fn requirement_name(requirement: &str) -> String {
@@ -289,7 +298,7 @@ fn requirement_name(requirement: &str) -> String {
         .take_while(|character| {
             !matches!(
                 character,
-                '[' | ']' | '<' | '>' | '=' | '!' | '~' | ';' | '(' | ')' | '@' | '*' | ' '
+                '[' | ']' | '<' | '>' | '=' | '!' | '~' | '^' | ';' | '(' | ')' | '@' | '*' | ' '
             )
         })
         .collect();
@@ -583,7 +592,11 @@ mod tests {
     fn loose_python_requirements() {
         assert!(python_requirement_is_loose("requests"));
         assert!(python_requirement_is_loose("requests*"));
+        assert!(python_requirement_is_loose("requests>=2"));
         assert!(!python_requirement_is_loose("requests>=2,<3"));
+        assert!(!python_requirement_is_loose("django==4.2.*"));
+        assert!(!python_requirement_is_loose("requests^2.31"));
+        assert!(!python_requirement_is_loose("requests~=2.31"));
         assert!(!python_requirement_is_loose(
             "requests @ https://example.com/a.whl"
         ));
@@ -593,6 +606,7 @@ mod tests {
     fn requirement_names() {
         assert_eq!(requirement_name("ruff>=0.5"), "ruff");
         assert_eq!(requirement_name("uvicorn[standard]==0.30"), "uvicorn");
+        assert_eq!(requirement_name("requests^2.31"), "requests");
     }
 
     #[test]

@@ -55,6 +55,7 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
     }
 
     let mut report = audit(&args)?;
+    let mut fix_failed = false;
 
     if let Some(path) = &args.baseline {
         let loaded =
@@ -84,6 +85,7 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
                 errors.extend(fix::apply_all(&mut project.fixes));
             }
         }
+        fix_failed = !errors.is_empty();
         for error in errors {
             eprintln!("lintlint: fix failed: {error}");
         }
@@ -111,8 +113,10 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
     handle.flush()?;
     drop(handle);
 
+    // `--strict` means "warnings fail"; it must not loosen an explicit
+    // `--fail-on info` to the warn threshold.
     let threshold = if args.strict {
-        Severity::Warn
+        args.fail_on.severity().min(Severity::Warn)
     } else {
         args.fail_on.severity()
     };
@@ -122,7 +126,7 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         .flat_map(|project| project.violations.iter())
         .any(|violation| violation.severity >= threshold);
 
-    Ok(if exceeded { 1 } else { 0 })
+    Ok(if exceeded || fix_failed { 1 } else { 0 })
 }
 
 fn run_baseline(args: BaselineArgs) -> Result<u8> {
@@ -153,6 +157,18 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
     let config = loaded.config;
     if args.verbose {
         eprintln!("config: {config_source}");
+    }
+
+    if config.settings.default_profile != "auto"
+        && !config
+            .profiles
+            .contains_key(&config.settings.default_profile)
+    {
+        return Err(format!(
+            "default_profile \"{}\" is not defined in {config_source}",
+            config.settings.default_profile
+        )
+        .into());
     }
 
     if let Some(name) = &args.profile {
@@ -508,6 +524,18 @@ fn run_profile_validate(config_path: Option<PathBuf>) -> Result<u8> {
             };
             writeln!(out, "  {label}: {}", issue.message)?;
         }
+    }
+
+    for issue in issues
+        .iter()
+        .filter(|issue| !loaded.config.profiles.contains_key(&issue.profile))
+    {
+        let label = match issue.severity {
+            Severity::Error => "error",
+            Severity::Warn => "warning",
+            Severity::Info => "info",
+        };
+        writeln!(out, "{}: {label}: {}", issue.profile, issue.message)?;
     }
 
     writeln!(out)?;

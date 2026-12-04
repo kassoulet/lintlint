@@ -425,7 +425,7 @@ detect_all = ["Cargo.toml"]
 }
 
 #[test]
-fn inline_suppressions_need_a_reason() {
+fn inline_suppressions_accept_a_reasonless_annotation_unless_required() {
     let dir = workspace();
     let repo = dir.path().join("web-engine");
     compliant_project(&repo);
@@ -447,13 +447,39 @@ fn inline_suppressions_need_a_reason() {
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["projects"][0]["status"], "pass");
     assert_eq!(report["projects"][0]["suppressed"], 1);
-    assert_eq!(report["summary"]["violations_suppressed"], 1);
 
+    // Without a reason the annotation still suppresses: the profile does not
+    // ask for one, so `require_suppression_reason` only adds a rule when set.
     write(
         &repo.join("ruff.toml"),
         "# lintlint-ignore: forbidden_tools\nblack = true\n",
     );
-    let output = run(&["scan", ".", "--only", "tokens"], dir.path());
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["status"], "pass");
+    assert_eq!(report["projects"][0]["suppressed"], 1);
+
+    // A profile that requires a reason rejects it.
+    let strict = workspace_with(
+        r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.checks]
+required_tools = ["uv", "ruff"]
+forbidden_tools = ["black"]
+require_suppression_reason = true
+"#,
+    );
+    compliant_project(&strict.path().join("web-engine"));
+    write(
+        &strict.path().join("web-engine/ruff.toml"),
+        "# lintlint-ignore: forbidden_tools\nblack = true\n",
+    );
+    let output = run(&["scan", ".", "--only", "tokens"], strict.path());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("Invalid lintlint-ignore annotation"),
@@ -1114,9 +1140,13 @@ fn fix_plans_and_applies_only_enabled_actions() {
     assert!(hook.is_file());
     let shim = fs::read_to_string(&hook).unwrap();
     assert!(
-        shim.contains("prek run --hook-stage pre-commit"),
+        shim.contains("prek hook-impl")
+            && shim.contains("--hook-type=pre-commit")
+            && shim.contains("--config=.pre-commit-config.yaml"),
         "shim: {shim}"
     );
+    // `run` would read the commit-msg file argument as a file to check.
+    assert!(!shim.contains("run --hook-stage"), "shim: {shim}");
 
     #[cfg(unix)]
     {
@@ -1581,5 +1611,244 @@ detect_all = ["Cargo.toml"]
     assert!(
         stderr.contains("cannot resolve git ref"),
         "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn baseline_keeps_matching_when_an_occurrence_count_changes() {
+    const CONFIG: &str = r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.checks]
+forbidden_tools = ["black"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n\n# black\n",
+    );
+    write(&repo.join(".gitignore"), ".venv/\n__pycache__/\n*.pyc\n");
+    let created = run(&["baseline", ".", "--output", "baseline.json"], dir.path());
+    assert_eq!(
+        created.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    // One more occurrence changes the message but not the finding.
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n\n# black\n# black again\n",
+    );
+    let output = run(&["scan", ".", "--baseline", "baseline.json"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("1 known violation(s) suppressed, 0 resolved"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn job_level_permissions_satisfy_the_permission_check() {
+    const CONFIG: &str = r#"
+[profiles.ci]
+detect_all = ["pyproject.toml"]
+
+[profiles.ci.ci]
+require_permissions = true
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n    steps:\n      - run: echo hi\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "ci", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let violations = report["projects"][0]["violations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let checks: Vec<&str> = violations
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    assert!(!checks.contains(&"ci_permissions"), "checks: {checks:?}");
+}
+
+#[test]
+fn hook_entries_satisfy_required_ci_steps_when_ci_runs_the_hook_manager() {
+    const CONFIG: &str = r#"
+[profiles.ci]
+detect_all = ["pyproject.toml"]
+
+[profiles.ci.ci]
+required_steps = ["cargo clippy"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+    write(
+        &repo.join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: local\n    hooks:\n      - id: cargo-clippy\n        entry: cargo clippy --all-targets\n        language: system\n",
+    );
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on: push\njobs:\n  hooks:\n    runs-on: ubuntu-latest\n    steps:\n      - run: prek run --all-files\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !stdout.contains("Missing required CI step"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn settings_exclude_prunes_a_path_without_matching_directory_names() {
+    const CONFIG: &str = r#"
+[settings]
+exclude = ["tests/fixtures"]
+
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("Cargo.toml"),
+        "[package]\nname = \"root\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        &dir.path().join("tests/fixtures/demo/Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let roots = root_names(&report);
+    assert_eq!(roots.len(), 1, "roots: {roots:?}");
+    assert!(!roots.iter().any(|root| root == "fixtures"), "{roots:?}");
+}
+
+#[test]
+fn default_profile_must_be_defined() {
+    const CONFIG: &str = r#"
+[settings]
+default_profile = "missing"
+
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("app/Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n",
+    );
+
+    let output = run(&["scan", "."], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("default_profile"), "stderr: {stderr}");
+
+    let output = run(&["profile", "validate"], dir.path());
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("default_profile"), "stdout: {stdout}");
+}
+
+#[test]
+fn strict_keeps_the_stricter_threshold() {
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(
+        &repo.join("Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n",
+    );
+    write(&repo.join(".gitignore"), "/target\n");
+    // A stray file is an info-level finding; `--fail-on info` must fail even
+    // though `--strict` used to raise the threshold to warnings.
+    write(&repo.join(".DS_Store"), "junk\n");
+
+    let output = run(&["scan", ".", "--strict", "--fail-on", "info"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+fn fix_does_not_write_through_a_symlink() {
+    const CONFIG: &str = r#"
+[profiles.fix]
+detect_all = ["pyproject.toml"]
+
+[profiles.fix.remediation]
+allow_gitignore_append = true
+gitignore_entries = [".venv/"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+    let outside = dir.path().join("outside.txt");
+    write(&outside, "keep\n");
+    std::os::unix::fs::symlink(&outside, repo.join(".gitignore")).unwrap();
+
+    let output = run(&["scan", ".", "--fix"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("symlink"), "stderr: {stderr}");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "keep\n");
+    // A failed write is a failed run.
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn workspace_report_uses_the_default_branch_not_the_checked_out_one() {
+    if !git_available() {
+        eprintln!("git is not available, skipping default branch test");
+        return;
+    }
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("repo");
+    write(
+        &repo.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    write(&repo.join("src/lib.rs"), "pub fn version() -> u8 { 1 }\n");
+    git(&["init", "-q"], &repo);
+    git(&["add", "."], &repo);
+    git(&["commit", "-qm", "one"], &repo);
+    git(&["branch", "-M", "main"], &repo);
+    git(&["checkout", "-q", "-b", "feature/x"], &repo);
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n    branches: [main]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
+    );
+    write(
+        &repo.join(".git/refs/remotes/origin/HEAD"),
+        "ref: refs/remotes/origin/main\n",
+    );
+
+    let output = run(&["workspace-report", "."], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !stdout.contains("no CI trigger for default branch"),
+        "stdout: {stdout}"
     );
 }

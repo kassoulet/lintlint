@@ -97,6 +97,7 @@ Resolution order, first match wins:
 [settings]
 default_profile = "auto"                # or a profile name used when nothing matches
 ignore_directories = [".git", "node_modules", "target", ".venv"]
+exclude = ["tests/fixtures"]           # paths pruned from traversal (gitignore patterns)
 max_depth = 8
 stale_after_days = 180                   # workspace-report staleness threshold
 
@@ -181,7 +182,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
-| `ci.required_steps` | error | Step appears in a GitHub `run`/`name`/`uses`, a GitLab job script or a CircleCI `run` step; a step that only survives in GitHub comments is reported as such |
+| `ci.required_steps` | error | Step appears in a GitHub `run`/`name`/`uses`, a GitLab job script or a CircleCI `run` step; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
 | `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; an ignored lockfile is a warning |
 | `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
@@ -192,7 +193,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory |
 | action & runner hygiene | warn | GitHub Actions are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
-| `ci_permissions` | warn | Workflows declare a least-privilege `permissions` block (`require_permissions`) |
+| `ci_permissions` | warn | Workflows declare a least-privilege `permissions` block at workflow or job level (`require_permissions`) |
 | `ci_pull_request_target` | error | `pull_request_target` workflows never read the pull request head (`forbid_pull_request_target`) |
 | `ci_injection` | error | `run:` scripts do not interpolate attacker-controlled `github.event` data (`forbid_untrusted_expressions`) |
 | `ci_timeout` | warn | Jobs set `timeout-minutes` (`require_timeout_minutes`) |
@@ -228,7 +229,9 @@ The baseline is a JSON document with a `tool`/`version` header and one entry
 per finding (`project` relative to the scan target, `check`, optional `file`,
 `message`). Scanning with `--baseline` suppresses matching findings, reports
 only the new ones and lists the entries that no longer occur; project statuses
-and the summary are recomputed afterwards.
+and the summary are recomputed afterwards. Entries match on the rule, file and
+a normalized message, so one more occurrence of a known finding, or a different
+sample file in a stray-file summary, is still the same entry.
 
 Single findings can be suppressed inline, in any scanned configuration file:
 
@@ -236,9 +239,10 @@ Single findings can be suppressed inline, in any scanned configuration file:
 # lintlint-ignore: forbidden_tools -- legacy plugin, tracked in issue 42
 ```
 
-Rules are check ids (`forbidden_tools`, `hygiene`, ...) or `*`, comma separated,
-and must be followed by `-- ` and a non-empty reason. The annotation applies to
-the same line or the line below it. Suppressions only work on findings that
+Rules are check ids (`forbidden_tools`, `hygiene`, ...) or `*`, comma separated.
+A `-- ` reason is required when the profile sets `require_suppression_reason`
+and optional otherwise. The annotation applies to the same line or the line
+below it. Suppressions only work on findings that
 carry a file location; file-less findings (a missing hook or tool) belong in a
 baseline.
 
@@ -288,8 +292,9 @@ forbidden_tools_mode = "extend"
 ```
 
 `lintlint profile validate` reports conflicting required/forbidden tools,
-glob-looking, duplicated or redundant detection markers, unsafe required files
-and remediation targets that escape the project root.
+glob-looking, duplicated or redundant detection markers, unsafe required files,
+remediation targets that escape the project root, and a `default_profile` that
+names a profile which does not exist.
 
 ### Controlled fixes
 
@@ -298,8 +303,9 @@ and remediation targets that escape the project root.
 `interactive`, `destructive`) and is printed before it runs; `--dry-run` writes
 nothing and `--fix-only` / `--skip-fix` restrict the action set.
 
-- `hooks`: writes a small POSIX shim for a missing hook that delegates to
-  `prek` or `pre-commit` at commit time. lintlint itself never executes a
+- `hooks`: writes a small POSIX shim for a missing hook that calls the
+  `hook-impl` entry point of `prek` or `pre-commit`, so a `commit-msg` or
+  `pre-push` hook receives its own arguments. lintlint itself never executes a
   project tool.
 - `gitignore`: appends the configured entries (or stack defaults derived from
   the manifests) to `.gitignore`, creating it when absent.
@@ -497,6 +503,15 @@ monorepo are discovered too, and their report records the enclosing project
 * `--fix` never deletes or rewrites findings: forbidden tools and unpinned
   dependencies are reported as `destructive` manual actions. Hook shims delegate
   to `prek` or `pre-commit`, so the hook manager must be on PATH at commit time.
+  A failed write is reported and exits 1, and `--fix` refuses to write through a
+  symlink (a repository can commit `.gitignore -> ~/somefile`). The plan and the
+  exit code come from the findings of the same run, so a repaired finding keeps
+  failing that run and is gone on the next scan.
+* `workspace-report` takes the default branch from `refs/remotes/origin/HEAD`,
+  then `init.defaultBranch`, then `main`/`master` when they exist, and only then
+  the checked-out branch.
+* `--since` opens one object store per project and reads each pack file whole,
+  so a large monorepo pays that cost once per sub-project.
 * Workspace drift compares Python/Rust/Node pins, lockfile format versions
   (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`,
   `Cargo.lock`), CI runtime pins (setup actions, local reusable workflows, local

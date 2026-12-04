@@ -79,6 +79,10 @@ pub fn detect<'a>(
     best.map(|(name, profile, _)| (name, profile))
 }
 
+/// Profile name used for issues that belong to `[settings]` rather than to a
+/// profile definition.
+pub const DEFAULT_PROFILE_OWNER: &str = "<settings>";
+
 /// A problem found while validating the configured profiles.
 pub struct ValidationIssue {
     pub profile: String,
@@ -90,6 +94,15 @@ pub struct ValidationIssue {
 /// unreachable detection markers, and unsafe remediation targets.
 pub fn validate(config: &Config) -> Vec<ValidationIssue> {
     let mut issues = Vec::new();
+
+    let default_profile = &config.settings.default_profile;
+    if default_profile != "auto" && !config.profiles.contains_key(default_profile) {
+        issues.push(ValidationIssue {
+            profile: DEFAULT_PROFILE_OWNER.to_string(),
+            severity: Severity::Error,
+            message: format!("default_profile \"{default_profile}\" is not defined"),
+        });
+    }
 
     for (name, profile) in &config.profiles {
         let mut push = |severity: Severity, message: String| {

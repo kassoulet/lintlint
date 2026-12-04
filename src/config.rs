@@ -44,6 +44,10 @@ pub struct Settings {
     pub default_profile: String,
     /// Directory names that are never traversed by the scanner.
     pub ignore_directories: Vec<String>,
+    /// Paths, relative to the scan target, that are never traversed. They are
+    /// matched as gitignore patterns, so `tests/fixtures` prunes one tree
+    /// without excluding every directory called `fixtures`.
+    pub exclude: Vec<String>,
     /// Maximum traversal depth relative to the scan target.
     pub max_depth: usize,
     /// Repositories without a commit for this many days are reported as stale
@@ -61,6 +65,7 @@ impl Default for Settings {
                 .iter()
                 .map(|name| (*name).to_string())
                 .collect(),
+            exclude: Vec::new(),
             max_depth: 8,
             stale_after_days: 180,
             scoring: Scoring::default(),

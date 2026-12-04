@@ -34,6 +34,33 @@ pub struct Baseline {
     pub entries: Vec<BaselineEntry>,
 }
 
+impl BaselineEntry {
+    /// Whether a current finding is the entry this baseline recorded. The
+    /// message is compared after removing counts and samples, so one more
+    /// occurrence of a known finding does not look like a new one.
+    fn matches(&self, other: &Self) -> bool {
+        self.project == other.project
+            && self.check == other.check
+            && self.file == other.file
+            && normalize(&self.message) == normalize(&other.message)
+    }
+}
+
+/// Strip the volatile parts of a message: occurrence counters and the sample
+/// file named in a stray-file summary.
+fn normalize(message: &str) -> String {
+    let mut text = message.trim().to_string();
+    if let Some(index) = text.rfind(" (+") {
+        if text[index..].contains("more occurrence") {
+            text.truncate(index);
+        }
+    }
+    if text.to_ascii_lowercase().contains("stray temporary file") {
+        return "stray temporary files found".to_string();
+    }
+    text
+}
+
 pub struct BaselineDiff {
     pub suppressed: usize,
     pub resolved: Vec<String>,
@@ -75,8 +102,7 @@ impl Baseline {
 
     /// Drop known violations from the report and return what was filtered.
     pub fn apply(&self, report: &mut WorkspaceReport, target: &Path) -> BaselineDiff {
-        let known: BTreeSet<BaselineEntry> = self.entries.iter().cloned().collect();
-        let mut seen: BTreeSet<BaselineEntry> = BTreeSet::new();
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
         let mut suppressed = 0usize;
 
         for project in &mut report.projects {
@@ -89,11 +115,12 @@ impl Baseline {
                     file: violation.file.clone(),
                     message: violation.message.clone(),
                 };
-                if known.contains(&entry) {
-                    seen.insert(entry);
-                    suppressed += 1;
-                } else {
-                    kept.push(violation);
+                match self.entries.iter().position(|known| known.matches(&entry)) {
+                    Some(index) => {
+                        seen.insert(index);
+                        suppressed += 1;
+                    }
+                    None => kept.push(violation),
                 }
             }
             project.violations = kept;
@@ -103,8 +130,9 @@ impl Baseline {
         let resolved = self
             .entries
             .iter()
-            .filter(|entry| !seen.contains(*entry))
-            .map(|entry| format!("{}: {} ({})", entry.project, entry.check, entry.message))
+            .enumerate()
+            .filter(|(index, _)| !seen.contains(index))
+            .map(|(_, entry)| format!("{}: {} ({})", entry.project, entry.check, entry.message))
             .collect();
 
         report.refresh_summary();
@@ -170,22 +198,23 @@ fn parse_annotations(
                 .map(|rule| rule.to_ascii_lowercase())
                 .collect();
 
-            if rules.is_empty() || reason.is_empty() {
-                let severity = if require_reason {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                };
-                let detail = if reason.is_empty() {
-                    "a non-empty reason is required after `--`"
-                } else {
-                    "at least one rule id is required"
-                };
+            if rules.is_empty() {
                 problems.push(
                     Violation::new(
                         "suppression",
-                        severity,
-                        format!("Invalid lintlint-ignore annotation: {detail}"),
+                        Severity::Warn,
+                        "Invalid lintlint-ignore annotation: at least one rule id is required",
+                    )
+                    .with_file_line(file, index + 1),
+                );
+                continue;
+            }
+            if reason.is_empty() && require_reason {
+                problems.push(
+                    Violation::new(
+                        "suppression",
+                        Severity::Error,
+                        "Invalid lintlint-ignore annotation: a non-empty reason is required after `--`",
                     )
                     .with_file_line(file, index + 1),
                 );

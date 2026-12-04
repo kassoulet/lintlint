@@ -77,6 +77,8 @@ struct HookConfig {
     path: String,
     tools: BTreeSet<&'static str>,
     stages: BTreeSet<String>,
+    /// Hook ids and entries, so other checks can see what the hooks run.
+    commands: Vec<String>,
 }
 
 /// Flag tools configured for hooks but absent from CI, and the reverse.
@@ -98,7 +100,7 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
     // the build file, so those declarations count as part of the CI toolchain.
     let mut ci_tools = detect(&commands.join("\n"));
     // CI that runs the hook manager already runs every configured hook.
-    if ci_runs_hook_manager(&commands) {
+    if runs_hook_manager(&commands) {
         ci_tools.extend(hooks.tools.iter().copied());
     }
     if let Some(configuration) = build_configuration(root) {
@@ -274,6 +276,7 @@ fn hook_config(root: &Path) -> Option<HookConfig> {
         path: source,
         tools: detect_hook_tools(&commands),
         stages,
+        commands,
     })
 }
 
@@ -307,7 +310,15 @@ fn parse_hook_yaml(path: &str, document: &Value) -> HookConfig {
         path: path.to_string(),
         tools: detect_hook_tools(&commands),
         stages,
+        commands,
     }
+}
+
+/// Hook ids and entries of the project's hook configuration.
+pub(crate) fn hook_commands(root: &Path) -> Vec<String> {
+    hook_config(root)
+        .map(|config| config.commands)
+        .unwrap_or_default()
 }
 
 /// Tools configured by the hooks, including ids whose name differs from the
@@ -340,7 +351,7 @@ fn tool_for_hook_id(id: &str) -> Option<&'static str> {
 }
 
 /// Whether CI runs the hook manager itself, which covers every hook.
-fn ci_runs_hook_manager(commands: &[String]) -> bool {
+pub(crate) fn runs_hook_manager(commands: &[String]) -> bool {
     commands.iter().any(|command| {
         let lowered = command.to_ascii_lowercase();
         [

@@ -417,11 +417,62 @@ fn on_key_of(document: &Value) -> Option<&Value> {
     }
 }
 
+/// The default branch of the repository, not necessarily the checked-out one.
 fn head_branch(root: &Path) -> Option<String> {
     let common = git_hook::git_common_dir(root)?;
+    if let Some(branch) = remote_default_branch(&common) {
+        return Some(branch);
+    }
+    if let Some(branch) = configured_default_branch(&common) {
+        return Some(branch);
+    }
+    for candidate in ["main", "master"] {
+        let present = git_hook::local_branches(root)
+            .is_some_and(|branches| branches.iter().any(|branch| branch == candidate));
+        if present {
+            return Some(candidate.to_string());
+        }
+    }
+    current_branch(&common)
+}
+
+/// `refs/remotes/origin/HEAD` names the default branch of a clone.
+fn remote_default_branch(common: &Path) -> Option<String> {
+    let head = fs::read_to_string(common.join("refs/remotes/origin/HEAD")).ok()?;
+    let reference = head.trim().strip_prefix("ref:")?.trim();
+    reference
+        .strip_prefix("refs/remotes/origin/")
+        .map(str::to_string)
+}
+
+/// `init.defaultBranch` from the repository config.
+fn configured_default_branch(common: &Path) -> Option<String> {
+    let contents = fs::read_to_string(common.join("config")).ok()?;
+    let mut in_init = false;
+    for line in contents.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_init = line[1..line.len() - 1].trim().eq_ignore_ascii_case("init");
+            continue;
+        }
+        if !in_init {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            if key.trim().eq_ignore_ascii_case("defaultBranch") {
+                let value = value.trim().trim_matches('"');
+                if !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn current_branch(common: &Path) -> Option<String> {
     let head = fs::read_to_string(common.join("HEAD")).ok()?;
-    let head = head.trim();
-    let reference = head.strip_prefix("ref:")?.trim();
+    let reference = head.trim().strip_prefix("ref:")?.trim();
     Some(
         reference
             .strip_prefix("refs/heads/")

@@ -104,6 +104,10 @@ pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<Fix
     let hooks_dir = git_hook::hooks_dir(root);
 
     if remediation.allow_hook_install && git_hook::pre_commit_config_present(root) {
+        let config = crate::checks::prek::config_sources(root)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| ".pre-commit-config.yaml".to_string());
         if let Some(directory) = &hooks_dir {
             for hook in &profile.checks.require_installed_hooks {
                 let path = directory.join(hook);
@@ -121,7 +125,7 @@ pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<Fix
                     applied: false,
                     change: Change::Shim {
                         path,
-                        contents: shim(hook),
+                        contents: shim(hook, &config),
                     },
                 });
             }
@@ -264,9 +268,14 @@ fn installed(path: &Path) -> bool {
     !contents.trim().is_empty() && !contents.contains("An example hook script")
 }
 
-fn shim(hook: &str) -> String {
+/// A hook shim that hands the hook-specific arguments to the manager.
+///
+/// `run` cannot be used here: git passes the message file to `commit-msg` and
+/// the remote name and URL to `pre-push`, which `run` would read as file names.
+/// `hook-impl` is the entry point prek and pre-commit install themselves.
+fn shim(hook: &str, config: &str) -> String {
     format!(
-        "#!/bin/sh\n# Installed by lintlint: delegates to the configured hook manager.\nif command -v prek >/dev/null 2>&1; then\n    exec prek run --hook-stage {hook} \"$@\"\nfi\nif command -v pre-commit >/dev/null 2>&1; then\n    exec pre-commit run --hook-stage {hook} \"$@\"\nfi\necho \"lintlint: install prek or pre-commit to run this hook\" >&2\nexit 1\n"
+        "#!/bin/sh\n# Installed by lintlint: delegates to the configured hook manager.\nhook_dir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nif command -v prek >/dev/null 2>&1; then\n    exec prek hook-impl --config={config} --hook-type={hook} --hook-dir \"$hook_dir\" \"$@\"\nfi\nif command -v pre-commit >/dev/null 2>&1; then\n    exec pre-commit hook-impl --config={config} --hook-type={hook} --hook-dir \"$hook_dir\" \"$@\"\nfi\necho \"lintlint: install prek or pre-commit to run this hook\" >&2\nexit 1\n"
     )
 }
 
@@ -316,6 +325,17 @@ fn relative(root: &Path, path: &Path) -> String {
 }
 
 fn write_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    // A repository can commit a symlink at `.gitignore` or a template target;
+    // writing through it would edit a file outside the project.
+    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "{} is a symlink; refusing to write through it",
+                path.display()
+            ),
+        ));
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -357,9 +377,11 @@ mod tests {
 
     #[test]
     fn shim_delegates_to_a_hook_manager() {
-        let contents = shim("pre-push");
+        let contents = shim("pre-push", ".pre-commit-config.yaml");
         assert!(contents.starts_with("#!/bin/sh"));
-        assert!(contents.contains("prek run --hook-stage pre-push"));
-        assert!(contents.contains("pre-commit run --hook-stage pre-push"));
+        assert!(contents.contains("prek hook-impl"));
+        assert!(contents.contains("--hook-type=pre-push"));
+        assert!(contents.contains("--config=.pre-commit-config.yaml"));
+        assert!(!contents.contains("run --hook-stage"), "{contents}");
     }
 }

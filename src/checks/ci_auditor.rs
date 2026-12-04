@@ -291,7 +291,16 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
     for source in &sources {
         steps.extend(source.commands());
     }
-    let haystack = steps.join("\n").to_ascii_lowercase();
+    let mut haystack = steps.join("\n").to_ascii_lowercase();
+    // CI that runs the hook manager also runs every configured hook, so a
+    // required step such as "cargo clippy" is satisfied by the hook entry.
+    if crate::checks::parity::runs_hook_manager(&steps) {
+        let hooks = crate::checks::parity::hook_commands(root).join("\n");
+        if !hooks.is_empty() {
+            haystack.push('\n');
+            haystack.push_str(&hooks.to_ascii_lowercase());
+        }
+    }
     let fallback = sources
         .first()
         .map(|source| source.rel.clone())
@@ -459,6 +468,9 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
 
         if ci.require_permissions {
             match get(document, "permissions") {
+                // Every job declaring its own block is stricter than a
+                // workflow-level default, so it satisfies the check.
+                None if jobs_declare_permissions(document) => {}
                 None => violations.push(
                     Violation::new(
                         "ci_permissions",
@@ -716,6 +728,16 @@ fn is_true(value: Option<&Value>) -> bool {
         Some(Value::String(text)) => text.eq_ignore_ascii_case("true"),
         _ => false,
     }
+}
+
+fn jobs_declare_permissions(document: &Value) -> bool {
+    let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
+        return false;
+    };
+    !jobs.is_empty()
+        && jobs
+            .iter()
+            .all(|(_, job)| get(job, "permissions").is_some())
 }
 
 fn permissions_are_broad(value: &Value) -> bool {
