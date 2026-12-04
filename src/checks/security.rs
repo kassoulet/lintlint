@@ -231,7 +231,101 @@ pub fn check_gitleaks_config(root: &Path, profile: &Profile) -> Vec<Violation> {
             .with_hint("keep the default rules and narrow the allowlist instead"),
         ];
     }
-    Vec::new()
+
+    gitleaks_rule_violations(&document, &file)
+}
+
+/// Validate each custom rule instead of only checking whether the rule list is
+/// empty. Regex syntax is left to gitleaks itself; the shape needed for a rule
+/// to do any work is checked here.
+fn gitleaks_rule_violations(document: &Value, file: &str) -> Vec<Violation> {
+    let Some(rules) = document.get("rules") else {
+        return Vec::new();
+    };
+    let Some(rules) = rules.as_array() else {
+        return vec![
+            Violation::new(
+                "gitleaks_config",
+                Severity::Warn,
+                "Invalid gitleaks configuration: `rules` must be an array",
+            )
+            .with_file(file)
+            .with_hint("define custom rules with [[rules]] tables"),
+        ];
+    };
+
+    let mut violations = Vec::new();
+    let mut ids = std::collections::BTreeSet::new();
+    for (index, rule) in rules.iter().enumerate() {
+        let number = index + 1;
+        let Some(rule) = rule.as_table() else {
+            violations.push(
+                Violation::new(
+                    "gitleaks_config",
+                    Severity::Warn,
+                    format!("Invalid gitleaks rule #{number}: expected a table"),
+                )
+                .with_file(file)
+                .with_hint("define each rule as a [[rules]] table"),
+            );
+            continue;
+        };
+
+        let id = rule.get("id").and_then(Value::as_str).unwrap_or("").trim();
+        if id.is_empty() {
+            violations.push(gitleaks_rule_warning(
+                file,
+                number,
+                "missing a non-empty `id`",
+            ));
+        } else if !ids.insert(id.to_string()) {
+            violations.push(gitleaks_rule_warning(
+                file,
+                number,
+                format!("duplicate id `{id}`").as_str(),
+            ));
+        }
+
+        let description = rule
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if description.is_empty() {
+            violations.push(gitleaks_rule_warning(
+                file,
+                number,
+                "missing a non-empty `description`",
+            ));
+        }
+
+        let has_regex = rule
+            .get("regex")
+            .and_then(Value::as_str)
+            .is_some_and(|regex| !regex.trim().is_empty());
+        let has_path = rule
+            .get("path")
+            .and_then(Value::as_str)
+            .is_some_and(|path| !path.trim().is_empty());
+        if !has_regex && !has_path {
+            violations.push(gitleaks_rule_warning(
+                file,
+                number,
+                "needs a non-empty `regex` or `path`",
+            ));
+        }
+    }
+    violations
+}
+
+fn gitleaks_rule_warning(file: &str, number: usize, problem: &str) -> Violation {
+    Violation::new(
+        "gitleaks_config",
+        Severity::Warn,
+        format!("Invalid gitleaks rule #{number}: {problem}"),
+    )
+    .with_file(file)
+    .with_hint("give each rule a unique id, a description and a regex or path")
 }
 
 fn gitleaks_rules_disabled(document: &Value) -> bool {
@@ -271,9 +365,12 @@ fn gitleaks_rules_disabled(document: &Value) -> bool {
 /// sensitive file staged in git even when `.gitignore` covers it.
 pub fn check_secret_hygiene(root: &Path, settings: &Settings) -> Vec<Violation> {
     let mut violations = Vec::new();
-    let staged = crate::diff::staged_paths(root);
     let ignores = ignore_set(settings);
     let excluded = exclusion_matcher(root, settings);
+    let staged: Vec<String> = crate::diff::staged_paths(root)
+        .into_iter()
+        .filter(|path| !excluded_path(Path::new(path), &settings.exclude, excluded.as_ref(), false))
+        .collect();
 
     for path in &staged {
         if !is_sensitive(path) {
@@ -298,15 +395,17 @@ pub fn check_secret_hygiene(root: &Path, settings: &Settings) -> Vec<Violation> 
     builder.require_git(false);
     builder.max_depth(Some(settings.max_depth.max(1)));
     let walk_root = root.to_path_buf();
+    let excludes = settings.exclude.clone();
     let walker = builder.filter_entry(move |entry| {
         if entry.depth() == 0 {
             return true;
         }
-        if let Some(matcher) = &excluded {
-            if let Ok(relative) = entry.path().strip_prefix(&walk_root) {
-                if matcher.matched(relative, true).is_ignore() {
-                    return false;
-                }
+        if let Ok(relative) = entry.path().strip_prefix(&walk_root) {
+            let is_dir = entry
+                .file_type()
+                .is_some_and(|file_type| file_type.is_dir());
+            if excluded_path(relative, &excludes, excluded.as_ref(), is_dir) {
+                return false;
             }
         }
         let name = entry.file_name().to_string_lossy();
@@ -361,6 +460,32 @@ fn exclusion_matcher(root: &Path, settings: &Settings) -> Option<ignore::gitigno
         let _ = builder.add_line(None, pattern);
     }
     builder.build().ok()
+}
+
+/// Whether a relative path is covered by `settings.exclude`. The matcher
+/// handles globs; the literal prefix fallback covers directory entries where
+/// a plain path pattern is not expanded for every descendant.
+fn excluded_path(
+    path: &Path,
+    patterns: &[String],
+    matcher: Option<&ignore::gitignore::Gitignore>,
+    is_dir: bool,
+) -> bool {
+    if matcher.is_some_and(|matcher| matcher.matched(path, is_dir).is_ignore()) {
+        return true;
+    }
+    let path = path.to_string_lossy().replace('\\', "/");
+    patterns.iter().any(|pattern| {
+        let pattern = pattern.trim();
+        if pattern.is_empty() || pattern.starts_with('!') || pattern.contains(['*', '?', '[']) {
+            return false;
+        }
+        let pattern = pattern
+            .trim_start_matches("./")
+            .trim_start_matches('/')
+            .trim_end_matches('/');
+        !pattern.is_empty() && (path == pattern || path.starts_with(&format!("{pattern}/")))
+    })
 }
 
 fn is_sensitive(name: &str) -> bool {
@@ -439,6 +564,62 @@ mod tests {
         let violations = check_gitleaks_config(&dir, &profile);
         assert_eq!(violations.len(), 1, "{violations:?}");
         assert!(violations[0].message.contains("disables rules"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gitleaks_individual_rules_are_validated() {
+        let dir = temp("gitleaks-rules");
+        let profile = Profile::default();
+
+        fs::write(
+            dir.join(".gitleaks.toml"),
+            "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"custom-key\"\ndescription = \"custom key\"\nregex = '''AKIA[0-9A-Z]{16}'''\n",
+        )
+        .unwrap();
+        assert!(check_gitleaks_config(&dir, &profile).is_empty());
+
+        fs::write(
+            dir.join(".gitleaks.toml"),
+            "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"\"\ndescription = \"\"\n",
+        )
+        .unwrap();
+        let violations = check_gitleaks_config(&dir, &profile);
+        assert_eq!(violations.len(), 3, "{violations:?}");
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("non-empty `id`"))
+        );
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("non-empty `description`"))
+        );
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.message.contains("non-empty `regex` or `path`"))
+        );
+
+        fs::write(
+            dir.join(".gitleaks.toml"),
+            "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"same\"\ndescription = \"first\"\npath = '''.*'''\n\n[[rules]]\nid = \"same\"\ndescription = \"second\"\npath = '''.*'''\n",
+        )
+        .unwrap();
+        let violations = check_gitleaks_config(&dir, &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("duplicate id `same`"));
+
+        fs::write(
+            dir.join(".gitleaks.toml"),
+            "rules = \"oops\"\n\n[extend]\nuseDefault = true\n",
+        )
+        .unwrap();
+        let violations = check_gitleaks_config(&dir, &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("`rules` must be an array"));
 
         let _ = fs::remove_dir_all(&dir);
     }

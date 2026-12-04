@@ -304,7 +304,7 @@ check reports a missing key, a non-string value or a different string.
 | `python_install_step` | error | CI uses an isolated build/install (`uv pip install .`, `python -m build`, `meson setup && ninja`) instead of `python setup.py install`/`develop` |
 | `bandit_config` | error / warn | When Bandit is required, a configuration exists in `[tool.bandit]`, `.bandit` or `bandit.yaml` and defines a baseline/exclusion or severity threshold |
 | `secret_scanner` | error | A required secret scanner (`gitleaks` or `trufflehog`) is configured in hooks **and** runs in CI |
-| `gitleaks_config` | warn | `.gitleaks.toml` or `gitleaks.toml` exists when gitleaks is enforced, and default rules are not disabled globally (`useDefault = false` with no rules, or a wildcard allowlist) |
+| `gitleaks_config` | warn | `.gitleaks.toml` or `gitleaks.toml` exists when gitleaks is enforced; default rules are not disabled globally (`useDefault = false` with no rules, or a wildcard allowlist); and each `[[rules]]` entry has a unique non-empty `id`, a description, and a non-empty `regex` or `path` |
 | `secret_hygiene` | error | Sensitive files (`.env`, `.env.local`, `.env.production`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, `service-account.json`, secret baseline files) are covered by `.gitignore` in nested directories too, and a sensitive file staged in git is reported even when ignored; `.env.example` and `.env.template` are exempt |
 | `vulnerability_scanner` | error | A required advisory scanner (`cargo audit`, `cargo deny`, `uv audit`, `trivy`, `grype`) runs in CI or hooks; `aquasecurity/trivy-action` and `anchore/scan-action` count as their tool |
 | `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
@@ -685,9 +685,10 @@ monorepo are discovered too, and their report records the enclosing project
   v4 index (path compression) or an unreadable index cannot be inspected,
   so stage detection is best-effort for those repositories.
 * `gitleaks_config` recognises globally disabled rules (`extend.useDefault = false`
-  with no `[[rules]]`, or a wildcard allowlist path) but does not validate
-  individual rule syntax or run gitleaks. `secret_scanner` only matches
-  hook and CI text for `gitleaks` or `trufflehog`; it never executes a scan.
+  with no `[[rules]]`, or a wildcard allowlist path) and validates that each
+  custom rule has a unique id, a description and a regex or path. It does not
+  compile those regexes or run gitleaks. `secret_scanner` only matches hook
+  and CI text for `gitleaks` or `trufflehog`; it never executes a scan.
 * `bandit_config` accepts a `[tool.bandit]` table with any recognised
   threshold key, or a non-empty `.bandit`/`bandit.yaml` file, without
   validating the YAML body or every Bandit option.
