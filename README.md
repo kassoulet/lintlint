@@ -485,7 +485,10 @@ monorepo are discovered too, and their report records the enclosing project
   clones or object alternates cannot be filtered: those projects are kept and a
   note is printed with `--verbose`. A ref that no repository can resolve at all
   is a usage error (exit 2), and a ref that resolves but cannot be walked back
-  that far (`HEAD~5` in a two-commit repository) keeps the project.
+  that far (`HEAD~5` in a two-commit repository) keeps the project. Files
+  rewritten by a CRLF or LFS filter, and symbolic links (git stores the target
+  path, not the file), always compare as changed: such a project is kept, never
+  dropped.
 * A sub-project of a monorepo inherits the enclosing repository root and its
   workspace lockfile (`Cargo.lock`, `uv.lock`), so a member crate is not asked
   to run `git init` or to commit a second lockfile. CI and hook configuration
