@@ -49,19 +49,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       # Restores the cargo registry and `target/`, keyed on Cargo.lock and the
-      # compiler version, so clippy and test reuse each other's artifacts.
+      # compiler version, so test runs reuse the compiled dependencies.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
 
-      - name: Install toolchain components
-        run: rustup component add rustfmt clippy
-
-      - name: Formatting
-        run: cargo fmt --check
-
-      - name: Lints
-        run: cargo clippy --all-targets -- -D warnings
-
+      # Formatting and lints belong to the `prek` job, which drives the same
+      # hooks from `.pre-commit-config.yaml`; this job only builds and tests.
       - name: Tests
         run: cargo test

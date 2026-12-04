@@ -404,15 +404,13 @@ requests:
   `before..sha` for pushes, and the whole history when a force push leaves the
   previous tip unavailable. GitHub never runs a `commit-msg` hook for pushed
   commits, so this step is what enforces the rule on the server.
-* `cargo` runs `cargo fmt --check`,
-  `cargo clippy --all-targets -- -D warnings` and `cargo test`.
+* `cargo` runs `cargo test`. Formatting and lints are not repeated here: the
+  `prek` job already runs them from the repository's own hook definitions.
 
 Local equivalent of the CI checks:
 
 ```bash
-prek run --all-files
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+prek run --all-files   # cargo fmt --check and cargo clippy, from the hooks
 cargo test
 ```
 
