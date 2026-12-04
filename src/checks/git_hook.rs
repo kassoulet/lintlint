@@ -5,6 +5,13 @@ use std::path::{Path, PathBuf};
 
 use crate::report::{Severity, Violation};
 
+/// Whether `root` itself is the top of a repository (a directory or a
+/// worktree, whose `.git` is a file). Ancestors are not considered: a nested
+/// project lives in the same repository but is not its root.
+pub fn is_repository_root(root: &Path) -> bool {
+    root.join(".git").exists()
+}
+
 pub fn check_git_present(root: &Path) -> Vec<Violation> {
     if git_common_dir(root).is_some() {
         Vec::new()

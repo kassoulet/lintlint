@@ -1881,6 +1881,8 @@ gitignore_entries = [".venv/", "__pycache__/", "*.pyc"]
     let dir = workspace_with(CONFIG);
     let repo = dir.path().join("app");
     write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+    // `.gitignore` is only required at the repository root.
+    fs::create_dir_all(repo.join(".git")).unwrap();
 
     // Before the fix the missing `.gitignore` is a warning-level finding, so
     // `--fail-on warn` fails; after the fix the run must re-audit and pass.
@@ -1976,6 +1978,8 @@ required_files = [".gitignore"]
         &dir.path().join("app/pyproject.toml"),
         "[project]\nname = \"app\"\n",
     );
+    // `.gitignore` is only required at the repository root.
+    fs::create_dir_all(dir.path().join("app/.git")).unwrap();
 
     let output = run(&["scan", ".", "--format", "json"], dir.path());
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -1990,6 +1994,54 @@ required_files = [".gitignore"]
         .collect();
     assert_eq!(gitignore.len(), 1, "report: {report}");
     assert_eq!(gitignore[0]["check"], "required_files", "report: {report}");
+}
+
+#[test]
+fn a_missing_gitignore_is_only_reported_at_the_repository_root() {
+    const CONFIG: &str = r#"
+[profiles.packages]
+detect_all = ["package.json"]
+
+[profiles.packages.checks]
+required_files = [".gitignore"]
+"#;
+    let dir = workspace_with(CONFIG);
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(
+        &dir.path().join("package.json"),
+        "{\"name\": \"root\", \"private\": true}\n",
+    );
+    write(
+        &dir.path().join("packages/shared/package.json"),
+        "{\"name\": \"shared\"}\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    let missing_gitignore = |project: &Value| -> usize {
+        project["violations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|violation| violation["message"] == "File missing: .gitignore")
+            .count()
+    };
+    let root = projects
+        .iter()
+        .find(|project| project["parent"].is_null())
+        .unwrap_or_else(|| panic!("missing root project: {report}"));
+    let shared = projects
+        .iter()
+        .find(|project| {
+            project["root"]
+                .as_str()
+                .is_some_and(|root| root.ends_with("/packages/shared"))
+        })
+        .unwrap_or_else(|| panic!("missing shared project: {report}"));
+
+    assert_eq!(missing_gitignore(root), 1, "report: {report}");
+    assert_eq!(missing_gitignore(shared), 0, "report: {report}");
 }
 
 #[test]

@@ -184,7 +184,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `require_ci` | error | At least one GitHub Actions workflow, `.gitlab-ci.yml` or `.circleci/config.yml` exists and parses; workspace members are covered by the workspace root's CI |
 | `required_tools` | error | Token appears in a scanned configuration file; a workspace member also counts tools referenced at the workspace root |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
-| `required_files` | warn | File exists relative to the project root |
+| `required_files` | warn | File exists relative to the project root; `.gitignore` is only required at the repository root, since nested projects and workspace members share the root's file |
 | `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
