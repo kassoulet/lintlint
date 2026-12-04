@@ -74,6 +74,8 @@ pub struct FixAction {
     pub description: String,
     pub applied: bool,
     #[serde(skip)]
+    root: PathBuf,
+    #[serde(skip)]
     change: Change,
 }
 
@@ -104,9 +106,8 @@ pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<Fix
     let hooks_dir = git_hook::hooks_dir(root);
 
     if remediation.allow_hook_install && git_hook::pre_commit_config_present(root) {
-        let config = crate::checks::prek::config_sources(root)
-            .into_iter()
-            .next()
+        let config = crate::checks::prek::effective_source(root)
+            .map(|source| source.source)
             .unwrap_or_else(|| ".pre-commit-config.yaml".to_string());
         if let Some(directory) = &hooks_dir {
             for hook in &profile.checks.require_installed_hooks {
@@ -119,6 +120,7 @@ pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<Fix
                     action: FixCategory::Hooks,
                     risk: Risk::Interactive,
                     target: relative(root, &path),
+                    root: root.to_path_buf(),
                     description: format!(
                         "write a hook shim for {hook} that delegates to prek (or pre-commit)"
                     ),
@@ -149,6 +151,7 @@ pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<Fix
                 action: FixCategory::Gitignore,
                 risk: Risk::Safe,
                 target: ".gitignore".to_string(),
+                root: root.to_path_buf(),
                 description: format!("append ignore entries: {}", missing.join(", ")),
                 applied: false,
                 change: Change::Append {
@@ -172,6 +175,7 @@ pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<Fix
                 action: FixCategory::Templates,
                 risk: Risk::Safe,
                 target: target.clone(),
+                root: root.to_path_buf(),
                 description: format!("create {target} from the configured template"),
                 applied: false,
                 change: Change::Create {
@@ -204,6 +208,7 @@ pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<Fix
             target,
             description,
             applied: false,
+            root: root.to_path_buf(),
             change: Change::Manual,
         });
     }
@@ -243,16 +248,16 @@ fn apply(action: &mut FixAction) -> std::io::Result<()> {
                 changed = true;
             }
             if changed {
-                write_file(&path, &contents)?;
+                write_file(&action.root, &path, &contents)?;
                 action.applied = true;
             }
         }
         Change::Create { path, contents } => {
-            write_file(&path, &contents)?;
+            write_file(&action.root, &path, &contents)?;
             action.applied = true;
         }
         Change::Shim { path, contents } => {
-            write_file(&path, &contents)?;
+            write_file(&action.root, &path, &contents)?;
             set_executable(&path)?;
             action.applied = true;
         }
@@ -274,8 +279,23 @@ fn installed(path: &Path) -> bool {
 /// the remote name and URL to `pre-push`, which `run` would read as file names.
 /// `hook-impl` is the entry point prek and pre-commit install themselves.
 fn shim(hook: &str, config: &str) -> String {
+    // pre-commit cannot read prek.toml or a `[tool.prek]` table, so only a YAML
+    // configuration may fall back to it.
+    let yaml = config.ends_with(".yaml") || config.ends_with(".yml");
+    let fallback = if yaml {
+        format!(
+            "if command -v pre-commit >/dev/null 2>&1; then\n    exec pre-commit hook-impl --config={config} --hook-type={hook} --hook-dir \"$hook_dir\" \"$@\"\nfi\n"
+        )
+    } else {
+        String::new()
+    };
+    let hint = if yaml {
+        "install prek or pre-commit to run this hook"
+    } else {
+        "install prek to run this hook"
+    };
     format!(
-        "#!/bin/sh\n# Installed by lintlint: delegates to the configured hook manager.\nhook_dir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nif command -v prek >/dev/null 2>&1; then\n    exec prek hook-impl --config={config} --hook-type={hook} --hook-dir \"$hook_dir\" \"$@\"\nfi\nif command -v pre-commit >/dev/null 2>&1; then\n    exec pre-commit hook-impl --config={config} --hook-type={hook} --hook-dir \"$hook_dir\" \"$@\"\nfi\necho \"lintlint: install prek or pre-commit to run this hook\" >&2\nexit 1\n"
+        "#!/bin/sh\n# Installed by lintlint: delegates to the configured hook manager.\nhook_dir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nif command -v prek >/dev/null 2>&1; then\n    exec prek hook-impl --config={config} --hook-type={hook} --hook-dir \"$hook_dir\" \"$@\"\nfi\n{fallback}echo \"lintlint: {hint}\" >&2\nexit 1\n"
     )
 }
 
@@ -324,20 +344,55 @@ fn relative(root: &Path, path: &Path) -> String {
         .to_string()
 }
 
-fn write_file(path: &Path, contents: &str) -> std::io::Result<()> {
-    // A repository can commit a symlink at `.gitignore` or a template target;
-    // writing through it would edit a file outside the project.
-    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-        return Err(std::io::Error::new(
+fn write_file(root: &Path, path: &Path, contents: &str) -> std::io::Result<()> {
+    // A repository can commit a symlink at `.gitignore` or a template target,
+    // or a symlinked directory that a template target lives under; writing
+    // through either would edit a file outside the project.
+    let canonical_root = root.canonicalize().map_err(|err| {
+        std::io::Error::new(
+            err.kind(),
+            format!("cannot resolve project root {}: {err}", root.display()),
+        )
+    })?;
+    let relative = path.strip_prefix(root).map_err(|_| {
+        std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!(
-                "{} is a symlink; refusing to write through it",
-                path.display()
-            ),
-        ));
+            format!("{} is outside {}", path.display(), root.display()),
+        )
+    })?;
+    let mut component = canonical_root.clone();
+    for part in relative.components() {
+        component.push(part);
+        match fs::symlink_metadata(&component) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "{} is a symlink; refusing to write through it",
+                        component.display()
+                    ),
+                ));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+            Err(err) => return Err(err),
+        }
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
+        // `create_dir_all` follows symlinks; confirm the parent that was
+        // actually created still resolves under the project root.
+        let canonical_parent = parent.canonicalize()?;
+        if !canonical_parent.starts_with(&canonical_root) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "{} resolves outside {}; refusing to write",
+                    parent.display(),
+                    root.display()
+                ),
+            ));
+        }
     }
     fs::write(path, contents)
 }
@@ -382,6 +437,33 @@ mod tests {
         assert!(contents.contains("prek hook-impl"));
         assert!(contents.contains("--hook-type=pre-push"));
         assert!(contents.contains("--config=.pre-commit-config.yaml"));
+        assert!(contents.contains("pre-commit hook-impl"));
         assert!(!contents.contains("run --hook-stage"), "{contents}");
+    }
+
+    #[test]
+    fn shim_does_not_send_a_prek_config_to_pre_commit() {
+        let contents = shim("pre-commit", "prek.toml");
+        assert!(contents.contains("prek hook-impl"));
+        assert!(!contents.contains("pre-commit hook-impl"), "{contents}");
+        assert!(contents.contains("install prek to run"), "{contents}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_parent_directories_are_refused() {
+        use super::write_file;
+        let dir = std::env::temp_dir().join(format!("lintlint-symlink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("repo");
+        let outside = dir.join("outside");
+        fs::create_dir_all(root.join("nested")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("conf")).unwrap();
+
+        let result = write_file(&root, &root.join("conf/SECURITY.md"), "content");
+        assert!(result.is_err(), "{result:?}");
+        assert!(!outside.join("SECURITY.md").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

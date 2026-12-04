@@ -624,10 +624,10 @@ fn python_requirements(document: &Value) -> Vec<String> {
                         continue;
                     }
                     match value {
-                        Value::String(spec) => requirements.push(format!("{name}{spec}")),
+                        Value::String(spec) => requirements.push(poetry_requirement(name, spec)),
                         Value::Table(table) => {
                             if let Some(Value::String(version)) = table.get("version") {
-                                requirements.push(format!("{name}{version}"));
+                                requirements.push(poetry_requirement(name, version));
                             }
                         }
                         _ => {}
@@ -638,6 +638,17 @@ fn python_requirements(document: &Value) -> Vec<String> {
     }
 
     requirements
+}
+
+/// Poetry's inline `name = "spec"` form. A bare `*` needs a separator so the
+/// finding reads `"rich *"` instead of `"rich*"`; other operators bind tightly.
+fn poetry_requirement(name: &str, spec: &str) -> String {
+    let spec = spec.trim();
+    if spec.starts_with('*') {
+        format!("{name} {spec}")
+    } else {
+        format!("{name}{spec}")
+    }
 }
 
 fn collect_string_array(value: Option<&Value>, out: &mut Vec<String>) {
@@ -865,6 +876,12 @@ mod tests {
         assert_eq!(violations.len(), 1, "{violations:?}");
         assert_eq!(violations[0].file.as_deref(), Some("app/Cargo.toml"));
         assert_eq!(violations[0].line, Some(6));
+    }
+
+    #[test]
+    fn poetry_bare_wildcard_keeps_the_name_separate() {
+        assert_eq!(super::poetry_requirement("rich", "*"), "rich *");
+        assert_eq!(super::poetry_requirement("requests", ">=2"), "requests>=2");
     }
 
     #[test]

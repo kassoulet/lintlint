@@ -448,6 +448,19 @@ fn inline_suppressions_accept_a_reasonless_annotation_unless_required() {
     assert_eq!(report["projects"][0]["status"], "pass");
     assert_eq!(report["projects"][0]["suppressed"], 1);
 
+    // A trailing annotation on the offending line suppresses it too.
+    write(
+        &repo.join("ruff.toml"),
+        "black = true  # lintlint-ignore: forbidden_tools -- tracked in issue 42\n",
+    );
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["status"], "pass");
+    assert_eq!(report["projects"][0]["suppressed"], 1);
+
     // Without a reason the annotation still suppresses: the profile does not
     // ask for one, so `require_suppression_reason` only adds a rule when set.
     write(
@@ -1674,6 +1687,24 @@ detect_all = ["Cargo.toml"]
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(root_names(&report), vec!["repo"]);
 
+    // An abbreviated commit SHA resolves through loose objects.
+    let packed = fs::read_to_string(repo.join(".git/packed-refs")).unwrap();
+    let full = packed
+        .lines()
+        .find_map(|line| {
+            let (sha, name) = line.split_once(' ')?;
+            (name.trim() == "refs/remotes/origin/main").then(|| sha.to_string())
+        })
+        .unwrap();
+    let short = &full[..7];
+    let output = run(
+        &["scan", ".", "--since", short, "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(root_names(&report), vec!["repo"]);
+
     let output = run(
         &["scan", ".", "--since", "does-not-exist", "--format", "json"],
         dir.path(),
@@ -2432,6 +2463,56 @@ required_tools = ["cargo fmt", "cargo clippy"]
         .find(|project| project["root"].as_str().unwrap().ends_with("/pipeline"))
         .expect("pipeline project");
     assert_eq!(pipeline["status"], "pass", "report: {report}");
+}
+
+#[test]
+fn monorepo_members_use_the_root_hook_configuration() {
+    const CONFIG: &str = r#"
+[profiles.py]
+detect_any = ["pyproject.toml"]
+
+[profiles.py.checks]
+require_pre_commit_config = true
+require_installed_hooks = ["pre-commit"]
+require_ci = true
+check_ci_hook_parity = true
+required_hook_stages = ["pre-commit"]
+
+[profiles.py.ci]
+required_steps = ["ruff check"]
+"#;
+    let dir = workspace_with(CONFIG);
+    // A root remote hook whose id is the only thing the hook configuration
+    // names; its command lives in the hook repository.
+    write(
+        &dir.path().join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.6.9\n    hooks:\n      - id: ruff-check\n",
+    );
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pre-commit run --all-files\n",
+    );
+    let hook = dir.path().join(".git/hooks/pre-commit");
+    write(&hook, "#!/bin/sh\npre-commit run --all-files\n");
+    set_executable(&hook);
+    for member in ["svc-a", "svc-b"] {
+        write(
+            &dir.path().join(member).join("pyproject.toml"),
+            &format!("[project]\nname = \"{member}\"\nversion = \"0.1.0\"\n"),
+        );
+    }
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for member in ["svc-a", "svc-b"] {
+        let project = report["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|project| project["root"].as_str().unwrap().ends_with(member))
+            .unwrap_or_else(|| panic!("{member} project missing: {report}"));
+        assert_eq!(project["status"], "pass", "report: {report}");
+    }
 }
 
 #[test]

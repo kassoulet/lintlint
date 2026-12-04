@@ -17,7 +17,6 @@ const UNTRUSTED_CONTEXTS: &[&str] = &[
     "github.event.pull_request.body",
     "github.event.pull_request.head.ref",
     "github.event.pull_request.head.label",
-    "github.event.pull_request.head.sha",
     "github.event.pull_request.head.repo",
     "github.event.issue.title",
     "github.event.issue.body",

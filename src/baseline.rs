@@ -179,14 +179,16 @@ fn parse_annotations(
 
     for (file, contents) in config_files.entries() {
         for (index, line) in contents.lines().enumerate() {
-            let trimmed = line.trim_start();
-            if !trimmed.starts_with('#') {
-                continue;
-            }
-            let Some(position) = trimmed.find(MARKER) else {
+            // Annotations may trail a configuration line (`entry: mypy  # ...`)
+            // as well as occupy a comment line of their own.
+            let Some(hash) = line.find('#') else {
                 continue;
             };
-            let rest = &trimmed[position + MARKER.len()..];
+            let comment = &line[hash..];
+            let Some(position) = comment.find(MARKER) else {
+                continue;
+            };
+            let rest = &comment[position + MARKER.len()..];
             let (rules_part, reason) = match rest.split_once("--") {
                 Some((rules, reason)) => (rules.trim(), reason.trim()),
                 None => (rest.trim(), ""),

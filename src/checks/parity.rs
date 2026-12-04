@@ -79,6 +79,9 @@ struct HookConfig {
     path: String,
     tools: BTreeSet<&'static str>,
     stages: BTreeSet<String>,
+    /// Whether the configuration sets `default_install_hook_types`. Without it,
+    /// `pre-commit` is the stage that both managers install by default.
+    install_types_declared: bool,
     /// Hook ids and entries, so other checks can see what the hooks run.
     commands: Vec<String>,
 }
@@ -170,7 +173,10 @@ pub fn check_stages(root: &Path, required: &[String]) -> Vec<Violation> {
             .unwrap_or(false);
         let declared = hooks
             .as_ref()
-            .map(|config| config.stages.contains(stage))
+            .map(|config| {
+                config.stages.contains(stage)
+                    || (stage == "pre-commit" && !config.install_types_declared)
+            })
             .unwrap_or(false);
         if installed || declared {
             continue;
@@ -275,24 +281,30 @@ pub fn check_actions(root: &Path) -> Vec<Violation> {
 }
 
 fn hook_config(root: &Path) -> Option<HookConfig> {
-    let source = crate::checks::prek::config_sources(root)
-        .into_iter()
-        .next()?;
-    let raw = fs::read_to_string(root.join(&source)).ok()?;
+    let source = crate::checks::prek::effective_source(root)?;
+    let raw = fs::read_to_string(source.path()).ok()?;
+    let path = source.source.clone();
 
-    if source.ends_with(".yaml") || source.ends_with(".yml") {
+    if path.ends_with(".yaml") || path.ends_with(".yml") {
         let document: Value = serde_norway::from_str(&raw).ok()?;
-        return Some(parse_hook_yaml(&source, &document));
+        return Some(parse_hook_yaml(&path, &document));
     }
 
-    let document = crate::checks::prek::prek_table(root, &source)?;
+    let document = crate::checks::prek::prek_table(&source.dir, &path)?;
     let mut commands = Vec::new();
     let mut stages = BTreeSet::new();
-    walk_toml(&document, &mut commands, &mut stages);
+    let mut install_types_declared = false;
+    walk_toml(
+        &document,
+        &mut commands,
+        &mut stages,
+        &mut install_types_declared,
+    );
     Some(HookConfig {
-        path: source,
+        path,
         tools: detect_hook_tools(&commands),
         stages,
+        install_types_declared,
         commands,
     })
 }
@@ -300,6 +312,7 @@ fn hook_config(root: &Path) -> Option<HookConfig> {
 fn parse_hook_yaml(path: &str, document: &Value) -> HookConfig {
     let mut commands = Vec::new();
     let mut stages = BTreeSet::new();
+    let install_types_declared = get(document, "default_install_hook_types").is_some();
 
     for key in ["default_install_hook_types", "default_stages"] {
         if let Some(Value::Sequence(types)) = get(document, key) {
@@ -329,15 +342,25 @@ fn parse_hook_yaml(path: &str, document: &Value) -> HookConfig {
         path: path.to_string(),
         tools: detect_hook_tools(&commands),
         stages,
+        install_types_declared,
         commands,
     }
 }
 
-/// Hook ids and entries of the project's hook configuration.
+/// Hook ids and entries of the project's hook configuration, plus the command
+/// a remote hook id stands for. A remote hook only contributes its id, because
+/// its `entry` lives in the hook repository.
 pub(crate) fn hook_commands(root: &Path) -> Vec<String> {
-    hook_config(root)
-        .map(|config| config.commands)
-        .unwrap_or_default()
+    let Some(config) = hook_config(root) else {
+        return Vec::new();
+    };
+    let mut commands = config.commands.clone();
+    for command in &config.commands {
+        if let Some(run) = command_for_hook_id(command.trim()) {
+            commands.push(run.to_string());
+        }
+    }
+    commands
 }
 
 /// Tools configured by the hooks, including ids whose name differs from the
@@ -362,11 +385,30 @@ const HOOK_ID_ALIASES: &[(&str, &str)] = &[
     ("clippy", "cargo clippy"),
 ];
 
+/// The command a standard hook id runs, used when CI only shows the id.
+const HOOK_ID_COMMANDS: &[(&str, &str)] = &[
+    ("ruff", "ruff check"),
+    ("ruff-check", "ruff check"),
+    ("ruff-format", "ruff format"),
+    ("rustfmt", "cargo fmt"),
+    ("cargo-fmt", "cargo fmt"),
+    ("cargo-clippy", "cargo clippy"),
+    ("fmt", "cargo fmt"),
+    ("clippy", "cargo clippy"),
+];
+
 fn tool_for_hook_id(id: &str) -> Option<&'static str> {
     HOOK_ID_ALIASES
         .iter()
         .find(|(hook, _)| hook.eq_ignore_ascii_case(id))
         .map(|(_, tool)| *tool)
+}
+
+fn command_for_hook_id(id: &str) -> Option<&'static str> {
+    HOOK_ID_COMMANDS
+        .iter()
+        .find(|(hook, _)| hook.eq_ignore_ascii_case(id))
+        .map(|(_, command)| *command)
 }
 
 /// Whether CI runs the hook manager itself, which covers every hook.
@@ -385,7 +427,12 @@ pub(crate) fn runs_hook_manager(commands: &[String]) -> bool {
     })
 }
 
-fn walk_toml(value: &toml::Value, commands: &mut Vec<String>, stages: &mut BTreeSet<String>) {
+fn walk_toml(
+    value: &toml::Value,
+    commands: &mut Vec<String>,
+    stages: &mut BTreeSet<String>,
+    install_types_declared: &mut bool,
+) {
     match value {
         toml::Value::Table(table) => {
             for (key, value) in table {
@@ -395,20 +442,24 @@ fn walk_toml(value: &toml::Value, commands: &mut Vec<String>, stages: &mut BTree
                         "stages" | "default_stages" | "default_install_hook_types",
                         toml::Value::Array(items),
                     ) => {
+                        if key == "default_install_hook_types" {
+                            *install_types_declared = true;
+                        }
                         for item in items {
                             if let toml::Value::String(text) = item {
                                 insert_stage(stages, text);
                             }
                         }
                     }
+                    ("default_install_hook_types", _) => *install_types_declared = true,
                     _ => {}
                 }
-                walk_toml(value, commands, stages);
+                walk_toml(value, commands, stages, install_types_declared);
             }
         }
         toml::Value::Array(items) => {
             for item in items {
-                walk_toml(item, commands, stages);
+                walk_toml(item, commands, stages, install_types_declared);
             }
         }
         _ => {}

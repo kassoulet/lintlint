@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The pushed commit messages are inspected below, so history is needed.
           fetch-depth: 0
@@ -26,21 +26,27 @@ jobs:
       # Runs `prek run --show-diff-on-failure --all-files` with the committed
       # `.pre-commit-config.yaml`, so machine-side hooks cannot be bypassed with
       # `git commit --no-verify` or an uninstalled hook.
-      - uses: j178/prek-action@v3.1.0
+      - uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
 
       # GitHub never runs the local commit-msg hook for pushed commits, so the
       # same guard is applied to the messages introduced by this run.
       - name: Reject co-author trailers in commit messages
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            range="origin/${{ github.base_ref }}..HEAD"
-          elif git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            range="${{ github.event.before }}..${{ github.sha }}"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="origin/$BASE_REF..HEAD"
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$HEAD_SHA"
           else
-            # Force-push or new branch: the previous tip is not available.
-            range="HEAD"
+            # Force-push or new branch: inspect commits no remote contains.
+            range="HEAD --not --remotes"
           fi
-          git log --format=%B "$range" > "$RUNNER_TEMP/messages.txt"
+          # shellcheck disable=SC2086 -- the fallback range adds git arguments.
+          git log --format=%B $range > "$RUNNER_TEMP/messages.txt"
           scripts/no-co-authors.sh "$RUNNER_TEMP/messages.txt"
 
   cargo:
@@ -48,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Restores the cargo registry and `target/`, keyed on Cargo.lock and the
       # compiler version, so test runs reuse the compiled dependencies.

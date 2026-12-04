@@ -66,7 +66,7 @@ lintlint profile list python_rs
 | `--fail-on <SEVERITY>` | Exit 1 threshold: `error` (default), `warn`, `info` |
 | `-j, --jobs <N>` | Worker threads for project analysis (default: logical CPUs) |
 | `--baseline <PATH>` | Compare findings with a baseline: known violations are suppressed and resolved ones reported |
-| `--since <GIT_REF>` | Only audit projects with changes since a git ref (branch, tag, remote ref, `HEAD~N`/`HEAD^`, SHA); an unresolvable ref exits 2 |
+| `--since <GIT_REF>` | Only audit projects with changes since a git ref (branch, tag, remote ref, `HEAD~N`/`HEAD^`, short or full SHA); an unresolvable ref exits 2 |
 | `--dirty-only` | Only audit projects with uncommitted, staged or untracked changes (`--changed-only` is an alias) |
 | `--only <CHECKS>` | Run only these categories: `hooks`, `ci`, `tokens`, `hygiene`, `deps`, `parity` |
 | `--skip <CHECKS>` | Skip these categories |
@@ -178,17 +178,17 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | Check | Severity | Behaviour |
 | --- | --- | --- |
 | `require_git` | error | `.git` exists (directory or worktree file) |
-| `require_pre_commit_config` | error | A hook configuration exists: `prek.toml`, `.pre-commit-config.yaml`/`.yml`, `[tool.prek]` or Cargo `metadata.prek` |
+| `require_pre_commit_config` | error | A hook configuration exists: `prek.toml`, `.pre-commit-config.yaml`/`.yml`, `[tool.prek]` or Cargo `metadata.prek`; a member without its own configuration uses the enclosing repository root's, and a member `prek.toml` overrides it |
 | `require_prek` | error | Hook configuration exists and nothing runs `pre-commit` against a prek-only config |
 | `require_installed_hooks` | error / warn | Hook exists in the git hooks directory (honours worktrees and `core.hooksPath`), is executable, has a shebang and is not the stock sample |
-| `require_ci` | error | At least one GitHub Actions workflow, `.gitlab-ci.yml` or `.circleci/config.yml` exists and parses; workspace members are covered by the workspace root's CI |
+| `require_ci` | error | At least one GitHub Actions workflow, `.gitlab-ci.yml` or `.circleci/config.yml` exists and parses; workspace members are covered by the workspace or repository root's CI, without checking that a workflow job actually targets the member |
 | `required_tools` | error | Token appears in a scanned configuration file; a workspace member also counts tools referenced at the workspace root |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
 | `required_files` | warn | File exists relative to the project root; `.gitignore` is only required at the repository root, since nested projects and workspace members share the root's file |
 | `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count, and a workspace member also accepts entries from the workspace root's `.gitignore`; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
-| `ci.required_steps` | error | Step appears as a whole-word command in a GitHub `run`/`uses`, a GitLab job script or a CircleCI `run` step, so a step merely *named* after the tool does not count; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too |
+| `ci.required_steps` | error | Step appears as a whole-word command in a GitHub `run`/`uses`, a GitLab job script or a CircleCI `run` step, so a step merely *named* after the tool does not count; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too, including the commands behind standard remote hook ids (`ruff-check` → `ruff check`, `clippy` → `cargo clippy`) |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
 | `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; Cargo, uv and npm workspace members use the workspace root's lockfile, and an ignored lockfile is a warning |
 | `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
@@ -196,8 +196,8 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `check_workspace_deps` | warn | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning a conflicting version |
 | `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
 | `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions, GitLab CI or CircleCI; Maven/Gradle plugins count when CI runs the build tool) |
-| `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory |
-| action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged |
+| `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory; `pre-commit` counts as declared when `default_install_hook_types` is absent, because that is the stage both managers install by default |
+| action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged. `dtolnay/rust-toolchain` is exempt for its documented channel refs (`@stable`, `@beta`, `@nightly`, numeric versions), which select a toolchain rather than an action revision |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
 | `ci_permissions` | warn | Workflows declare a least-privilege `permissions` block at workflow or job level (`require_permissions`) |
 | `ci_pull_request_target` | error | `pull_request_target` workflows never read the pull request head (`forbid_pull_request_target`) |
@@ -209,7 +209,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |
 | `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
-| inline suppressions | warn / error | `# lintlint-ignore: <rule> -- <reason>` hides a violation on the same or previous line; a missing reason is reported (error when `require_suppression_reason` is set) |
+| inline suppressions | warn / error | `# lintlint-ignore: <rule> -- <reason>` hides a violation on the same line (including as a trailing comment) or the line below it; a missing reason is reported (error when `require_suppression_reason` is set) |
 
 Tokens are matched case-insensitively on word boundaries, so `black` does not
 match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
@@ -257,7 +257,8 @@ baseline.
 `--since`, commit/tree/blob objects (loose or packed, including deltas). Staged
 work counts, because the index blobs are compared with the `HEAD` tree.
 `--since` resolves branches, tags, remote refs such as `origin/main`, `HEAD~N`,
-`HEAD^` and full SHAs, and exits 2 when no scanned repository knows the ref.
+`HEAD^` and short or full commit SHAs (a short prefix must be unique), and exits
+2 when no scanned repository knows the ref.
 
 ## Rule IDs
 
@@ -492,9 +493,20 @@ monorepo are discovered too, and their report records the enclosing project
 * A sub-project of a monorepo inherits the enclosing repository root and its
   workspace lockfile (`Cargo.lock`, `uv.lock`), so a member crate is not asked
   to run `git init` or to commit a second lockfile. CI and hook configuration
-  are still read from the sub-project's own directory; a workspace member also
-  accepts the workspace root's `.gitignore`, and only a repository root is asked
-  to have one.
+  are read from the sub-project when present and otherwise from the enclosing
+  repository root; a member `prek.toml` overrides the root configuration. A
+  member also accepts the workspace root's `.gitignore`, and only a repository
+  root is asked to have one.
+* Inherited CI satisfies `require_ci` even when no job in the root workflow
+  targets that member (`defaults.run.working-directory`, `paths:` filters,
+  `cd`, `-p`/`--package`). Verify the workflow covers each member yourself; the
+  alternative was a false "missing CI" on every monorepo sub-project.
+* `require_installed_hooks` is machine-local and always fails in a CI checkout,
+  where hooks are not installed. Use a profile without it in CI, or install the
+  hooks before scanning.
+* `--since` reads each pack file whole and keeps every inflated object in a
+  per-repository cache, so memory grows with repository size; a large monorepo
+  pays the pack-reading cost once per repository, not once per sub-project.
 * The CI commit-message guard only inspects the commits introduced by each run;
   messages already merged are not rewritten, and purging them from history is a
   manual `filter-branch`/`filter-repo` step.
@@ -522,14 +534,20 @@ monorepo are discovered too, and their report records the enclosing project
   parity and stages but not schema-validated.
 * `--fix` never deletes or rewrites findings: forbidden tools and unpinned
   dependencies are reported as `destructive` manual actions. Hook shims delegate
-  to `prek` or `pre-commit`, so the hook manager must be on PATH at commit time.
-  A failed write is reported and exits 1, and `--fix` refuses to write through a
-  symlink (a repository can commit `.gitignore -> ~/somefile`).
+  to `prek`, or to `pre-commit` only for a YAML configuration, since pre-commit
+  cannot read `prek.toml`; the manager must be on PATH at commit time. A failed
+  write is reported and exits 1, and `--fix` refuses to write through a symlink
+  at the target or in any parent directory under the project root.
 * `workspace-report` takes the default branch from `refs/remotes/origin/HEAD`,
   then `init.defaultBranch`, then `main`/`master` when they exist, and only then
   the checked-out branch.
-* `--since` opens one object store per project and reads each pack file whole,
-  so a large monorepo pays that cost once per sub-project.
+* `dtolnay/rust-toolchain@stable` and its channel/version refs are deliberately
+  accepted as pins: the ref selects the toolchain, not the action code. That
+  action can still change under the workflow, so treat it as a documented
+  exception rather than an immutable SHA pin.
+* Inline suppressions on an aggregated finding apply only to the line it reports
+  (the first occurrence); a baseline is the reliable way to suppress a tool that
+  appears several times.
 * Workspace drift compares Python/Rust/Node pins, lockfile format versions
   (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`,
   `Cargo.lock`), CI runtime pins (setup actions, local reusable workflows, local

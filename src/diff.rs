@@ -7,7 +7,7 @@
 //! Limits: index format v4 (path compression) and repositories whose objects
 //! cannot be decoded are treated as "unknown", and the project is kept.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ pub fn filter(
     if let Some(reference) = since {
         if known == 0 {
             return Err(format!(
-                "cannot resolve git ref \"{reference}\" in any scanned repository (use a branch, tag, remote ref, HEAD~N or a full commit SHA)"
+                "cannot resolve git ref \"{reference}\" in any scanned repository (use a branch, tag, remote ref, HEAD~N or a commit SHA)"
             )
             .into());
         }
@@ -323,7 +323,9 @@ impl Repo {
     }
 
     fn peel(&self, store: &mut Store, name: &str) -> Option<String> {
-        let mut sha = self.read_ref(name)?;
+        // A ref wins over an object prefix, as in git; a short SHA is resolved
+        // only when no branch, tag or remote has that name.
+        let mut sha = self.read_ref(name).or_else(|| store.resolve_prefix(name))?;
         for _ in 0..4 {
             let (kind, body) = store.object(&sha)?;
             match kind.as_str() {
@@ -631,6 +633,42 @@ impl Store {
             common: common.to_path_buf(),
             packs,
             cache: HashMap::new(),
+        }
+    }
+
+    /// The single object whose full SHA starts with `prefix`, if it is unique.
+    fn resolve_prefix(&self, prefix: &str) -> Option<String> {
+        let prefix = prefix.trim().to_ascii_lowercase();
+        if prefix.len() < 4
+            || prefix.len() >= 40
+            || !prefix
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        let mut matches = BTreeSet::new();
+        let directory = self.common.join("objects").join(&prefix[..2]);
+        if let Ok(entries) = fs::read_dir(directory) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let sha = format!("{}{name}", &prefix[..2]);
+                if sha.len() == 40 && sha.starts_with(&prefix) {
+                    matches.insert(sha);
+                }
+            }
+        }
+        for pack in &self.packs {
+            for sha in pack.offsets.keys() {
+                if sha.starts_with(&prefix) {
+                    matches.insert(sha.clone());
+                }
+            }
+        }
+        if matches.len() == 1 {
+            matches.into_iter().next()
+        } else {
+            None
         }
     }
 

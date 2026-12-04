@@ -6,7 +6,7 @@
 //! `[workspace.metadata.prek]` in `Cargo.toml`.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::checks::ci_auditor::ci_sources;
 use crate::checks::git_hook;
@@ -19,6 +19,45 @@ const YAML_SOURCES: &[&str] = &[".pre-commit-config.yaml", ".pre-commit-config.y
 ///
 /// YAML files count when they exist; manifests only count when they define a
 /// prek table, which is how prek decides whether to read them.
+/// A hook configuration and the directory that holds it. pre-commit and prek
+/// read the configuration of the repository root, so members of a monorepo
+/// resolve it there unless they define their own.
+#[derive(Debug, Clone)]
+pub struct ConfigSource {
+    pub dir: PathBuf,
+    pub source: String,
+}
+
+impl ConfigSource {
+    pub fn path(&self) -> PathBuf {
+        self.dir.join(&self.source)
+    }
+}
+
+/// The hook configuration that applies to `root`: its own, or the nearest
+/// repository root's when the project has none.
+pub fn effective_source(root: &Path) -> Option<ConfigSource> {
+    let (dir, sources) = effective_sources(root);
+    sources.first().map(|source| ConfigSource {
+        dir,
+        source: source.clone(),
+    })
+}
+
+fn effective_sources(root: &Path) -> (PathBuf, Vec<String>) {
+    let local = config_sources(root);
+    if !local.is_empty() {
+        return (root.to_path_buf(), local);
+    }
+    let Some(repository) = crate::scanner::repository_root(root) else {
+        return (root.to_path_buf(), Vec::new());
+    };
+    if repository == root {
+        return (root.to_path_buf(), Vec::new());
+    }
+    (repository.clone(), config_sources(&repository))
+}
+
 pub fn config_sources(root: &Path) -> Vec<String> {
     let mut sources = Vec::new();
     if root.join("prek.toml").is_file() {
@@ -64,7 +103,7 @@ pub(crate) fn prek_table(root: &Path, source: &str) -> Option<toml::Value> {
 }
 
 pub fn check(root: &Path, require_prek: bool) -> Vec<Violation> {
-    let sources = config_sources(root);
+    let (config_dir, sources) = effective_sources(root);
     let mut violations = Vec::new();
 
     if sources.len() > 1 {
@@ -87,8 +126,16 @@ pub fn check(root: &Path, require_prek: bool) -> Vec<Violation> {
         .is_some_and(|source| !source.ends_with(".yaml") && !source.ends_with(".yml"));
     let hooks_run_prek = installed_hooks_mention(root, "prek");
     let hooks_run_pre_commit = installed_hooks_mention(root, "pre-commit");
-    let ci_run_prek = ci_mentions(root, "prek");
-    let ci_run_pre_commit = ci_mentions(root, "pre-commit");
+    // The enclosing repository runs CI for its sub-projects.
+    let ci_root = crate::scanner::repository_root(root).filter(|repo| repo != root);
+    let ci_run_prek = ci_mentions(root, "prek")
+        || ci_root
+            .as_deref()
+            .is_some_and(|repo| ci_mentions(repo, "prek"));
+    let ci_run_pre_commit = ci_mentions(root, "pre-commit")
+        || ci_root
+            .as_deref()
+            .is_some_and(|repo| ci_mentions(repo, "pre-commit"));
 
     if native && (hooks_run_pre_commit || ci_run_pre_commit) {
         let runner = if hooks_run_pre_commit {
@@ -134,7 +181,7 @@ pub fn check(root: &Path, require_prek: bool) -> Vec<Violation> {
     }
 
     if let Some(source) = sources.first() {
-        violations.extend(validate_native(root, source));
+        violations.extend(validate_native(&config_dir, source));
     }
 
     violations

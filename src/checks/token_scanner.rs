@@ -141,13 +141,18 @@ pub fn line_matches(line: &str, token: &str) -> bool {
     }
     let haystack = line.to_ascii_lowercase();
     let needle = token.to_ascii_lowercase();
-    let bytes = haystack.as_bytes();
     let mut start = 0;
     while let Some(offset) = haystack[start..].find(&needle) {
         let index = start + offset;
-        let before_ok = index == 0 || !is_word_byte(bytes[index - 1]);
         let end = index + needle.len();
-        let after_ok = end >= bytes.len() || !is_word_byte(bytes[end]);
+        let before_ok = haystack[..index]
+            .chars()
+            .next_back()
+            .is_none_or(|character| !is_word_char(character));
+        let after_ok = haystack[end..]
+            .chars()
+            .next()
+            .is_none_or(|character| !is_word_char(character));
         if before_ok && after_ok {
             return true;
         }
@@ -159,8 +164,10 @@ pub fn line_matches(line: &str, token: &str) -> bool {
     false
 }
 
-fn is_word_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+/// Word characters are Unicode alphanumerics plus `_` and `-`, so a forbidden
+/// non-ASCII token is not matched inside a longer word either.
+fn is_word_char(character: char) -> bool {
+    character.is_alphanumeric() || character == '_' || character == '-'
 }
 
 pub fn is_comment_line(line: &str) -> bool {
@@ -224,6 +231,7 @@ mod tests {
         // the multi-byte match to find the standalone one.
         assert!(line_matches("écran é", "é"));
         assert!(!line_matches("éclair", "é"));
+        assert!(!line_matches("name = \"éé\"", "é"));
         assert!(line_matches("naïve", "naïve"));
     }
 }

@@ -25,7 +25,7 @@ pub fn check_git_present(root: &Path) -> Vec<Violation> {
 }
 
 pub fn pre_commit_config_present(root: &Path) -> bool {
-    !crate::checks::prek::config_sources(root).is_empty()
+    crate::checks::prek::effective_source(root).is_some()
 }
 
 pub fn check_pre_commit_config(root: &Path) -> Vec<Violation> {
