@@ -6,6 +6,7 @@ use clap::ValueEnum;
 use colored::Colorize;
 
 use crate::report::{ProjectReport, Severity, Status, Violation, WorkspaceReport};
+use crate::stars::{glyph, tier_name};
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputFormat {
@@ -54,9 +55,14 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             Status::Fail => "FAIL".red().bold().to_string(),
             Status::Skipped => "SKIP".dimmed().bold().to_string(),
         };
+        let stars = project
+            .stars
+            .as_ref()
+            .map(|report| format!("{} ", glyph(report.achieved)))
+            .unwrap_or_default();
         writeln!(
             out,
-            "[{label}] {} (Profile: {}{})",
+            "[{label}] {stars}{} (Profile: {}{})",
             project.root,
             project.profile.as_deref().unwrap_or("none"),
             match &project.parent {
@@ -66,6 +72,50 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         )?;
         if let Some(mode) = project.sha_pin_mode {
             writeln!(out, "  SHA pins: {}", mode.human())?;
+        }
+        if let Some(stars) = &project.stars {
+            writeln!(
+                out,
+                "  Achieved: {} Star(s) ({}) | Target: {} Star(s) ({})",
+                stars.achieved, stars.name, stars.target, stars.target_name
+            )?;
+            let mut printed = false;
+            for level in (stars.achieved + 1)..=stars.target {
+                let level_blockers: Vec<_> = stars
+                    .blockers
+                    .iter()
+                    .filter(|blocker| blocker.star == level)
+                    .collect();
+                if level_blockers.is_empty() {
+                    continue;
+                }
+                printed = true;
+                writeln!(
+                    out,
+                    "  Missing for {} ({}):",
+                    "⭐".repeat(usize::from(level)),
+                    tier_name(level)
+                )?;
+                for blocker in level_blockers {
+                    let (icon, message) = match blocker.severity {
+                        Severity::Error => {
+                            ("✗".red().to_string(), blocker.render().red().to_string())
+                        }
+                        Severity::Warn => (
+                            "⚠".yellow().to_string(),
+                            blocker.render().yellow().to_string(),
+                        ),
+                        Severity::Info => (
+                            "ℹ".dimmed().to_string(),
+                            blocker.render().dimmed().to_string(),
+                        ),
+                    };
+                    writeln!(out, "  {icon} [{level}-Star Check] {message}")?;
+                }
+            }
+            if printed {
+                writeln!(out)?;
+            }
         }
 
         for (violation, lines) in grouped_violations(project) {

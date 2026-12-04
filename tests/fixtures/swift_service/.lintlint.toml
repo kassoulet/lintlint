@@ -1,0 +1,11 @@
+[profiles.swift]
+detect_all = ["Package.swift"]
+
+[profiles.swift.checks]
+require_ci = true
+required_tools = ["swiftlint"]
+check_ci_hook_parity = true
+
+[profiles.swift.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["swiftlint", "swift test"]

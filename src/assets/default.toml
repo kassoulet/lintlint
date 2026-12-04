@@ -12,9 +12,24 @@ ignore_directories = [
 max_depth = 8
 
 # ------------------------------------------------------------------------------
+# PROFILE: baseline repository security and secret prevention
+# ------------------------------------------------------------------------------
+[profiles.security-base]
+description = "Baseline repository security and secret prevention"
+
+[profiles.security-base.checks]
+required_tools = ["gitleaks"]
+forbidden_tools = ["detect-secrets"]
+
+[profiles.security-base.remediation]
+allow_gitignore_append = true
+gitignore_entries = [".gitleaks.toml-baseline", ".trufflehogignore"]
+
+# ------------------------------------------------------------------------------
 # PROFILE: modern Python project
 # ------------------------------------------------------------------------------
 [profiles.python-fast]
+extends = ["security-base"]
 description = "Python project using uv + ruff + ty (fast path)"
 detect_all = ["pyproject.toml"]
 
@@ -23,8 +38,8 @@ require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
 require_ci = true
-required_tools = ["uv", "ruff", "ty"]
-forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
+required_tools = ["uv", "ruff", "ty", "bandit"]
+forbidden_tools = ["black", "mypy"]
 required_files = [".gitignore"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
@@ -33,15 +48,19 @@ check_ci_hook_parity = true
 check_toolchain_consistency = true
 required_hook_stages = ["pre-commit"]
 
+[profiles.python-fast.inheritance]
+required_tools_mode = "extend"
+forbidden_tools_mode = "extend"
+
 [profiles.python-fast.dependencies]
 lockfiles = ["uv.lock"]
 
 [profiles.python-fast.toml_sections]
-"pyproject.toml" = ["tool.ruff"]
+"pyproject.toml" = ["tool.ruff", "tool.ty", "tool.bandit"]
 
 [profiles.python-fast.ci]
 required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["ruff check"]
+required_steps = ["ruff check", "bandit", "gitleaks"]
 require_permissions = true
 require_timeout_minutes = true
 require_concurrency = true
@@ -60,7 +79,7 @@ require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
 require_ci = true
-required_tools = ["uv", "black", "pylint"]
+required_tools = ["uv", "black", "pylint", "bandit", "gitleaks"]
 forbidden_tools = ["ruff", "ty", "flake8", "autopep8"]
 required_files = [".gitignore"]
 forbidden_files = ["setup.py"]
@@ -74,11 +93,11 @@ required_hook_stages = ["pre-commit"]
 lockfiles = ["uv.lock"]
 
 [profiles.python-slow.toml_sections]
-"pyproject.toml" = ["tool.black"]
+"pyproject.toml" = ["tool.black", "tool.bandit"]
 
 [profiles.python-slow.ci]
 required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["black", "pylint"]
+required_steps = ["black", "pylint", "bandit", "gitleaks"]
 require_permissions = true
 require_timeout_minutes = true
 require_concurrency = true
@@ -97,7 +116,7 @@ require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
 require_ci = true
-required_tools = ["uv", "mypy"]
+required_tools = ["uv", "mypy", "bandit", "gitleaks"]
 forbidden_tools = ["flake8", "autopep8"]
 required_files = [".gitignore"]
 forbidden_files = ["setup.py"]
@@ -111,11 +130,11 @@ required_hook_stages = ["pre-commit"]
 lockfiles = ["uv.lock"]
 
 [profiles.python-mypy.toml_sections]
-"pyproject.toml" = ["tool.mypy"]
+"pyproject.toml" = ["tool.mypy", "tool.bandit"]
 
 [profiles.python-mypy.ci]
 required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["mypy"]
+required_steps = ["mypy", "bandit", "gitleaks"]
 require_permissions = true
 require_timeout_minutes = true
 require_concurrency = true
@@ -137,6 +156,7 @@ forbidden_files = ["setup.py"]
 # PROFILE: Python + Rust hybrid (PyO3 / Maturin / WebAssembly)
 # ------------------------------------------------------------------------------
 [profiles.python-rs]
+extends = ["security-base"]
 description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]
 
@@ -145,7 +165,7 @@ require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
 require_ci = true
-required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt"]
+required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
 required_files = ["README.md", "LICENSE", ".gitignore"]
 forbidden_files = ["setup.py"]
@@ -156,21 +176,186 @@ check_workspace_deps = true
 check_toolchain_consistency = true
 required_hook_stages = ["pre-commit"]
 
+[profiles.python-rs.inheritance]
+required_tools_mode = "extend"
+forbidden_tools_mode = "extend"
+
 [profiles.python-rs.dependencies]
 lockfiles = ["uv.lock", "Cargo.lock"]
 
 [profiles.python-rs.toml_sections]
-"pyproject.toml" = ["tool.ruff", "tool.ty"]
+"pyproject.toml" = ["tool.ruff", "tool.ty", "tool.bandit"]
 "Cargo.toml" = ["workspace | package"]
 
 [profiles.python-rs.ci]
 required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["ruff check", "cargo clippy"]
+required_steps = ["ruff check", "cargo clippy", "bandit", "gitleaks"]
 require_permissions = true
 require_timeout_minutes = true
 require_concurrency = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
+
+# ------------------------------------------------------------------------------
+# PROFILE: strict supply chain security and SBOM generation
+# ------------------------------------------------------------------------------
+[profiles.supply-chain]
+description = "Strict supply chain security, vulnerability scanning, and SBOM generation"
+
+[profiles.supply-chain.checks]
+require_git = true
+require_ci = true
+required_tools = ["cargo audit", "cargo deny", "gitleaks", "syft"]
+forbidden_tools = []
+require_sha_pins = true
+
+[profiles.supply-chain.dependencies]
+lockfiles = ["Cargo.lock", "uv.lock", "package-lock.json"]
+advisory_tools = ["cargo audit", "cargo deny", "uv audit", "trivy", "grype"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: repository governance and documentation completeness
+# ------------------------------------------------------------------------------
+[profiles.repo-hygiene]
+description = "OpenSSF Scorecard standards, documentation completeness, and license compliance"
+
+[profiles.repo-hygiene.checks]
+require_git = true
+required_files = [
+  "README.md",
+  "LICENSE",
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+  "SECURITY.md",
+  "CHANGELOG.md",
+  ".github/dependabot.yml",
+]
+forbidden_files = []
+
+[profiles.repo-hygiene.remediation]
+allow_templates = true
+
+[profiles.repo-hygiene.remediation.templates]
+"SECURITY.md" = """# Security Policy
+## Reporting a Vulnerability
+Please report security issues directly via private disclosure or email.
+Do not open public GitHub issues for undisclosed vulnerabilities.
+"""
+"CONTRIBUTING.md" = """# Contributing Guide
+## Development Setup
+1. Fork and clone the repository.
+2. Install dependencies.
+3. Run the test suites locally before submitting a pull request.
+"""
+
+# ------------------------------------------------------------------------------
+# PROFILE: enterprise OSS baseline
+# ------------------------------------------------------------------------------
+[profiles.oss-enterprise]
+extends = ["supply-chain", "repo-hygiene"]
+description = "Enterprise OSS baseline: supply chain safety + full repo governance"
+default_star_target = 5
+
+[profiles.oss-enterprise.checks]
+require_pre_commit_config = true
+require_prek = true
+check_ci_hook_parity = true
+require_sha_pins = true
+require_suppression_reason = true
+forbid_wildcard_deps = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true
+
+[profiles.oss-enterprise.stars.1]
+require_git = true
+required_files = ["README.md", ".gitignore"]
+
+[profiles.oss-enterprise.stars.2]
+require_pre_commit_config = true
+require_installed_hooks = ["pre-commit"]
+required_tools = ["uv", "ruff", "ty"]
+require_lockfile = true
+
+[profiles.oss-enterprise.stars.3]
+forbidden_tools = ["black", "mypy", "setup.py"]
+check_ci_hook_parity = true
+require_suppression_reason = true
+advisory_tools = ["cargo audit", "uv audit"]
+
+[profiles.oss-enterprise.stars.4]
+required_files = ["LICENSE", "SECURITY.md", "CHANGELOG.md"]
+require_sha_pins = true
+forbid_wildcard_deps = true
+require_ci_permissions = true
+
+[profiles.oss-enterprise.stars.5]
+required_files = [
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+  ".devcontainer/devcontainer.json",
+]
+required_tools = ["gitleaks", "syft"]
+require_matrix_dimensions = ["os"]
+require_scorecard_ci = true
+
+# ------------------------------------------------------------------------------
+# PROFILE: Meson / Ninja C/C++ project
+# ------------------------------------------------------------------------------
+[profiles.meson-cpp]
+description = "Native C/C++ project using Meson and Ninja"
+detect_all = ["meson.build"]
+detect_any = ["meson_options.txt", "meson.options", "subprojects"]
+
+[profiles.meson-cpp.checks]
+require_git = true
+require_pre_commit_config = true
+require_ci = true
+required_tools = ["meson", "ninja", "gitleaks"]
+forbidden_tools = ["cmake", "autotools", "make"]
+required_files = ["meson.build", "README.md", ".gitignore"]
+forbidden_files = ["CMakeLists.txt", "Makefile", "configure.ac", "Makefile.am"]
+require_lockfile = false
+check_ci_hook_parity = true
+check_toolchain_consistency = true
+
+[profiles.meson-cpp.remediation]
+allow_gitignore_append = true
+gitignore_entries = ["builddir/", "_build/", "subprojects/packagecache/"]
+
+[profiles.meson-cpp.ci]
+required_steps = ["gitleaks"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: Meson + Rust hybrid project
+# ------------------------------------------------------------------------------
+[profiles.meson-rs]
+extends = ["meson-cpp"]
+description = "Hybrid Meson and Rust workspace (e.g. GStreamer plugins, Cargo subprojects)"
+detect_all = ["meson.build", "Cargo.toml"]
+
+[profiles.meson-rs.checks]
+required_tools = ["meson", "ninja", "cargo", "cargo clippy", "cargo fmt", "gitleaks"]
+forbidden_tools = ["cmake", "make"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: Python package with Meson-built extensions
+# ------------------------------------------------------------------------------
+[profiles.python-meson]
+extends = ["python-fast"]
+description = "Python package with C/C++/Rust extensions built via meson-python"
+detect_all = ["pyproject.toml", "meson.build"]
+
+[profiles.python-meson.checks]
+required_tools = ["uv", "ruff", "ty", "meson", "ninja", "bandit", "gitleaks"]
+forbidden_tools = ["setuptools", "distutils", "autopep8"]
+required_files = ["pyproject.toml", "meson.build", "README.md", ".gitignore"]
+forbidden_files = ["setup.py"]
+
+[profiles.python-meson.toml_sections]
+"pyproject.toml" = ["build-system", "tool.ruff", "tool.ty", "tool.bandit"]
+
+[profiles.python-meson.toml_values]
+"pyproject.toml" = { "build-system.build-backend" = "mesonpy" }
 
 # ------------------------------------------------------------------------------
 # PROFILE: Rust crate or workspace

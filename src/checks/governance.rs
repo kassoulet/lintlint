@@ -1,0 +1,375 @@
+//! Repository governance: licensing, documentation and OpenSSF Scorecard.
+
+use std::fs;
+use std::path::Path;
+
+use serde_norway::Value;
+
+use crate::checks::ci_auditor::{get, load_workflows, workflow_triggers};
+use crate::checks::token_scanner::ConfigFiles;
+use crate::config::Profile;
+use crate::report::{Severity, Violation};
+
+const LICENSE_FILES: &[&str] = &[
+    "LICENSE",
+    "LICENSE.md",
+    "LICENSE.txt",
+    "LICENCE",
+    "COPYING",
+    "COPYING.md",
+    "UNLICENSE",
+];
+
+fn enforces_repo_hygiene(profile: &Profile) -> bool {
+    profile.checks.required_files.iter().any(|file| {
+        matches!(
+            file.trim(),
+            "CONTRIBUTING.md" | "SECURITY.md" | "CODE_OF_CONDUCT.md" | "CHANGELOG.md"
+        )
+    })
+}
+
+fn has_spdx_header(root: &Path) -> bool {
+    let files = ConfigFiles::load(root);
+    if files
+        .entries()
+        .any(|(_, contents)| contents.contains("SPDX-License-Identifier"))
+    {
+        return true;
+    }
+    LICENSE_FILES.iter().any(|name| {
+        fs::read_to_string(root.join(name))
+            .is_ok_and(|contents| contents.contains("SPDX-License-Identifier"))
+    })
+}
+
+/// A license is present and the tree follows REUSE or declares SPDX headers.
+pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation> {
+    if !enforces_repo_hygiene(profile) {
+        return Vec::new();
+    }
+
+    let has_license = LICENSE_FILES.iter().any(|name| root.join(name).is_file())
+        || root.join("LICENSES").is_dir();
+    if !has_license {
+        return vec![
+            Violation::new(
+                "license_compliance",
+                Severity::Error,
+                "Missing license: add LICENSE or a LICENSES/ directory",
+            )
+            .with_hint("declare the project's license so downstream use is unambiguous"),
+        ];
+    }
+
+    if root.join(".reuse/dep5").is_file() || has_spdx_header(root) {
+        return Vec::new();
+    }
+
+    vec![
+        Violation::new(
+            "license_compliance",
+            Severity::Error,
+            "License is not REUSE compliant: add .reuse/dep5 or SPDX-License-Identifier headers",
+        )
+        .with_hint("add SPDX headers to source files or a REUSE dep5 file"),
+    ]
+}
+
+/// README contains installation, usage and licensing or contribution sections.
+pub fn check_readme_structure(root: &Path, profile: &Profile) -> Vec<Violation> {
+    if !enforces_repo_hygiene(profile) {
+        return Vec::new();
+    }
+    let Ok(contents) = fs::read_to_string(root.join("README.md")) else {
+        return Vec::new();
+    };
+
+    let headings: Vec<String> = contents
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with('#') {
+                return None;
+            }
+            Some(trimmed.trim_start_matches('#').trim().to_ascii_lowercase())
+        })
+        .collect();
+
+    let mut missing = Vec::new();
+    if !headings
+        .iter()
+        .any(|heading| heading.contains("installation") || heading == "install")
+    {
+        missing.push("Installation");
+    }
+    if !headings.iter().any(|heading| heading.contains("usage")) {
+        missing.push("Usage");
+    }
+    if !headings
+        .iter()
+        .any(|heading| heading.contains("license") || heading.contains("contributing"))
+    {
+        missing.push("License or Contributing");
+    }
+
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "readme_structure",
+            Severity::Warn,
+            format!(
+                "README is missing standard sections: {}",
+                missing.join(", ")
+            ),
+        )
+        .with_file("README.md")
+        .with_hint("add Installation, Usage and License or Contributing headings"),
+    ]
+}
+
+/// `SECURITY.md` explains how to report a vulnerability privately.
+pub fn check_security_policy(root: &Path, profile: &Profile) -> Vec<Violation> {
+    if !enforces_repo_hygiene(profile) {
+        return Vec::new();
+    }
+
+    let Ok(contents) = fs::read_to_string(root.join("SECURITY.md")) else {
+        return vec![
+            Violation::new(
+                "security_policy",
+                Severity::Error,
+                "Missing SECURITY.md: add vulnerability reporting and disclosure guidance",
+            )
+            .with_hint("create SECURITY.md with a private reporting channel"),
+        ];
+    };
+    let lower = contents.to_ascii_lowercase();
+    let has_heading = contents.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with('#') && line.to_ascii_lowercase().contains("security")
+    });
+    let has_reporting = lower.contains("report")
+        && (lower.contains("vulnerab") || lower.contains("security issue"));
+    let has_channel =
+        lower.contains("private") || lower.contains("email") || lower.contains("disclosure");
+
+    if has_heading && has_reporting && has_channel {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "security_policy",
+            Severity::Error,
+            "Security policy does not explain how to report vulnerabilities privately",
+        )
+        .with_file("SECURITY.md")
+        .with_hint("describe the private disclosure channel and warn against public issues"),
+    ]
+}
+
+/// `CONTRIBUTING.md` describes local setup and pull request expectations.
+pub fn check_contributing_guide(root: &Path, profile: &Profile) -> Vec<Violation> {
+    if !enforces_repo_hygiene(profile) {
+        return Vec::new();
+    }
+
+    let Ok(contents) = fs::read_to_string(root.join("CONTRIBUTING.md")) else {
+        return vec![
+            Violation::new(
+                "contributing_guide",
+                Severity::Warn,
+                "Missing CONTRIBUTING.md: add local setup and pull request guidelines",
+            )
+            .with_hint("create CONTRIBUTING.md so contributors know how to build and submit"),
+        ];
+    };
+    let lower = contents.to_ascii_lowercase();
+    let has_setup = lower.contains("setup")
+        || lower.contains("set up")
+        || lower.contains("install")
+        || lower.contains("develop");
+    let has_pull_request =
+        lower.contains("pull request") || lower.contains("merge request") || lower.contains(" pr ");
+
+    if has_setup && has_pull_request {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "contributing_guide",
+            Severity::Warn,
+            "CONTRIBUTING.md does not document local setup and pull request guidelines",
+        )
+        .with_file("CONTRIBUTING.md")
+        .with_hint("add development setup steps and pull request expectations"),
+    ]
+}
+
+/// `CHANGELOG.md` follows Keep a Changelog or Conventional Commits.
+pub fn check_changelog_format(root: &Path, profile: &Profile) -> Vec<Violation> {
+    if !enforces_repo_hygiene(profile) {
+        return Vec::new();
+    }
+
+    let Ok(contents) = fs::read_to_string(root.join("CHANGELOG.md")) else {
+        return vec![
+            Violation::new(
+                "changelog_format",
+                Severity::Warn,
+                "Missing CHANGELOG.md: add a Keep a Changelog or Conventional Commits history",
+            )
+            .with_hint("record user-visible changes under version headings"),
+        ];
+    };
+    let lower = contents.to_ascii_lowercase();
+    let conventional = lower.contains("keep a changelog")
+        || lower.contains("conventional commits")
+        || ["### added", "### changed", "### fixed", "### removed"]
+            .iter()
+            .any(|heading| lower.contains(heading))
+        || (lower.contains("## [unreleased]") && lower.contains("## ["));
+
+    if conventional {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "changelog_format",
+            Severity::Warn,
+            "CHANGELOG.md does not follow Keep a Changelog or Conventional Commits",
+        )
+        .with_file("CHANGELOG.md")
+        .with_hint("use Added/Changed/Fixed sections or version headings"),
+    ]
+}
+
+fn scorecard_enforced(profile: &Profile) -> bool {
+    enforces_repo_hygiene(profile)
+        || profile
+            .checks
+            .required_tools
+            .iter()
+            .any(|tool| tool.eq_ignore_ascii_case("scorecard"))
+}
+
+/// The Scorecard action runs on pushes to the main branch.
+pub fn check_scorecard_ci(root: &Path, profile: &Profile) -> Vec<Violation> {
+    if !scorecard_enforced(profile) {
+        return Vec::new();
+    }
+
+    let mut found = false;
+    let mut on_main = false;
+    for workflow in load_workflows(root) {
+        if !workflow
+            .raw
+            .to_ascii_lowercase()
+            .contains("ossf/scorecard-action")
+        {
+            continue;
+        }
+        found = true;
+        let Some(document) = &workflow.doc else {
+            continue;
+        };
+        if !workflow_triggers(document)
+            .iter()
+            .any(|trigger| trigger.eq_ignore_ascii_case("push"))
+        {
+            continue;
+        }
+        let raw = workflow.raw.to_ascii_lowercase();
+        let branches = get(document, "on")
+            .and_then(|on| get(on, "push"))
+            .and_then(|push| get(push, "branches"));
+        let main_branch = match branches {
+            None => true,
+            Some(Value::String(branch)) => {
+                branch.eq_ignore_ascii_case("main") || branch.eq_ignore_ascii_case("master")
+            }
+            Some(Value::Sequence(branches)) => branches.iter().any(|branch| {
+                branch.as_str().is_some_and(|branch| {
+                    branch.eq_ignore_ascii_case("main") || branch.eq_ignore_ascii_case("master")
+                })
+            }),
+            Some(_) => false,
+        };
+        if main_branch || (!raw.contains("branches:") && !raw.contains("branches :")) {
+            on_main = true;
+            break;
+        }
+    }
+
+    if !found {
+        return vec![
+            Violation::new(
+                "scorecard_ci",
+                Severity::Warn,
+                "OpenSSF Scorecard workflow is not configured: add ossf/scorecard-action",
+            )
+            .with_hint("run the Scorecard action on pushes to main"),
+        ];
+    }
+    if !on_main {
+        return vec![
+            Violation::new(
+                "scorecard_ci",
+                Severity::Warn,
+                "Scorecard does not run on main branch pushes",
+            )
+            .with_hint("trigger the Scorecard workflow on push to main or master"),
+        ];
+    }
+    Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_scorecard_ci;
+    use crate::config::Profile;
+    use std::fs;
+
+    const ACTION: &str = "ossf/scorecard-action@a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+
+    #[test]
+    fn scorecard_must_run_on_a_main_push() {
+        let dir = std::env::temp_dir().join(format!(
+            "lintlint-governance-scorecard-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let workflow = dir.join(".github/workflows/scorecard.yml");
+        fs::create_dir_all(workflow.parent().unwrap()).unwrap();
+        let mut profile = Profile::default();
+        profile.checks.required_tools = vec!["scorecard".to_string()];
+
+        let violations = check_scorecard_ci(&dir, &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("not configured"));
+
+        fs::write(
+            &workflow,
+            format!(
+                "on:\n  push:\n    branches: [develop]\n\njobs:\n  analysis:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {ACTION}\n"
+            ),
+        )
+        .unwrap();
+        let violations = check_scorecard_ci(&dir, &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("main branch pushes"));
+
+        fs::write(
+            &workflow,
+            format!(
+                "on:\n  push:\n    branches: [main]\n\njobs:\n  analysis:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {ACTION}\n"
+            ),
+        )
+        .unwrap();
+        assert!(check_scorecard_ci(&dir, &profile).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

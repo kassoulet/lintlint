@@ -1,0 +1,8 @@
+default_install_hook_types: [pre-commit]
+
+repos:
+  - repo: https://github.com/rubocop/rubocop
+    rev: v1.66.0
+    hooks:
+      - id: rubocop
+        args: [--force-exclusion]

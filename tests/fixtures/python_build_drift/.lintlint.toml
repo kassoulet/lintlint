@@ -1,0 +1,4 @@
+[profiles.python-build]
+detect_all = ["pyproject.toml"]
+
+[profiles.python-build.checks]

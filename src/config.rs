@@ -28,6 +28,9 @@ pub const DEFAULT_IGNORE_DIRECTORIES: &[&str] = &[
     ".build",
     "dist",
     "build",
+    "builddir",
+    "_build",
+    ".meson-subprojects",
     "__pycache__",
     ".mypy_cache",
     ".pytest_cache",
@@ -120,8 +123,54 @@ pub struct Profile {
     /// Required sections inside structured config files, e.g. `"pyproject.toml" = ["tool.ruff"]`.
     /// A section may list alternatives separated by `|`.
     pub toml_sections: BTreeMap<String, Vec<String>>,
+    /// Required scalar values inside structured config files, e.g.
+    /// `"pyproject.toml" = { "build-system.build-backend" = "mesonpy" }`.
+    /// A value may list alternatives separated by `|`.
+    pub toml_values: BTreeMap<String, BTreeMap<String, String>>,
     pub ci: Option<CiChecks>,
     pub dependencies: Dependencies,
+    /// Star tier the profile aims for; defaults to the highest defined tier.
+    pub default_star_target: Option<u8>,
+    /// Progressive star criteria keyed by level (`"1"` to `"5"`).
+    pub stars: BTreeMap<String, StarTier>,
+}
+
+/// Criteria that must all pass to unlock one star tier.
+///
+/// A tier uses the same spellings as a profile's `[checks]` and
+/// `[dependencies]` blocks, plus the star-specific `require_ci_permissions`,
+/// `require_matrix_dimensions` and `require_scorecard_ci` switches.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StarTier {
+    pub require_git: bool,
+    pub require_pre_commit_config: bool,
+    pub require_installed_hooks: Vec<String>,
+    pub require_ci: bool,
+    pub required_tools: Vec<String>,
+    pub forbidden_tools: Vec<String>,
+    pub required_files: Vec<String>,
+    pub forbidden_files: Vec<String>,
+    pub require_lockfile: bool,
+    pub check_ci_hook_parity: bool,
+    pub require_sha_pins: bool,
+    pub forbid_wildcard_deps: bool,
+    pub check_workspace_deps: bool,
+    pub required_hook_stages: Vec<String>,
+    pub require_suppression_reason: bool,
+    pub require_prek: bool,
+    pub check_toolchain_consistency: bool,
+    pub forbid_pull_request_target: bool,
+    pub forbid_untrusted_expressions: bool,
+    /// Every CI workflow must declare a least-privilege `permissions` block.
+    pub require_ci_permissions: bool,
+    /// Matrix dimensions a single CI job must combine; `"os"` also requires
+    /// Ubuntu, macOS and Windows values.
+    pub require_matrix_dimensions: Vec<String>,
+    /// The OpenSSF Scorecard action runs on main branch pushes.
+    pub require_scorecard_ci: bool,
+    pub lockfiles: Vec<String>,
+    pub advisory_tools: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -163,6 +212,12 @@ pub struct Checks {
     /// `rust-version`, `requires-python`, `engines.node`) with the versions CI
     /// installs.
     pub check_toolchain_consistency: bool,
+    /// Reject `pull_request_target` workflows that read the pull request head;
+    /// the profile-level spelling of the `[ci]` rule.
+    pub forbid_pull_request_target: bool,
+    /// Reject attacker-controlled `github.event` data interpolated into `run`
+    /// scripts; the profile-level spelling of the `[ci]` rule.
+    pub forbid_untrusted_expressions: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

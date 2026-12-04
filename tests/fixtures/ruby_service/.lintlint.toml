@@ -1,0 +1,12 @@
+[profiles.ruby]
+detect_all = ["Gemfile"]
+
+[profiles.ruby.checks]
+require_ci = true
+required_files = ["README.md", ".gitignore"]
+required_hook_stages = ["pre-push"]
+check_ci_hook_parity = true
+
+[profiles.ruby.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["bundle exec rubocop", "bundle exec rspec"]

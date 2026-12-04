@@ -51,6 +51,31 @@ pub fn check(
             "node dependencies",
         ));
     }
+    if root.join("meson.build").is_file() {
+        expected.push(("builddir/x", "builddir", "meson build directory"));
+        expected.push(("_build/x", "_build", "meson build directory"));
+        expected.push((
+            ".meson-subprojects/x",
+            ".meson-subprojects",
+            "meson subproject metadata",
+        ));
+        expected.push((
+            "subprojects/packagecache/x",
+            "subprojects/packagecache",
+            "meson subproject cache",
+        ));
+        // A Meson project that is also a Python package ships wheels.
+        if root.join("pyproject.toml").is_file() {
+            expected.push(("x.wheel", "*.wheel", "python wheel"));
+            expected.push(("dist/x", "dist", "python distribution output"));
+            expected.push(("build/x", "build", "python build output"));
+            expected.push((
+                "x.egg-info/PKG-INFO",
+                "*.egg-info",
+                "python package metadata",
+            ));
+        }
+    }
 
     match gitignore_matcher(root) {
         Some(matcher) => {

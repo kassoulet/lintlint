@@ -1,0 +1,5 @@
+[profiles.rust-pins]
+detect_all = ["Cargo.toml"]
+
+[profiles.rust-pins.checks]
+check_toolchain_consistency = true

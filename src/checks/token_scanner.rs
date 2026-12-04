@@ -7,6 +7,9 @@ use crate::checks::ci_auditor::workflow_files;
 
 const CANDIDATES: &[&str] = &[
     "pyproject.toml",
+    "meson.build",
+    "meson_options.txt",
+    "meson.options",
     "Cargo.toml",
     "prek.toml",
     "package.json",
@@ -14,6 +17,11 @@ const CANDIDATES: &[&str] = &[
     "rustfmt.toml",
     ".pre-commit-config.yaml",
     ".pre-commit-config.yml",
+    ".bandit",
+    "bandit.yaml",
+    ".gitleaks.toml",
+    "gitleaks.toml",
+    ".trufflehog.yaml",
     "ruff.toml",
     ".ruff.toml",
     "ty.toml",
@@ -87,7 +95,7 @@ impl ConfigFiles {
                 if is_comment_line(line) {
                     continue;
                 }
-                if line_matches(line, token) {
+                if token_matches(line, token) {
                     return Some(Hit {
                         path: file.path.clone(),
                         line: index + 1,
@@ -102,7 +110,7 @@ impl ConfigFiles {
         let mut hits = Vec::new();
         for file in &self.files {
             for (index, line) in file.contents.lines().enumerate() {
-                if line_matches(line, token) {
+                if token_matches(line, token) {
                     hits.push(Hit {
                         path: file.path.clone(),
                         line: index + 1,
@@ -124,6 +132,24 @@ impl ConfigFiles {
 /// Case-insensitive whole-word match. `-`, `_` and alphanumerics count as word
 /// characters, so `black` does not match `blacken-docs` and `uv` does not match
 /// `uvx`.
+/// A canonical spelling for a known tool token, so `cargo-deny` and
+/// `cargo deny` are interchangeable in `required_tools`.
+fn canonical_tool(token: &str) -> Option<&'static str> {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "cargo-audit" => Some("cargo audit"),
+        "cargo-deny" => Some("cargo deny"),
+        "cargo-sbom" | "cargo-sboms" | "cargo sboms" => Some("cargo sbom"),
+        "spdx-tool" => Some("spdx"),
+        _ => None,
+    }
+}
+
+/// Whether a line references `token` or its canonical spelling.
+pub fn token_matches(line: &str, token: &str) -> bool {
+    line_matches(line, token)
+        || canonical_tool(token).is_some_and(|canonical| line_matches(line, canonical))
+}
+
 pub fn line_matches(line: &str, token: &str) -> bool {
     if token.is_empty() {
         return false;
@@ -157,6 +183,24 @@ pub fn line_matches(line: &str, token: &str) -> bool {
 /// non-ASCII token is not matched inside a longer word either.
 fn is_word_char(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || character == '-'
+}
+
+/// Actions that run a tool under a name that is not a whole-word token.
+const ACTION_TOKENS: &[(&str, &[&str])] = &[
+    ("aquasecurity/trivy-action", &["trivy"]),
+    ("anchore/scan-action", &["grype"]),
+    ("anchore/sbom-action", &["syft"]),
+    ("ossf/scorecard-action", &["scorecard"]),
+    ("fsfe/reuse-action", &["reuse"]),
+];
+
+/// Whether an action reference runs `step`. `aquasecurity/trivy-action` cannot
+/// be found by whole-word matching because the tool name is followed by `-`.
+pub fn action_matches(action: &str, step: &str) -> bool {
+    let action = action.to_ascii_lowercase();
+    ACTION_TOKENS.iter().any(|(name, tools)| {
+        action.contains(name) && tools.iter().any(|tool| line_matches(step, tool))
+    })
 }
 
 pub fn is_comment_line(line: &str) -> bool {
@@ -193,7 +237,7 @@ mod config_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::line_matches;
+    use super::{line_matches, token_matches};
 
     #[test]
     fn whole_word_matching() {
@@ -209,6 +253,12 @@ mod tests {
             "entry: cargo clippy --all-targets",
             "cargo clippy"
         ));
+        assert!(token_matches("run: cargo deny check", "cargo-deny"));
+        assert!(token_matches(
+            "run: cargo audit --deny warnings",
+            "cargo-audit"
+        ));
+        assert!(!token_matches("run: cargo deny check", "cargo audit"));
     }
 
     #[test]

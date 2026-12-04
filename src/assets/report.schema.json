@@ -81,6 +81,31 @@
           "checks_run": { "type": "integer" },
           "suppressed": { "type": "integer" },
           "detail": { "type": "string" },
+          "stars": {
+            "type": "object",
+            "required": ["achieved", "target", "name", "target_name"],
+            "properties": {
+              "achieved": { "type": "integer", "minimum": 0, "maximum": 5 },
+              "target": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "name": { "type": "string", "description": "Tier name for the achieved level." },
+              "target_name": { "type": "string", "description": "Tier name for the target level." },
+              "blockers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["star", "check", "severity", "message"],
+                  "properties": {
+                    "star": { "type": "integer", "minimum": 1, "maximum": 5 },
+                    "check": { "type": "string" },
+                    "severity": { "enum": ["info", "warn", "error"] },
+                    "message": { "type": "string" },
+                    "file": { "type": "string" },
+                    "line": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              }
+            }
+          },
           "violations": {
             "type": "array",
             "items": {

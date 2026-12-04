@@ -277,6 +277,834 @@ fn ci_running_the_hook_manager_covers_every_hook() {
     );
 }
 
+fn messages_of(report: &Value) -> Vec<&str> {
+    report["projects"][0]["violations"]
+        .as_array()
+        .map(|violations| {
+            violations
+                .iter()
+                .filter_map(|violation| violation["message"].as_str())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn project_named<'a>(report: &'a Value, suffix: &str) -> &'a Value {
+    report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| {
+            project["root"]
+                .as_str()
+                .is_some_and(|root| root.ends_with(suffix))
+        })
+        .unwrap_or_else(|| panic!("missing project {suffix}: {report}"))
+}
+
+#[test]
+fn npm_workspace_members_inherit_the_root_lockfile_ci_and_tools() {
+    // The member declares dependencies but has no package-lock.json, workflow
+    // or eslint configuration of its own: everything comes from the root.
+    let dir = fixture("node_workspace");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2, "projects: {report}");
+    for project in projects {
+        assert_eq!(project["profile"], "node-workspace", "{project}");
+        assert_eq!(project["status"], "pass", "{project}");
+    }
+
+    let member = project_named(&report, "/packages/ui");
+    let root = projects
+        .iter()
+        .find(|project| project["root"] != member["root"])
+        .expect("workspace root");
+    assert_eq!(member["parent"], root["root"], "member: {member}");
+}
+
+#[test]
+fn node_fixture_reports_lockfile_toolchain_parity_and_ignores() {
+    let dir = fixture("pnpm_drift");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+
+    let messages = messages_of(&report);
+    for needle in [
+        "Missing lockfile: none of package-lock.json, pnpm-lock.yaml, yarn.lock exists",
+        "CI installs Node 20 but package.json requires Node >=22.0.0",
+        "Hook/CI parity: \"prettier\" is configured in .pre-commit-config.yaml but no CI configuration runs it",
+        "Hook/CI parity: \"eslint\" runs in CI but is not configured in .pre-commit-config.yaml",
+        ".gitignore is missing entry \"node_modules\" (node dependencies)",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+}
+
+#[test]
+fn go_fixture_reports_hook_stage_and_hook_ci_parity() {
+    let dir = fixture("go_service");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "warn", "report: {report}");
+    let messages = messages_of(&report);
+    for needle in [
+        "Hook/CI parity: \"gofmt\" is configured in .pre-commit-config.yaml but no CI configuration runs it",
+        "Hook stage \"pre-push\" is not registered",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+    // golangci-lint runs in both places, so only gofmt is a drift finding.
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.contains("\"golangci-lint\"")),
+        "messages: {messages:?}"
+    );
+}
+
+#[test]
+fn ruby_fixture_requires_ci_steps_and_reports_the_missing_stage() {
+    let dir = fixture("ruby_service");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "warn", "report: {report}");
+    let messages = messages_of(&report);
+    assert_eq!(messages.len(), 1, "messages: {messages:?}");
+    assert!(
+        messages[0].starts_with("Hook stage \"pre-push\" is not registered"),
+        "messages: {messages:?}"
+    );
+}
+
+#[test]
+fn gradle_fixture_counts_build_plugins_when_ci_invokes_the_wrapper() {
+    let dir = fixture("gradle_jvm");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["profile"], "jvm");
+    assert_eq!(messages_of(&report), Vec::<&str>::new());
+}
+
+#[test]
+fn rust_toolchain_fixture_compares_local_pin_msrv_and_ci() {
+    let dir = fixture("rust_toolchain");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+
+    let messages = messages_of(&report);
+    for needle in [
+        "CI installs Rust 1.80 but Cargo.toml requires rust-version 1.85",
+        "CI installs Rust 1.86 but rust-toolchain pins 1.82.0",
+        "rust-toolchain pins Rust 1.82.0 but Cargo.toml requires rust-version 1.85",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+    assert!(
+        report["projects"][0]["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|violation| violation["check"] == "toolchain"),
+        "report: {report}"
+    );
+}
+
+#[test]
+fn uv_workspace_members_inherit_the_root_lockfile_ci_and_tools() {
+    let dir = fixture("uv_workspace");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2, "projects: {report}");
+    for project in projects {
+        assert_eq!(project["profile"], "uv-workspace", "{project}");
+        assert_eq!(project["status"], "pass", "{project}");
+    }
+    let member = project_named(&report, "/packages/core");
+    let root = projects
+        .iter()
+        .find(|project| project["root"] != member["root"])
+        .expect("workspace root");
+    assert_eq!(member["parent"], root["root"], "member: {member}");
+}
+
+#[test]
+fn baseline_fixture_captures_suppresses_and_resolves() {
+    let dir = fixture("baseline_snapshot");
+    let app = dir.path().join("app");
+
+    // The fixture starts with one error (a forbidden tool) and one warning
+    // (a missing required file).
+    let scan = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        scan.status.code(),
+        Some(1),
+        "stderr: {}",
+        String::from_utf8_lossy(&scan.stderr)
+    );
+    let report = json(&scan);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+    assert_eq!(report["summary"]["violations_error"], 1, "report: {report}");
+    assert_eq!(report["summary"]["violations_warn"], 1, "report: {report}");
+
+    let created = run(&["baseline", ".", "--output", "baseline.json"], dir.path());
+    assert_eq!(
+        created.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("baseline.json")).unwrap())
+            .unwrap();
+    let entries = stored["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "baseline: {stored}");
+    let line_entry = entries
+        .iter()
+        .find(|entry| entry["check"] == "forbidden_tools")
+        .expect("line finding captured");
+    assert_eq!(line_entry["file"], "pyproject.toml", "baseline: {stored}");
+    let file_entry = entries
+        .iter()
+        .find(|entry| entry["check"] == "required_files")
+        .expect("file-less finding captured");
+    assert!(file_entry.get("file").is_none(), "baseline: {stored}");
+
+    // Every captured finding is suppressed, so a strict threshold passes.
+    let scan = run(
+        &[
+            "scan",
+            ".",
+            "--baseline",
+            "baseline.json",
+            "--fail-on",
+            "warn",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    assert_eq!(
+        scan.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&scan.stderr)
+    );
+    let report = json(&scan);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["summary"]["baseline_suppressed"], 2);
+    assert_eq!(report["summary"]["baseline_resolved"], 0);
+
+    // Fixing the missing file resolves its entry while the rest stays known.
+    write(&app.join("LICENSE"), "MIT\n");
+    let scan = run(
+        &[
+            "scan",
+            ".",
+            "--baseline",
+            "baseline.json",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&scan);
+    assert_eq!(
+        report["summary"]["baseline_suppressed"], 1,
+        "report: {report}"
+    );
+    assert_eq!(
+        report["summary"]["baseline_resolved"], 1,
+        "report: {report}"
+    );
+    let resolved = report["baseline"]["resolved"].as_array().unwrap();
+    assert!(
+        resolved[0].as_str().unwrap().contains("required_files"),
+        "report: {report}"
+    );
+
+    // A newly introduced finding is not in the baseline and still fails.
+    write(
+        &app.join("pyproject.toml"),
+        "[project]\nname = \"snapshot\"\n\n[tool.black]\nline-length = 88\n\n[tool.pylint]\n",
+    );
+    let scan = run(
+        &[
+            "scan",
+            ".",
+            "--baseline",
+            "baseline.json",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    assert_eq!(scan.status.code(), Some(1));
+    let report = json(&scan);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+    assert!(
+        messages_of(&report)
+            .iter()
+            .any(|message| message.contains("Forbidden tool detected: \"pylint\"")),
+        "report: {report}"
+    );
+    assert_eq!(report["summary"]["baseline_suppressed"], 1);
+    assert_eq!(report["summary"]["baseline_resolved"], 1);
+}
+
+#[test]
+fn swift_fixture_requires_swiftlint_in_hooks_and_ci() {
+    let dir = fixture("swift_service");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["profile"], "swift");
+    assert!(messages_of(&report).is_empty(), "report: {report}");
+}
+
+#[test]
+fn gitlab_ci_only_fixture_follows_nested_includes_for_image_pins() {
+    let dir = fixture("gitlab_ci_only");
+
+    let scan = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        scan.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&scan.stderr)
+    );
+    let report = json(&scan);
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2, "report: {report}");
+    for project in projects {
+        assert_eq!(project["profile"], "gitlab-ci", "{project}");
+        assert_eq!(project["status"], "pass", "{project}");
+    }
+
+    let output = run(&["workspace-report", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let digest = json(&output);
+
+    // service-a reaches python:3.12 through a nested local include, while
+    // service-b pins python:3.9 directly and in its own local include.
+    let python = digest["drift"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|dimension| dimension["dimension"] == "ci python")
+        .unwrap_or_else(|| panic!("missing ci python drift: {digest}"));
+    let values = python["values"].as_array().unwrap();
+    assert_eq!(values.len(), 2, "python: {python}");
+    assert_eq!(values[0]["value"], "3.12", "python: {python}");
+    assert_eq!(values[1]["value"], "3.9", "python: {python}");
+
+    let service_b = project_named(&digest, "/service-b");
+    assert!(
+        service_b["drift"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "ci python=3.9"),
+        "service-b: {service_b}"
+    );
+    // The remote `project:` and `template:` includes are not fetched and
+    // contribute no runtime pin.
+    assert!(
+        !digest["drift"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|dimension| dimension["dimension"]
+                .as_str()
+                .is_some_and(|name| name != "ci python")),
+        "digest: {digest}"
+    );
+}
+
+#[test]
+fn meson_cpp_fixture_passes_with_the_builtin_profile() {
+    let dir = fixture("meson_cpp");
+    let app = dir.path().join("app");
+    write(&app.join(".git/config"), "");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["profile"], "meson-cpp");
+    assert!(messages_of(&report).is_empty(), "report: {report}");
+}
+
+#[test]
+fn meson_drift_fixture_reports_build_wrap_and_ninja_findings() {
+    let dir = fixture("meson_drift");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+
+    let messages = messages_of(&report);
+    for needle in [
+        "meson.build must declare project() on line 1",
+        "meson.build is not valid Meson DSL: unclosed '('",
+        "has no pinned revision",
+        "uses an unencrypted HTTP URL",
+        "Meson project CI runs neither meson nor ninja",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+    let checks: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    for check in ["meson_build", "meson_wrap", "ninja"] {
+        assert!(checks.contains(&check), "missing {check}: {checks:?}");
+    }
+}
+
+#[test]
+fn python_meson_fixture_passes_with_the_builtin_profile() {
+    let dir = fixture("python_meson");
+    let app = dir.path().join("app");
+    write(&app.join(".git/config"), "");
+    write_hook(
+        &app,
+        "pre-commit",
+        "#!/bin/sh\nexec prek hook-impl --hook-type=pre-commit \"$@\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["profile"], "python-meson");
+    assert!(messages_of(&report).is_empty(), "report: {report}");
+}
+
+#[test]
+fn python_build_drift_fixture_reports_legacy_backend_and_install() {
+    let dir = fixture("python_build_drift");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+
+    let messages = messages_of(&report);
+    for needle in [
+        "Legacy setup.py packaging is used",
+        "Legacy setuptools build backend: \"setuptools.build_meta:__legacy__\"",
+        "CI runs legacy `setup.py install`",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+    let checks: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    assert!(checks.contains(&"python_build_backend"), "{checks:?}");
+    assert!(checks.contains(&"python_install_step"), "{checks:?}");
+}
+
+#[test]
+fn builtin_python_profiles_require_bandit_and_secrets_scanning() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\ndependencies = [\"numpy==2.1.3\"]\n\n[tool.uv]\n\n[tool.ruff]\n\n[tool.ty]\n",
+    );
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv run ruff check .\n",
+    );
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "python-fast",
+            "--only",
+            "tokens,ci",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    let messages = messages_of(&report);
+    for needle in [
+        "Missing required tool: \"bandit\"",
+        "Missing required tool: \"gitleaks\"",
+        "Missing required CI step: \"bandit\"",
+        "Missing required CI step: \"gitleaks\"",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+}
+
+#[test]
+fn builtin_security_base_profile_requires_gitleaks() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "security-base",
+            "--only",
+            "tokens",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    let messages = messages_of(&report);
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("Missing required tool: \"gitleaks\"")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn supply_chain_fixture_passes_with_the_builtin_profile() {
+    let dir = fixture("supply_chain");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &["scan", ".", "--profile", "supply-chain", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["profile"], "supply-chain");
+    assert!(messages_of(&report).is_empty(), "report: {report}");
+}
+
+#[test]
+fn repo_hygiene_fixture_passes_with_the_builtin_profile() {
+    let dir = fixture("repo_hygiene");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &["scan", ".", "--profile", "repo-hygiene", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["profile"], "repo-hygiene");
+    assert!(messages_of(&report).is_empty(), "report: {report}");
+}
+
+#[test]
+fn builtin_oss_enterprise_profile_extends_supply_and_governance() {
+    let dir = fixture("repo_hygiene");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "oss-enterprise",
+            "--only",
+            "hygiene",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["profile"], "oss-enterprise");
+    assert_eq!(report["projects"][0]["sha_pin_mode"], "full-sha");
+    assert_eq!(
+        report["projects"][0]["stars"]["achieved"], 1,
+        "report: {report}"
+    );
+    assert_eq!(report["projects"][0]["stars"]["target"], 5);
+    assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
+    assert_eq!(report["projects"][0]["stars"]["target_name"], "Gold OSS");
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+    assert!(
+        messages_of(&report)
+            .iter()
+            .any(|message| message.contains("Star target not met"))
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.is_empty(), "stderr: {stderr}");
+}
+
+#[test]
+fn one_star_fixture_meets_its_target() {
+    let dir = fixture("stars");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &["scan", ".", "--profile", "one-star", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["stars"]["achieved"], 1);
+    assert_eq!(report["projects"][0]["stars"]["target"], 1);
+    assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
+    assert!(report["projects"][0]["stars"].get("blockers").is_none());
+    assert!(messages_of(&report).is_empty(), "report: {report}");
+}
+
+#[test]
+fn oss_enterprise_human_output_shows_the_star_gap() {
+    let dir = fixture("repo_hygiene");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "oss-enterprise",
+            "--only",
+            "hygiene",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 5 Star(s) (Gold OSS)"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("Missing for ⭐⭐ (Standard):"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("[2-Star Check]"), "stdout: {stdout}");
+    assert!(stdout.contains("Star target not met"), "stdout: {stdout}");
+}
+
+#[test]
+fn oss_enterprise_profile_applies_ci_security_flags() {
+    let dir = fixture("repo_hygiene");
+    write(&dir.path().join(".git/config"), "");
+    write(
+        &dir.path().join(".github/workflows/unsafe.yml"),
+        "on:\n  pull_request_target:\n\njobs:\n  unsafe:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo \"${{ github.event.pull_request.title }}\"\n",
+    );
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "oss-enterprise",
+            "--only",
+            "ci",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    let checks = checks_of(&report);
+    for check in ["ci_pull_request_target", "ci_injection"] {
+        assert!(
+            checks.iter().any(|candidate| candidate == check),
+            "{checks:?}"
+        );
+    }
+}
+
+#[test]
+fn governance_drift_fixture_reports_missing_policies() {
+    let dir = fixture("governance_drift");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "repo-hygiene",
+            "--only",
+            "hygiene,ci",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+
+    let messages = messages_of(&report);
+    for needle in [
+        "Missing license",
+        "README is missing standard sections",
+        "Missing SECURITY.md",
+        "Missing CONTRIBUTING.md",
+        "Missing CHANGELOG.md",
+        "OpenSSF Scorecard workflow is not configured",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+    let checks = checks_of(&report);
+    for check in [
+        "license_compliance",
+        "readme_structure",
+        "security_policy",
+        "contributing_guide",
+        "changelog_format",
+        "scorecard_ci",
+    ] {
+        assert!(
+            checks.iter().any(|candidate| candidate == check),
+            "{checks:?}"
+        );
+    }
+}
+
+#[test]
+fn trufflehog_satisfies_secret_scanner_without_gitleaks() {
+    let dir = fixture("trufflehog_scanner");
+
+    let output = run(
+        &["scan", ".", "--format", "json", "--only", "parity"],
+        dir.path(),
+    );
+    let report = json(&output);
+    let projects = report["projects"]
+        .as_array()
+        .unwrap_or_else(|| panic!("report: {report}"));
+    assert_eq!(projects.len(), 1, "report: {report}");
+
+    let checks: Vec<&str> = projects[0]
+        .get("violations")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    assert!(
+        !checks.contains(&"secret_scanner"),
+        "trufflehog should satisfy secret_scanner: {checks:?}"
+    );
+}
+
+#[test]
+fn security_drift_fixture_reports_sast_and_secret_findings() {
+    let dir = fixture("security_drift");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+
+    let messages = messages_of(&report);
+    for needle in [
+        "Missing bandit configuration",
+        "Secret scanning is not run in CI",
+        "Missing gitleaks configuration",
+        "Sensitive file is not covered by .gitignore: .env",
+        "Sensitive file is not covered by .gitignore: deploy.pem",
+        "Sensitive file is not covered by .gitignore: .gitleaks.toml-baseline",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(needle)),
+            "missing {needle:?} in: {messages:?}"
+        );
+    }
+    let checks: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    for check in [
+        "bandit_config",
+        "secret_scanner",
+        "gitleaks_config",
+        "secret_hygiene",
+    ] {
+        assert!(checks.contains(&check), "missing {check}: {checks:?}");
+    }
+}
+
 #[allow(dead_code)]
 fn _fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

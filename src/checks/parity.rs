@@ -38,6 +38,14 @@ const WATCHED_TOOLS: &[&str] = &[
     "actionlint",
     "golangci-lint",
     "gofmt",
+    "meson",
+    "ninja",
+    "samu",
+    "mesonpy",
+    "meson-python",
+    "gitleaks",
+    "trufflehog",
+    "detect-secrets",
     "spotless",
     "checkstyle",
     "spotbugs",
@@ -378,6 +386,7 @@ fn detect_hook_tools(commands: &[String]) -> BTreeSet<&'static str> {
 }
 
 const HOOK_ID_ALIASES: &[(&str, &str)] = &[
+    ("gitleaks-docker", "gitleaks"),
     ("ruff-format", "ruff"),
     ("ruff-check", "ruff"),
     ("rustfmt", "cargo fmt"),

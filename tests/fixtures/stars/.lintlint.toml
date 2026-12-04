@@ -1,0 +1,7 @@
+[profiles.one-star]
+detect_all = ["README.md"]
+default_star_target = 1
+
+[profiles.one-star.stars.1]
+require_git = true
+required_files = ["README.md", ".gitignore"]

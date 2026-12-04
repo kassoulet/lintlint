@@ -1,0 +1,5 @@
+[project]
+name = "snapshot"
+
+[tool.black]
+line-length = 88

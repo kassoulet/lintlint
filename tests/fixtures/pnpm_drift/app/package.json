@@ -1,0 +1,9 @@
+{
+  "name": "drift",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "react": "18.3.1"
+  }
+}

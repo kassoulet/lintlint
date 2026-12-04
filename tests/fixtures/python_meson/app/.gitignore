@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+builddir/
+_build/
+.meson-subprojects/
+subprojects/packagecache/
+*.wheel
+dist/
+build/
+*.egg-info/

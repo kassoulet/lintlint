@@ -1,0 +1,7 @@
+[profiles.jvm]
+detect_all = ["build.gradle.kts"]
+
+[profiles.jvm.checks]
+require_ci = true
+required_tools = ["spotless"]
+check_ci_hook_parity = true

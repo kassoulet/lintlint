@@ -1,0 +1,9 @@
+[profiles.go]
+detect_all = ["go.mod"]
+
+[profiles.go.checks]
+require_ci = true
+required_tools = ["golangci-lint"]
+required_files = ["README.md"]
+required_hook_stages = ["pre-push"]
+check_ci_hook_parity = true

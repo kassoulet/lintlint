@@ -1,0 +1,7 @@
+[project]
+name = "drift"
+dependencies = ["numpy==2.1.3"]
+
+[tool.uv]
+
+[tool.ruff]

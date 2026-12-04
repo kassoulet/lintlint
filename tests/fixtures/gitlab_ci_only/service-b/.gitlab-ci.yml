@@ -1,0 +1,14 @@
+include:
+  - project: shared/ci
+    file: templates/python.yml
+  - template: Jobs/Test.gitlab-ci.yml
+  - local: .gitlab/ci/test.yml
+
+image: python:3.9
+
+stages: [lint]
+
+lint:
+  stage: lint
+  script:
+    - uv run ruff check .

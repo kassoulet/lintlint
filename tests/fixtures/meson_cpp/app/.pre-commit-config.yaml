@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: meson
+        name: meson
+        entry: meson setup builddir
+        language: system
+      - id: ninja
+        name: ninja
+        entry: ninja -C builddir
+        language: system
+      - id: gitleaks
+        name: gitleaks
+        entry: gitleaks detect --no-git
+        language: system

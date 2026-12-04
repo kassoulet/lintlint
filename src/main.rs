@@ -8,6 +8,7 @@ mod profile;
 mod report;
 mod reporter;
 mod scanner;
+mod stars;
 mod workspace;
 
 use std::io::{IsTerminal, Write};

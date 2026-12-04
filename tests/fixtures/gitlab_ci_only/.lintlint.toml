@@ -1,0 +1,8 @@
+[profiles.gitlab-ci]
+detect_all = [".gitlab-ci.yml"]
+
+[profiles.gitlab-ci.checks]
+require_ci = true
+
+[profiles.gitlab-ci.ci]
+required_steps = ["ruff check"]

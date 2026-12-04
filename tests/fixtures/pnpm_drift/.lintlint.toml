@@ -1,0 +1,8 @@
+[profiles.node-drift]
+detect_all = ["package.json"]
+
+[profiles.node-drift.checks]
+require_ci = true
+require_lockfile = true
+check_ci_hook_parity = true
+check_toolchain_consistency = true

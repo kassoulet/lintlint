@@ -1,0 +1,4 @@
+[wrap-git]
+url = https://github.com/example/zlib.git
+revision = 0123456789abcdef0123456789abcdef01234567
+depth = 1

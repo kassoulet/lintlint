@@ -1,0 +1,9 @@
+[profiles.node-workspace]
+detect_all = ["package.json"]
+
+[profiles.node-workspace.checks]
+require_ci = true
+require_lockfile = true
+required_tools = ["eslint"]
+required_files = [".gitignore"]
+check_ci_hook_parity = true

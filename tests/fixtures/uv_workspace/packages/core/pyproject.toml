@@ -1,0 +1,4 @@
+[project]
+name = "core"
+requires-python = ">=3.11"
+dependencies = ["attrs>=24.2"]

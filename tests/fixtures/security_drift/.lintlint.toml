@@ -1,0 +1,5 @@
+[profiles.security-drift]
+detect_all = ["pyproject.toml"]
+
+[profiles.security-drift.checks]
+required_tools = ["bandit", "gitleaks"]

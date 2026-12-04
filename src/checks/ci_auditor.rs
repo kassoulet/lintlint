@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_norway::Value;
 
 use crate::checks::git_hook;
-use crate::checks::token_scanner::line_matches;
+use crate::checks::token_scanner::{action_matches, line_matches};
 use crate::config::CiChecks;
 use crate::report::{Severity, Violation};
 
@@ -360,9 +360,12 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
 
 /// Whether a CI command actually runs `step`, matched as whole words per line.
 /// A step merely *named* after the tool, or a similar command such as
-/// `ruff-format`, does not satisfy the requirement.
-fn runs_command(command: &str, step: &str) -> bool {
-    command.lines().any(|line| line_matches(line, step))
+/// `ruff-format`, does not satisfy the requirement. Known action identifiers
+/// count as the tool they run (`aquasecurity/trivy-action` satisfies `trivy`).
+pub(crate) fn runs_command(command: &str, step: &str) -> bool {
+    command
+        .lines()
+        .any(|line| line_matches(line, step) || action_matches(line, step))
 }
 
 /// Warn when a workflow filters on branches that no local ref contains.
@@ -674,6 +677,73 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
     dedup(violations)
 }
 
+/// A single CI job runs on Ubuntu, macOS and Windows.
+pub fn check_os_matrix(root: &Path) -> Vec<Violation> {
+    for workflow in load_workflows(root) {
+        let Some(document) = &workflow.doc else {
+            continue;
+        };
+        for (_, job) in jobs(document) {
+            let values = matrix_os_values(job);
+            if ["ubuntu", "macos", "windows"]
+                .iter()
+                .all(|os| values.iter().any(|value| value.contains(os)))
+            {
+                return Vec::new();
+            }
+        }
+    }
+
+    vec![Violation::new(
+        "ci_os_matrix",
+        Severity::Warn,
+        "CI matrix does not include a full multi-OS dimension (ubuntu-latest, macos-latest, windows-latest)",
+    )]
+}
+
+fn matrix_os_values(job: &Value) -> Vec<String> {
+    let mut values = Vec::new();
+    let Some(strategy) = get(job, "strategy") else {
+        return values;
+    };
+    let Some(Value::Mapping(matrix)) = get(strategy, "matrix") else {
+        return values;
+    };
+    for (key, value) in matrix {
+        match key.as_str().unwrap_or_default() {
+            "os" => collect_os_values(value, &mut values),
+            "include" => {
+                if let Value::Sequence(entries) = value {
+                    for entry in entries {
+                        if let Some(os) = get(entry, "os") {
+                            collect_os_values(os, &mut values);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    values
+        .into_iter()
+        .map(|value| value.to_ascii_lowercase())
+        .collect()
+}
+
+fn collect_os_values(value: &Value, values: &mut Vec<String>) {
+    match value {
+        Value::String(value) => values.push(value.clone()),
+        Value::Sequence(items) => {
+            for item in items {
+                if let Some(item) = item.as_str() {
+                    values.push(item.to_string());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn jobs(document: &Value) -> Vec<(&str, &Value)> {
     let mut list = Vec::new();
     let Some(Value::Mapping(mapping)) = get(document, "jobs") else {
@@ -971,7 +1041,8 @@ fn match_glob(pattern: &[u8], text: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::glob_match;
+    use super::{check_os_matrix, glob_match};
+    use std::fs;
 
     #[test]
     fn branch_globs() {
@@ -981,5 +1052,36 @@ mod tests {
         assert!(glob_match("release/**", "release/1.0/hotfix"));
         assert!(glob_match("v?", "v1"));
         assert!(!glob_match("main", "master"));
+    }
+
+    #[test]
+    fn os_matrix_requires_three_platforms_in_one_job() {
+        let dir = std::env::temp_dir().join(format!("lintlint-os-matrix-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let workflow = dir.join(".github/workflows/ci.yml");
+        fs::create_dir_all(workflow.parent().unwrap()).unwrap();
+        let wrapper = |matrix: &str| {
+            format!(
+                "on:\n  push:\n\njobs:\n  build:\n    runs-on: ${{{{ matrix.os }}}}\n    strategy:\n      matrix:\n{matrix}    steps:\n      - run: echo build\n"
+            )
+        };
+
+        fs::write(
+            &workflow,
+            wrapper("        os: [ubuntu-latest, macos-latest]\n"),
+        )
+        .unwrap();
+        let violations = check_os_matrix(&dir);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("multi-OS"));
+
+        fs::write(
+            &workflow,
+            wrapper("        os: [ubuntu-latest, macos-latest, windows-latest]\n"),
+        )
+        .unwrap();
+        assert!(check_os_matrix(&dir).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

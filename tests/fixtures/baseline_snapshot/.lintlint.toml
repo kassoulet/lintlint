@@ -1,0 +1,6 @@
+[profiles.snapshot]
+detect_all = ["pyproject.toml"]
+
+[profiles.snapshot.checks]
+forbidden_tools = ["black", "pylint"]
+required_files = ["LICENSE"]

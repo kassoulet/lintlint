@@ -101,6 +101,41 @@ impl ShaPinMode {
     }
 }
 
+/// One missing criterion that blocks a star tier.
+#[derive(Debug, Clone, Serialize)]
+pub struct StarBlocker {
+    /// Star level this criterion unlocks.
+    pub star: u8,
+    pub check: String,
+    pub severity: Severity,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+}
+
+impl StarBlocker {
+    pub fn render(&self) -> String {
+        match (&self.file, self.line) {
+            (Some(file), Some(line)) => format!("{} ({file}:{line})", self.message),
+            (Some(file), None) => format!("{} ({file})", self.message),
+            _ => self.message.clone(),
+        }
+    }
+}
+
+/// Achieved and target star tiers, plus every criterion that blocks a higher tier.
+#[derive(Debug, Clone, Serialize)]
+pub struct StarReport {
+    pub achieved: u8,
+    pub target: u8,
+    pub name: String,
+    pub target_name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blockers: Vec<StarBlocker>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectReport {
     pub root: String,
@@ -122,6 +157,9 @@ pub struct ProjectReport {
     /// Extra detail printed next to a passing project, e.g. `pre-commit active`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Star tier achieved by the profile's progressive criteria.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stars: Option<StarReport>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub violations: Vec<Violation>,
     /// Remediation actions produced by `--fix` / `--dry-run`.
@@ -145,6 +183,7 @@ impl ProjectReport {
             checks_run: 0,
             suppressed: 0,
             detail: None,
+            stars: None,
             violations: Vec::new(),
             fixes: Vec::new(),
         }

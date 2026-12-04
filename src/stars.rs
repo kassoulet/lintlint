@@ -1,0 +1,391 @@
+//! Progressive star tiers: a project earns level N when every criterion in
+//! levels 1..N passes.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use crate::baseline;
+use crate::checks::ci_auditor;
+use crate::checks::deps;
+use crate::checks::git_hook;
+use crate::checks::governance;
+use crate::checks::parity;
+use crate::checks::prek;
+use crate::checks::token_scanner::ConfigFiles;
+use crate::checks::toolchain;
+use crate::config::{Checks, CiChecks, Dependencies, Profile, StarTier};
+use crate::report::{Severity, StarBlocker, StarReport, Violation};
+
+pub const TIER_NAMES: [&str; 5] = ["Minimal", "Standard", "Hygiene", "Robust", "Gold OSS"];
+
+pub fn tier_name(level: u8) -> &'static str {
+    TIER_NAMES
+        .get(usize::from(level).saturating_sub(1))
+        .copied()
+        .unwrap_or("Unknown")
+}
+
+/// `⭐⭐⭐☆☆` style glyphs for the achieved level.
+pub fn glyph(achieved: u8) -> String {
+    let achieved = achieved.min(5);
+    let mut stars = "⭐".repeat(usize::from(achieved));
+    stars.push_str(&"☆".repeat(usize::from(5 - achieved)));
+    stars
+}
+
+fn parsed_tiers(profile: &Profile) -> BTreeMap<u8, &StarTier> {
+    profile
+        .stars
+        .iter()
+        .filter_map(|(key, tier)| key.parse::<u8>().ok().map(|level| (level, tier)))
+        .filter(|(level, _)| (1..=5).contains(level))
+        .collect()
+}
+
+/// Evaluate the profile's star tiers and return `None` when it defines none.
+pub fn evaluate(root: &Path, profile: &Profile) -> Option<StarReport> {
+    let tiers = parsed_tiers(profile);
+    let highest = *tiers.keys().next_back()?;
+    let target = profile
+        .default_star_target
+        .unwrap_or(highest)
+        .clamp(1, highest);
+
+    let mut blockers_by_level = BTreeMap::new();
+    for level in 1..=highest {
+        let blockers = tiers
+            .get(&level)
+            .map(|tier| tier_blockers(root, level, tier))
+            .unwrap_or_default();
+        blockers_by_level.insert(level, blockers);
+    }
+
+    let mut achieved = 0;
+    for level in 1..=highest {
+        if blockers_by_level.get(&level).is_some_and(Vec::is_empty) {
+            achieved = level;
+        } else {
+            break;
+        }
+    }
+
+    let mut blockers = Vec::new();
+    for level in 1..=target {
+        if let Some(level_blockers) = blockers_by_level.get(&level) {
+            blockers.extend(level_blockers.iter().cloned());
+        }
+    }
+
+    Some(StarReport {
+        achieved,
+        target,
+        name: tier_name(achieved).to_string(),
+        target_name: tier_name(target).to_string(),
+        blockers,
+    })
+}
+
+/// The `star_gate` finding when the target tier is not reached.
+pub fn gate_violation(report: &StarReport) -> Violation {
+    let unresolved = report
+        .blockers
+        .iter()
+        .filter(|blocker| blocker.star > report.achieved)
+        .count();
+    Violation::new(
+        "star_gate",
+        Severity::Error,
+        format!(
+            "Star target not met: achieved {} of {} stars ({}), {} criterion(s) block the target",
+            report.achieved, report.target, report.name, unresolved
+        ),
+    )
+    .with_hint(format!(
+        "fix the {} blocker(s) for {} ({})",
+        unresolved, report.target_name, report.target
+    ))
+}
+
+fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
+    let files = ConfigFiles::load(root);
+    let mut blockers = Vec::new();
+
+    if tier.require_git {
+        blockers.extend(convert(level, git_hook::check_git_present(root)));
+    }
+    if tier.require_pre_commit_config {
+        blockers.extend(convert(level, git_hook::check_pre_commit_config(root)));
+    }
+    for hook in &tier.require_installed_hooks {
+        blockers.extend(convert(level, git_hook::check_installed_hook(root, hook)));
+    }
+    if tier.require_prek {
+        blockers.extend(convert(level, prek::check(root, true)));
+    }
+    if tier.require_ci {
+        blockers.extend(convert(level, ci_auditor::check_ci_present(root)));
+    }
+
+    for tool in &tier.required_tools {
+        if files.find_code(tool).is_some() {
+            continue;
+        }
+        blockers.push(blocker(
+            level,
+            Violation::new(
+                "required_tools",
+                Severity::Error,
+                format!("Missing required tool: \"{tool}\" not referenced in configuration"),
+            )
+            .with_hint(format!("add \"{tool}\" to a scanned configuration file")),
+        ));
+    }
+    for tool in &tier.forbidden_tools {
+        for hit in files.hits(tool) {
+            blockers.push(blocker(
+                level,
+                Violation::new(
+                    "forbidden_tools",
+                    Severity::Error,
+                    format!("Forbidden tool detected: \"{tool}\""),
+                )
+                .with_file_line(hit.path, hit.line),
+            ));
+        }
+    }
+
+    for file in &tier.required_files {
+        if file.trim() == ".gitignore" && !git_hook::is_repository_root(root) {
+            continue;
+        }
+        if is_devcontainer(file) {
+            blockers.extend(convert(level, check_devcontainer(root, file)));
+        } else if !root.join(file).exists() {
+            blockers.push(blocker(
+                level,
+                Violation::new(
+                    "required_files",
+                    Severity::Warn,
+                    format!("Missing required file: {file}"),
+                )
+                .with_hint(format!("create {file}")),
+            ));
+        }
+    }
+    for file in &tier.forbidden_files {
+        if root.join(file).exists() {
+            blockers.push(blocker(
+                level,
+                Violation::new(
+                    "forbidden_files",
+                    Severity::Error,
+                    format!("Forbidden file exists: {file}"),
+                )
+                .with_hint(format!("remove {file}")),
+            ));
+        }
+    }
+
+    if tier.require_lockfile
+        || !tier.lockfiles.is_empty()
+        || tier.forbid_wildcard_deps
+        || tier.check_workspace_deps
+        || !tier.advisory_tools.is_empty()
+    {
+        let profile = Profile {
+            checks: Checks {
+                require_lockfile: tier.require_lockfile,
+                forbid_wildcard_deps: tier.forbid_wildcard_deps,
+                check_workspace_deps: tier.check_workspace_deps,
+                ..Checks::default()
+            },
+            dependencies: Dependencies {
+                lockfiles: tier.lockfiles.clone(),
+                advisory_tools: tier.advisory_tools.clone(),
+            },
+            ..Profile::default()
+        };
+        blockers.extend(convert(level, deps::check(root, &profile)));
+    }
+
+    if tier.check_ci_hook_parity {
+        blockers.extend(convert(level, parity::check_parity(root)));
+    }
+    if !tier.required_hook_stages.is_empty() {
+        blockers.extend(convert(
+            level,
+            parity::check_stages(root, &tier.required_hook_stages),
+        ));
+    }
+    if tier.require_sha_pins {
+        blockers.extend(convert(level, parity::check_actions(root, true)));
+    }
+    if tier.check_toolchain_consistency {
+        blockers.extend(convert(level, toolchain::check(root)));
+    }
+
+    let ci = CiChecks {
+        require_permissions: tier.require_ci_permissions,
+        forbid_pull_request_target: tier.forbid_pull_request_target,
+        forbid_untrusted_expressions: tier.forbid_untrusted_expressions,
+        require_matrix_dimensions: tier
+            .require_matrix_dimensions
+            .iter()
+            .filter(|dimension| dimension.as_str() != "os")
+            .cloned()
+            .collect(),
+        ..CiChecks::default()
+    };
+    if ci.security_enabled() {
+        blockers.extend(convert(level, ci_auditor::check_security(root, &ci)));
+    }
+    if tier
+        .require_matrix_dimensions
+        .iter()
+        .any(|dimension| dimension == "os")
+    {
+        blockers.extend(convert(level, ci_auditor::check_os_matrix(root)));
+    }
+
+    if tier.require_suppression_reason {
+        let (_, _, problems) = baseline::suppress(&files, Vec::new(), true, false);
+        blockers.extend(convert(level, problems));
+    }
+    if tier.require_scorecard_ci {
+        let profile = Profile {
+            checks: Checks {
+                required_tools: vec!["scorecard".to_string()],
+                ..Checks::default()
+            },
+            ..Profile::default()
+        };
+        blockers.extend(convert(
+            level,
+            governance::check_scorecard_ci(root, &profile),
+        ));
+    }
+
+    blockers
+}
+
+fn is_devcontainer(file: &str) -> bool {
+    matches!(
+        file.trim(),
+        ".devcontainer/devcontainer.json" | ".devcontainer.json"
+    )
+}
+
+/// `.devcontainer/devcontainer.json` exists and parses as JSONC.
+pub fn check_devcontainer(root: &Path, file: &str) -> Vec<Violation> {
+    let path = root.join(file);
+    let Ok(contents) = fs::read_to_string(&path) else {
+        return vec![
+            Violation::new(
+                "devcontainer_config",
+                Severity::Error,
+                format!("Missing devcontainer config: {file}"),
+            )
+            .with_hint("add .devcontainer/devcontainer.json or .devcontainer.json"),
+        ];
+    };
+    let contents = strip_jsonc_comments(&contents);
+    match serde_json::from_str::<serde_json::Value>(&contents) {
+        Ok(_) => Vec::new(),
+        Err(err) => vec![
+            Violation::new(
+                "devcontainer_config",
+                Severity::Error,
+                format!("Invalid devcontainer config: {file}: {err}"),
+            )
+            .with_file(file.to_string()),
+        ],
+    }
+}
+
+fn strip_jsonc_comments(contents: &str) -> String {
+    let mut out = String::new();
+    for line in contents.lines() {
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut end = line.len();
+        let bytes = line.as_bytes();
+        for (index, character) in line.char_indices() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if character == '\\' {
+                    escaped = true;
+                } else if character == '"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            if character == '"' {
+                in_string = true;
+            } else if character == '/' && bytes.get(index + 1) == Some(&b'/') {
+                end = index;
+                break;
+            }
+        }
+        out.push_str(&line[..end]);
+        out.push('\n');
+    }
+    out
+}
+
+fn convert(star: u8, violations: Vec<Violation>) -> Vec<StarBlocker> {
+    violations
+        .into_iter()
+        .map(|violation| blocker_for(star, violation))
+        .collect()
+}
+
+fn blocker(star: u8, violation: Violation) -> StarBlocker {
+    blocker_for(star, violation)
+}
+
+fn blocker_for(star: u8, violation: Violation) -> StarBlocker {
+    StarBlocker {
+        star,
+        check: violation.check,
+        severity: violation.severity,
+        message: violation.message,
+        file: violation.file,
+        line: violation.line,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_devcontainer;
+    use std::fs;
+
+    #[test]
+    fn devcontainer_config_must_exist_and_parse() {
+        let dir =
+            std::env::temp_dir().join(format!("lintlint-devcontainer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let file = ".devcontainer/devcontainer.json";
+        let path = dir.join(file);
+
+        let violations = check_devcontainer(&dir, file);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("Missing devcontainer"));
+
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "{ not json").unwrap();
+        let violations = check_devcontainer(&dir, file);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("Invalid devcontainer"));
+
+        fs::write(
+            &path,
+            "{\n  // JSONC comment\n  \"image\": \"mcr.microsoft.com/devcontainers/rust:1\"\n}\n",
+        )
+        .unwrap();
+        assert!(check_devcontainer(&dir, file).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

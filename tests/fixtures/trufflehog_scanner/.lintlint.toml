@@ -1,0 +1,5 @@
+[profiles.trufflehog-scanner]
+detect_all = ["README.md"]
+
+[profiles.trufflehog-scanner.checks]
+required_tools = ["trufflehog"]

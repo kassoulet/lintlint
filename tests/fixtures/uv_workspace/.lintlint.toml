@@ -1,0 +1,9 @@
+[profiles.uv-workspace]
+detect_all = ["pyproject.toml"]
+
+[profiles.uv-workspace.checks]
+require_ci = true
+require_lockfile = true
+required_tools = ["ruff"]
+required_files = [".gitignore"]
+check_ci_hook_parity = true

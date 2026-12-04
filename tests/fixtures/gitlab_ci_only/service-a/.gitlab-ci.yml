@@ -1,0 +1,10 @@
+include:
+  - local: .gitlab/ci/base.yml
+
+stages: [lint]
+
+lint:
+  stage: lint
+  image: python:3.12
+  script:
+    - uv run ruff check .

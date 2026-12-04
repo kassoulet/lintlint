@@ -1,0 +1,4 @@
+[profiles.meson-drift]
+detect_all = ["meson.build"]
+
+[profiles.meson-drift.checks]

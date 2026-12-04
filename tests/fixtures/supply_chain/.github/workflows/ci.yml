@@ -1,0 +1,16 @@
+name: supply-chain
+on:
+  push:
+    branches: [main]
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo audit --deny warnings
+      - run: cargo deny check
+      - run: uv audit --locked
+      - run: trivy fs .
+      - run: grype dir:.
+      - run: gitleaks detect --no-git
+      - run: syft dir:. --output spdx-json

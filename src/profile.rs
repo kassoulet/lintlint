@@ -215,6 +215,72 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
             }
         }
 
+        if let Some(target) = profile.default_star_target {
+            if !(1..=5).contains(&target) {
+                push(
+                    Severity::Error,
+                    format!("default_star_target {target} must be between 1 and 5"),
+                );
+            }
+            if profile.stars.is_empty() {
+                push(
+                    Severity::Warn,
+                    "default_star_target is set but no stars tiers are defined".to_string(),
+                );
+            }
+        }
+
+        let mut defined_levels = BTreeSet::new();
+        for (key, tier) in &profile.stars {
+            let level = key.parse::<u8>().ok();
+            if !level.is_some_and(|level| (1..=5).contains(&level)) {
+                push(
+                    Severity::Error,
+                    format!("star tier \"{key}\" must be a level from 1 to 5"),
+                );
+                continue;
+            }
+            defined_levels.insert(level.unwrap());
+
+            let required: BTreeSet<String> = tier
+                .required_tools
+                .iter()
+                .map(|tool| tool.to_ascii_lowercase())
+                .collect();
+            for tool in &tier.forbidden_tools {
+                if required.contains(&tool.to_ascii_lowercase()) {
+                    push(
+                        Severity::Error,
+                        format!("star tier {key}: tool \"{tool}\" is both required and forbidden"),
+                    );
+                }
+            }
+            for file in tier
+                .required_files
+                .iter()
+                .chain(tier.forbidden_files.iter())
+            {
+                if file.starts_with('/') || file.contains("..") {
+                    push(
+                        Severity::Error,
+                        format!("star tier {key}: file \"{file}\" escapes the project root"),
+                    );
+                }
+            }
+        }
+        if let Some(target) = profile.default_star_target {
+            if let Some(highest) = defined_levels.iter().next_back() {
+                if target > *highest {
+                    push(
+                        Severity::Warn,
+                        format!(
+                            "default_star_target {target} exceeds the highest defined star tier {highest}"
+                        ),
+                    );
+                }
+            }
+        }
+
         let remediation = &profile.remediation;
         for entry in &remediation.gitignore_entries {
             if entry.trim().is_empty() {
