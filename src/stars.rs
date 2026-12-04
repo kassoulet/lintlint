@@ -44,11 +44,15 @@ fn parsed_tiers(profile: &Profile) -> BTreeMap<u8, &StarTier> {
 }
 
 /// Evaluate the profile's star tiers and return `None` when it defines none.
-pub fn evaluate(root: &Path, profile: &Profile) -> Option<StarReport> {
+///
+/// `enforced_target` only changes the reported target and the caller's gate;
+/// evaluation itself stays report-only so merely declaring a target never fails
+/// a scan.
+pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> Option<StarReport> {
     let tiers = parsed_tiers(profile);
     let highest = *tiers.keys().next_back()?;
-    let target = profile
-        .default_star_target
+    let target = enforced_target
+        .or(profile.default_star_target)
         .unwrap_or(highest)
         .clamp(1, highest);
 

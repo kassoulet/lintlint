@@ -42,6 +42,7 @@ pub struct Filter {
     report_stale_suppressions: bool,
     ci: bool,
     require_sha_pins: bool,
+    enforce_stars: Option<u8>,
 }
 
 impl Filter {
@@ -51,6 +52,7 @@ impl Filter {
         report_stale_suppressions: bool,
         ci: bool,
         require_sha_pins: bool,
+        enforce_stars: Option<u8>,
     ) -> Self {
         Self {
             only,
@@ -58,6 +60,7 @@ impl Filter {
             report_stale_suppressions,
             ci,
             require_sha_pins,
+            enforce_stars,
         }
     }
 
@@ -85,6 +88,11 @@ impl Filter {
     /// The CLI override turns on SHA-only pinning for this scan.
     pub fn requires_sha_pins(&self) -> bool {
         self.require_sha_pins
+    }
+
+    /// A star level only fails the scan when explicitly enforced.
+    pub fn enforced_stars(&self) -> Option<u8> {
+        self.enforce_stars
     }
 }
 
@@ -343,11 +351,11 @@ pub fn analyze(
         ));
     }
 
-    let stars = crate::stars::evaluate(root, profile);
+    let stars = crate::stars::evaluate(root, profile, filter.enforced_stars());
     if stars.is_some() {
         checks_run += 1;
     }
-    if let Some(report) = &stars {
+    if let (Some(report), Some(_)) = (&stars, filter.enforced_stars()) {
         if report.achieved < report.target {
             violations.push(crate::stars::gate_violation(report));
         }

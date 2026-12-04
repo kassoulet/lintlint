@@ -945,14 +945,68 @@ fn builtin_oss_enterprise_profile_extends_supply_and_governance() {
     assert_eq!(report["projects"][0]["stars"]["target"], 5);
     assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
     assert_eq!(report["projects"][0]["stars"]["target_name"], "Gold OSS");
-    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
     assert!(
         messages_of(&report)
             .iter()
-            .any(|message| message.contains("Star target not met"))
+            .all(|message| !message.contains("Star target not met")),
+        "report: {report}"
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.is_empty(), "stderr: {stderr}");
+}
+
+#[test]
+fn oss_enterprise_stars_gate_only_when_enforced() {
+    let dir = fixture("repo_hygiene");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "oss-enterprise",
+            "--only",
+            "hygiene",
+            "--enforce-stars",
+            "5",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
+    assert_eq!(report["projects"][0]["stars"]["target"], 5);
+    assert!(
+        messages_of(&report)
+            .iter()
+            .any(|message| message.contains("Star target not met")),
+        "report: {report}"
+    );
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "oss-enterprise",
+            "--only",
+            "hygiene",
+            "--enforce-stars",
+            "1",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["projects"][0]["stars"]["target"], 1);
+    assert_eq!(report["projects"][0]["stars"]["target_name"], "Minimal");
 }
 
 #[test]
@@ -992,7 +1046,7 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
         ],
         dir.path(),
     );
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 5 Star(s) (Gold OSS)"),
@@ -1003,7 +1057,7 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
         "stdout: {stdout}"
     );
     assert!(stdout.contains("[2-Star Check]"), "stdout: {stdout}");
-    assert!(stdout.contains("Star target not met"), "stdout: {stdout}");
+    assert!(!stdout.contains("Star target not met"), "stdout: {stdout}");
 }
 
 #[test]

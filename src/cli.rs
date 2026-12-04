@@ -91,6 +91,11 @@ pub struct ScanArgs {
     #[arg(long)]
     pub require_sha_pins: bool,
 
+    /// Fail unless the project reaches this star level (1-5); otherwise stars
+    /// are reported without gating the scan
+    #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(u8).range(1..=5))]
+    pub enforce_stars: Option<u8>,
+
     /// Treat warnings as errors
     #[arg(long)]
     pub strict: bool,
@@ -183,6 +188,7 @@ impl BaselineArgs {
             report_stale_suppressions: false,
             ci: false,
             require_sha_pins: false,
+            enforce_stars: None,
             strict: false,
             fix: false,
             dry_run: false,
@@ -239,6 +245,7 @@ impl WorkspaceArgs {
             report_stale_suppressions: false,
             ci: false,
             require_sha_pins: false,
+            enforce_stars: None,
             strict: false,
             fix: false,
             dry_run: false,

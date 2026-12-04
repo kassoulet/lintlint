@@ -73,6 +73,7 @@ lintlint profile list python-rs
 | `--report-stale-suppressions` | Report annotations that match nothing even during `--only`/`--skip` scans |
 | `--ci` | Skip machine-local checks, currently installed git hooks, that cannot pass in a CI checkout |
 | `--require-sha-pins` | Require actions to use a full commit SHA for this scan, overriding `require_sha_pins = false` in the profile |
+| `--enforce-stars <LEVEL>` | Fail unless the project reaches this star level (1-5); without it, stars are reported but do not fail the scan |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
 | `--dry-run` | Preview the planned fixes without writing anything |
@@ -121,10 +122,12 @@ Resolution order, first match wins:
 
 Profiles can also declare `[profiles.<name>.stars.<N>]` blocks. A project earns
 N stars only when every criterion in levels 1 through N passes, so a missing
-4-star item caps an otherwise complete project at three stars. `default_star_target`
-turns the target into a `star_gate` error; the JSON report carries `stars` with
-the achieved level and every blocker, and human output groups the missing items
-by the tiers they unlock.
+4-star item caps an otherwise complete project at three stars.
+`default_star_target` is the default report target; it does not fail a scan on
+its own. Pass `--enforce-stars <LEVEL>` to turn the target into a `star_gate`
+error unless that level is reached. The JSON report carries `stars` with the
+achieved level and every blocker, and human output groups the missing items by
+the tiers they unlock.
 
 ```toml
 [profiles.example]
@@ -338,7 +341,7 @@ check reports a missing key, a non-string value or a different string.
 | `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |
 | `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
-| `star_gate` | error | A profile with star tiers reaches its `default_star_target`; human output groups blockers by the tier they unlock |
+| `star_gate` | error | With `--enforce-stars <LEVEL>`, a profile with star tiers reaches that level; human output groups blockers by the tier they unlock |
 | `devcontainer_config` | error | `.devcontainer/devcontainer.json` or `.devcontainer.json` exists and parses as JSONC |
 | `ci_os_matrix` | warn | A single CI matrix covers Ubuntu, macOS and Windows `os` values |
 | inline suppressions | warn / error | `# lintlint-ignore: <rule> -- <reason>` hides a violation on the same line (including as a trailing comment) or the line below it; a missing reason is reported (error when `require_suppression_reason` is set) |
@@ -707,7 +710,8 @@ monorepo are discovered too, and their report records the enclosing project
 * Star tiers are evaluated even when `--only`/`--skip` filters the ordinary
   checks, because a rating is a property of the whole project. Star blockers
   are reported in the `stars` section rather than as baselined violations; only
-  the aggregate `star_gate` finding can be suppressed.
+  an explicitly enforced `star_gate` finding can be suppressed, and
+  `--enforce-stars` is clamped to the highest tier the profile defines.
 * `devcontainer_config` accepts JSONC line comments, not block comments.
   `ci_os_matrix` requires one job whose matrix lists Ubuntu, macOS and Windows
   values; separate single-OS jobs do not count as a multi-OS matrix.
