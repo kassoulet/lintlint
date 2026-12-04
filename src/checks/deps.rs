@@ -366,8 +366,11 @@ fn check_workspace(root: &Path) -> Vec<Violation> {
             .display()
             .to_string();
         let manifest = format!("{relative}/Cargo.toml");
+        // The member's manifest text locates each declaration, so a crate
+        // listed in several dependency tables points at the right line.
+        let contents = fs::read_to_string(directory.join("Cargo.toml")).ok();
 
-        for (_, table) in cargo_dep_tables(&member) {
+        for (section, table) in cargo_dep_tables(&member) {
             for (name, value) in table {
                 let Some(workspace_value) = workspace_dependencies.get(name) else {
                     continue;
@@ -381,16 +384,20 @@ fn check_workspace(root: &Path) -> Vec<Violation> {
                 if version == workspace_version {
                     continue;
                 }
-                violations.push(
-                    Violation::new(
-                        "workspace_deps",
-                        Severity::Warn,
-                        format!(
-                            "Workspace member pins \"{name}\" to \"{version}\" instead of inheriting \"{workspace_version}\" from [workspace.dependencies] (use {{ workspace = true }})"
-                        ),
-                    )
-                    .with_file(manifest.clone()),
+                let violation = Violation::new(
+                    "workspace_deps",
+                    Severity::Warn,
+                    format!(
+                        "Workspace member pins \"{name}\" to \"{version}\" instead of inheriting \"{workspace_version}\" from [workspace.dependencies] (use {{ workspace = true }})"
+                    ),
                 );
+                let line = contents
+                    .as_deref()
+                    .and_then(|contents| declaration_line(contents, &section, name));
+                violations.push(match line {
+                    Some(line) => violation.with_file_line(manifest.clone(), line),
+                    None => violation.with_file(manifest.clone()),
+                });
             }
         }
     }
@@ -804,6 +811,60 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn wildcard_findings_locate_target_specific_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\n\
+             name = \"demo\"\n\
+             version = \"0.1.0\"\n\
+             \n\
+             [target.'cfg(unix)'.dependencies]\n\
+             mio = \"*\"\n\
+             \n\
+             [target.\"cfg(windows)\".dependencies]\n\
+             windows-sys = \">=0.1\"\n",
+        )
+        .unwrap();
+
+        let violations = super::check_wildcards(dir.path());
+        let lines: Vec<Option<usize>> = violations.iter().map(|violation| violation.line).collect();
+        let mut lines = lines;
+        lines.sort();
+        assert_eq!(lines, vec![Some(6), Some(9)], "{violations:?}");
+    }
+
+    #[test]
+    fn workspace_dependency_findings_point_at_the_member_declaration() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[workspace]\n\
+             members = [\"app\"]\n\
+             \n\
+             [workspace.dependencies]\n\
+             serde = \"1.0\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("app")).unwrap();
+        std::fs::write(
+            dir.path().join("app/Cargo.toml"),
+            "[package]\n\
+             name = \"app\"\n\
+             version = \"0.1.0\"\n\
+             \n\
+             [dependencies]\n\
+             serde = \"1.2\"\n",
+        )
+        .unwrap();
+
+        let violations = super::check_workspace(dir.path());
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert_eq!(violations[0].file.as_deref(), Some("app/Cargo.toml"));
+        assert_eq!(violations[0].line, Some(6));
     }
 
     #[test]
