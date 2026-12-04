@@ -355,6 +355,62 @@ Checks executed: 24
 * `github` emits `::error`/`::warning`/`::notice` workflow commands with
   `file`/`line` properties.
 
+## Repository hooks and CI
+
+This repository guards its own commit messages and runs the same checks in CI.
+
+### Install the commit-msg hook
+
+```bash
+prek install --hook-type commit-msg        # or: pre-commit install --hook-type commit-msg
+```
+
+`.pre-commit-config.yaml` declares one local hook, `no-co-authors`, which runs
+`scripts/no-co-authors.sh` on the message file at the `commit-msg` stage. Any
+`Co-authored-by:` trailer is rejected, including the spaced `co-authored-by :`
+form and indented or lowercase variants, and the hook prints the offending line
+number. `Signed-off-by:` and ordinary prose are unaffected. The script is plain
+POSIX shell and can be called directly, which is what CI does:
+
+```bash
+printf 'subject\n\nCo-Authored-By: A <a@example.com>\n' > /tmp/message
+scripts/no-co-authors.sh /tmp/message   # exits 1 and names the line
+```
+
+### Keep prek out of the fixtures
+
+prek discovers nested `.pre-commit-config.yaml` files in workspace mode, and
+`tests/fixtures/` holds deliberately varied hook configurations (compliant,
+legacy, broken) whose hooks must never run here. `.prekignore` excludes that
+tree from project discovery. Discovery is cached: after editing `.prekignore`,
+run `prek list --refresh` before committing again, or prek keeps scanning the
+fixtures.
+
+### CI
+
+`.github/workflows/hooks.yml` runs two jobs on `main` pushes and on pull
+requests:
+
+* `prek` runs `prek run --all-files --show-diff-on-failure` through
+  `j178/prek-action`, so machine-side hooks cannot be bypassed with
+  `--no-verify`, an uninstalled hook or an edit made in the web UI.
+* That job also applies `scripts/no-co-authors.sh` to the commit messages
+  introduced by the run: `origin/<base_ref>..HEAD` for pull requests,
+  `before..sha` for pushes, and the whole history when a force push leaves the
+  previous tip unavailable. GitHub never runs a `commit-msg` hook for pushed
+  commits, so this step is what enforces the rule on the server.
+* `cargo` runs `cargo fmt --check`,
+  `cargo clippy --all-targets -- -D warnings` and `cargo test`.
+
+Local equivalent of the CI checks:
+
+```bash
+prek run --all-files
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
 ## Architecture
 
 ```
@@ -399,6 +455,9 @@ monorepo are discovered too, and their report records the enclosing project
   and without executing project code. Repositories with a v4 index, partial
   clones or object alternates cannot be filtered: those projects are kept and a
   note is printed with `--verbose`.
+* The CI commit-message guard only inspects the commits introduced by each run;
+  messages already merged are not rewritten, and purging them from history is a
+  manual `filter-branch`/`filter-repo` step.
 * Inline suppressions apply to findings that carry a file location. File-less
   findings (a missing hook, a missing tool) are handled with a baseline.
 * Hook/CI parity compares a fixed list of common lint, format and type tools,
