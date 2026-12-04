@@ -135,8 +135,12 @@ fn install_hint(hook: &str) -> String {
 /// (`.git` file + `commondir`) and `core.hooksPath`.
 pub fn hooks_dir(root: &Path) -> Option<PathBuf> {
     let common = git_common_dir(root)?;
+    let git_dir = find_git_dir(root)?;
 
-    if let Some(hooks_path) = read_core_hooks_path(&common.join("config")) {
+    // A worktree's `config.worktree` overrides the shared repository config.
+    let hooks_path = read_core_hooks_path(&git_dir.join("config.worktree"))
+        .or_else(|| read_core_hooks_path(&common.join("config")));
+    if let Some(hooks_path) = hooks_path {
         let path = PathBuf::from(hooks_path);
         return Some(if path.is_absolute() {
             path

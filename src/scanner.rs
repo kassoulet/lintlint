@@ -116,7 +116,12 @@ pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Resul
     for entry in walker.build() {
         let entry = match entry {
             Ok(entry) => entry,
-            Err(_) => continue,
+            // A directory that cannot be read is reported rather than silently
+            // skipped; the rest of the tree is still scanned.
+            Err(err) => {
+                eprintln!("warning: {err}");
+                continue;
+            }
         };
         if !entry
             .file_type()

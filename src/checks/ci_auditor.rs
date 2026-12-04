@@ -1,6 +1,6 @@
 //! CI workflow auditing: presence, triggers, steps and branch filters.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -531,6 +531,9 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
 
         if ci.forbid_untrusted_expressions {
             let mut reported: BTreeSet<Option<usize>> = BTreeSet::new();
+            // The same script can appear in several jobs; each occurrence maps
+            // to its own line instead of all of them collapsing onto the first.
+            let mut seen: HashMap<String, usize> = HashMap::new();
             for script in run_scripts(document) {
                 for line in script.lines() {
                     if !UNTRUSTED_CONTEXTS
@@ -539,7 +542,10 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
                     {
                         continue;
                     }
-                    let number = line_of(&workflow.raw, line.trim());
+                    let needle = line.trim().to_string();
+                    let occurrence = seen.entry(needle.clone()).or_insert(0);
+                    let number = nth_line_of(&workflow.raw, &needle, *occurrence);
+                    *occurrence += 1;
                     if !reported.insert(number) {
                         continue;
                     }
@@ -688,6 +694,18 @@ fn run_scripts(document: &Value) -> Vec<String> {
             if let Some(Value::String(script)) = get(step, "run") {
                 scripts.push(script.clone());
             }
+            // `actions/github-script` executes its `script:` input, where an
+            // interpolated event context is just as dangerous as in `run:`.
+            let uses = get(step, "uses")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if uses.starts_with("actions/github-script") {
+                if let Some(Value::String(script)) =
+                    get(step, "with").and_then(|with| get(with, "script"))
+                {
+                    scripts.push(script.clone());
+                }
+            }
         }
     }
     scripts
@@ -783,6 +801,16 @@ fn line_of(contents: &str, needle: &str) -> Option<usize> {
         .lines()
         .position(|line| line.contains(needle))
         .map(|index| index + 1)
+}
+
+/// Line of the `occurrence`-th line containing `needle`, counting from zero.
+fn nth_line_of(contents: &str, needle: &str, occurrence: usize) -> Option<usize> {
+    contents
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains(needle))
+        .nth(occurrence)
+        .map(|(index, _)| index + 1)
 }
 
 fn dedup(violations: Vec<Violation>) -> Vec<Violation> {

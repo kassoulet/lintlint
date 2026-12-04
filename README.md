@@ -488,8 +488,10 @@ monorepo are discovered too, and their report records the enclosing project
   that far (`HEAD~5` in a two-commit repository) keeps the project.
 * A sub-project of a monorepo inherits the enclosing repository root and its
   workspace lockfile (`Cargo.lock`, `uv.lock`), so a member crate is not asked
-  to run `git init` or to commit a second lockfile. CI, hook configuration and
-  `.gitignore` are still read from the sub-project's own directory.
+  to run `git init` or to commit a second lockfile. CI and hook configuration
+  are still read from the sub-project's own directory; a workspace member also
+  accepts the workspace root's `.gitignore`, and only a repository root is asked
+  to have one.
 * The CI commit-message guard only inspects the commits introduced by each run;
   messages already merged are not rewritten, and purging them from history is a
   manual `filter-branch`/`filter-repo` step.

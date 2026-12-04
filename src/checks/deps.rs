@@ -426,6 +426,13 @@ fn workspace_members(
     root: &Path,
     workspace: &toml::map::Map<String, Value>,
 ) -> Vec<(PathBuf, Value)> {
+    let excludes: Vec<String> = match workspace.get("exclude") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
     let mut directories = Vec::new();
     if let Some(Value::Array(members)) = workspace.get("members") {
         for member in members {
@@ -435,6 +442,10 @@ fn workspace_members(
             directories.extend(expand_member(root, pattern));
         }
     }
+    directories.retain(|directory| match directory.strip_prefix(root) {
+        Ok(relative) => !is_excluded(relative, &excludes),
+        Err(_) => true,
+    });
 
     let mut documents = Vec::new();
     for directory in directories {
@@ -446,34 +457,80 @@ fn workspace_members(
 }
 
 fn expand_member(root: &Path, pattern: &str) -> Vec<PathBuf> {
-    let Some((prefix, suffix)) = pattern.split_once('*') else {
-        let candidate = root.join(pattern);
-        return if candidate.join("Cargo.toml").is_file() {
-            vec![candidate]
-        } else {
-            Vec::new()
-        };
-    };
+    expand_pattern(root, pattern)
+        .into_iter()
+        .filter(|directory| directory.join("Cargo.toml").is_file())
+        .collect()
+}
 
-    let base = root.join(prefix.trim_end_matches('/'));
-    let suffix = suffix.trim_start_matches('/');
-    let Ok(entries) = fs::read_dir(&base) else {
-        return Vec::new();
-    };
-
-    let mut directories = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
+/// Expand a Cargo member pattern one path component at a time, so several
+/// wildcards (`crates/*/tools`) and recursive `**` both work.
+fn expand_pattern(root: &Path, pattern: &str) -> Vec<PathBuf> {
+    let mut matches = vec![root.to_path_buf()];
+    for component in pattern
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+    {
+        let mut next = Vec::new();
+        for base in matches {
+            if component == "**" {
+                collect_directories(&base, 4, &mut next);
+            } else if component.contains(['*', '?', '[']) {
+                let Ok(entries) = fs::read_dir(&base) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if glob_match(component, &name) && entry.path().is_dir() {
+                        next.push(entry.path());
+                    }
+                }
+            } else {
+                let path = base.join(component);
+                if path.is_dir() {
+                    next.push(path);
+                }
+            }
         }
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !suffix.is_empty() && !glob_match(suffix, &name) {
-            continue;
+        matches = next;
+        if matches.is_empty() {
+            break;
         }
-        directories.push(path);
     }
-    directories
+    matches
+}
+
+fn collect_directories(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth == 0 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        if entry.file_name().to_string_lossy() == ".git" {
+            continue;
+        }
+        out.push(entry.path());
+        collect_directories(&entry.path(), depth - 1, out);
+    }
+}
+
+/// Whether a member path is covered by `workspace.exclude`. Excluding a
+/// directory also excludes everything below it.
+fn is_excluded(relative: &Path, excludes: &[String]) -> bool {
+    let ancestors: Vec<String> = relative
+        .ancestors()
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .collect();
+    excludes.iter().any(|pattern| {
+        let pattern = pattern.trim().trim_end_matches('/');
+        !pattern.is_empty() && ancestors.iter().any(|path| glob_match(pattern, path))
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -582,6 +639,35 @@ fn read_json(path: &Path) -> Option<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::{cargo_spec_is_loose, dep_version, python_requirement_is_loose, requirement_name};
+
+    #[test]
+    fn member_globs_span_segments_and_honor_excludes() {
+        let dir = tempfile::tempdir().unwrap();
+        for path in ["crates/tools/a", "crates/tools/b", "crates/skip/c"] {
+            std::fs::create_dir_all(dir.path().join(path)).unwrap();
+            std::fs::write(
+                dir.path().join(path).join("Cargo.toml"),
+                "[package]\nname = \"member\"\n",
+            )
+            .unwrap();
+        }
+        let workspace: toml::Value =
+            "[workspace]\nmembers = [\"crates/*/*\"]\nexclude = [\"crates/skip\"]\n"
+                .parse()
+                .unwrap();
+        let table = workspace.get("workspace").unwrap().as_table().unwrap();
+        let mut members: Vec<String> = super::workspace_members(dir.path(), table)
+            .into_iter()
+            .map(|(path, _)| {
+                path.strip_prefix(dir.path())
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        members.sort();
+        assert_eq!(members, vec!["crates/tools/a", "crates/tools/b"]);
+    }
 
     #[test]
     fn loose_cargo_specs() {

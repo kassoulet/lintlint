@@ -15,6 +15,7 @@ use std::time::UNIX_EPOCH;
 
 use flate2::read::ZlibDecoder;
 use ignore::WalkBuilder;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use sha1::{Digest, Sha1};
 
 use crate::config::{Result, Settings};
@@ -35,6 +36,9 @@ pub fn filter(
     let mut selected = Vec::new();
     let mut notes = Vec::new();
     let mut known = 0usize;
+    // One object store and one tree walk per repository: a monorepo with many
+    // projects reads each pack and walks each tree once, not once per project.
+    let mut states: HashMap<PathBuf, RepoState> = HashMap::new();
 
     for project in projects {
         let Some(repo) = Repo::find(&project.root) else {
@@ -45,10 +49,13 @@ pub fn filter(
             selected.push(project);
             continue;
         };
+        let state = states
+            .entry(repo.common.clone())
+            .or_insert_with(|| RepoState::new(&repo.common));
 
         let mut keep = true;
         if dirty_only {
-            match repo.dirty(&project.root, settings) {
+            match repo.dirty(&project.root, settings, state) {
                 Some(true) => {}
                 Some(false) => keep = false,
                 None => notes.push(format!(
@@ -59,7 +66,7 @@ pub fn filter(
         }
         if keep {
             if let Some(reference) = since {
-                match repo.changed_since(&project.root, reference, settings) {
+                match repo.changed_since(&project.root, reference, settings, state) {
                     Some(true) => {
                         known += 1;
                     }
@@ -70,7 +77,7 @@ pub fn filter(
                     None => {
                         // A ref that resolves but cannot be walked far enough
                         // (HEAD~5 in a two-commit repository) is not an error.
-                        if repo.ref_known(reference) {
+                        if repo.ref_known(reference, state) {
                             known += 1;
                         }
                         notes.push(format!(
@@ -101,6 +108,37 @@ pub fn filter(
         projects: selected,
         notes,
     })
+}
+
+/// Per-repository caches shared by every project inside it.
+struct RepoState {
+    store: Store,
+    trees: HashMap<String, HashMap<String, String>>,
+}
+
+impl RepoState {
+    fn new(common: &Path) -> Self {
+        Self {
+            store: Store::open(common),
+            trees: HashMap::new(),
+        }
+    }
+
+    /// `path -> blob sha` for the tree of `reference`, walked once per run.
+    fn tree(&mut self, repo: &Repo, reference: &str) -> Option<&HashMap<String, String>> {
+        if !self.trees.contains_key(reference) {
+            let commit = repo.resolve(&mut self.store, reference)?;
+            let (kind, body) = self.store.object(&commit)?;
+            if kind != "commit" {
+                return None;
+            }
+            let tree = commit_tree(&body)?;
+            let mut files = HashMap::new();
+            self.store.walk_tree(&tree, "", &mut files)?;
+            self.trees.insert(reference.to_string(), files);
+        }
+        self.trees.get(reference)
+    }
 }
 
 struct Repo {
@@ -159,7 +197,7 @@ impl Repo {
     }
 
     /// Whether the working tree under `project` differs from the index.
-    fn dirty(&self, project: &Path, settings: &Settings) -> Option<bool> {
+    fn dirty(&self, project: &Path, settings: &Settings, state: &mut RepoState) -> Option<bool> {
         let entries = read_index(&self.git_dir.join("index"))?;
         let tracked: HashSet<String> = entries.iter().map(|entry| entry.path.clone()).collect();
         let prefix = self.prefix(project)?;
@@ -183,7 +221,7 @@ impl Repo {
             }
         }
 
-        if untracked(project, settings)
+        if untracked(project, settings, self)
             .iter()
             .any(|path| !tracked.contains(&key(&prefix, path)))
         {
@@ -192,11 +230,11 @@ impl Repo {
 
         // A staged change matches the index, so it is invisible above: compare
         // the index blobs with the HEAD tree instead.
-        self.staged(&entries, &prefix)
+        self.staged(&entries, &prefix, state)
     }
 
     /// Whether the index under `prefix` differs from the `HEAD` tree.
-    fn staged(&self, entries: &[IndexEntry], prefix: &str) -> Option<bool> {
+    fn staged(&self, entries: &[IndexEntry], prefix: &str, state: &mut RepoState) -> Option<bool> {
         let head = fs::read_to_string(self.git_dir.join("HEAD")).ok()?;
         let head = head.trim();
         let head_sha = match head.strip_prefix("ref:") {
@@ -204,19 +242,13 @@ impl Repo {
             None if is_sha(head) => Some(head.to_ascii_lowercase()),
             None => None,
         };
-        let Some(sha) = head_sha else {
+        if head_sha.is_none() {
             // No commit yet: everything in the index is a staged addition.
             return Some(entries.iter().any(|entry| under(&entry.path, prefix)));
-        };
-
-        let mut store = Store::open(&self.common);
-        let (kind, body) = store.object(&sha)?;
-        if kind != "commit" {
-            return None;
         }
-        let tree = commit_tree(&body)?;
-        let mut files: HashMap<String, String> = HashMap::new();
-        store.walk_tree(&tree, "", &mut files)?;
+
+        // `HEAD` was just resolved above, so the cached walk is reused.
+        let files = state.tree(self, "HEAD")?;
 
         let tracked: HashSet<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
         for entry in entries {
@@ -237,20 +269,17 @@ impl Repo {
 
     /// Whether the working tree under `project` differs from the tree of
     /// `reference`.
-    fn changed_since(&self, project: &Path, reference: &str, settings: &Settings) -> Option<bool> {
-        let mut store = Store::open(&self.common);
-        let commit = self.resolve(&mut store, reference)?;
-        let (kind, body) = store.object(&commit)?;
-        if kind != "commit" {
-            return None;
-        }
-        let tree = commit_tree(&body)?;
-
-        let mut files: HashMap<String, String> = HashMap::new();
-        store.walk_tree(&tree, "", &mut files)?;
+    fn changed_since(
+        &self,
+        project: &Path,
+        reference: &str,
+        settings: &Settings,
+        state: &mut RepoState,
+    ) -> Option<bool> {
+        let files = state.tree(self, reference)?;
 
         let prefix = self.prefix(project)?;
-        for (path, sha) in &files {
+        for (path, sha) in files {
             if !under(path, &prefix) {
                 continue;
             }
@@ -263,17 +292,16 @@ impl Repo {
         }
 
         Some(
-            untracked(project, settings)
+            untracked(project, settings, self)
                 .iter()
                 .any(|path| !files.contains_key(&key(&prefix, path))),
         )
     }
 
     /// Whether the base ref of `reference` exists in this repository.
-    fn ref_known(&self, reference: &str) -> bool {
+    fn ref_known(&self, reference: &str, state: &mut RepoState) -> bool {
         let (base, _) = split_revision(reference.trim());
-        let mut store = Store::open(&self.common);
-        self.peel(&mut store, base).is_some()
+        self.peel(&mut state.store, base).is_some()
     }
 
     fn resolve(&self, store: &mut Store, reference: &str) -> Option<String> {
@@ -386,8 +414,13 @@ fn commit_time(body: &[u8]) -> Option<i64> {
 }
 
 /// Files inside `project` that the index does not know about.
-fn untracked(project: &Path, settings: &Settings) -> Vec<String> {
+///
+/// `.git/info/exclude` applies repository-wide, so its rules are matched from
+/// the repository root even when the walk starts at a sub-project.
+fn untracked(project: &Path, settings: &Settings, repo: &Repo) -> Vec<String> {
     let ignores = ignore_set(settings);
+    let exclude = info_exclude(repo);
+    let work = repo.work.clone();
     let mut builder = WalkBuilder::new(project);
     builder
         .hidden(false)
@@ -401,6 +434,12 @@ fn untracked(project: &Path, settings: &Settings) -> Vec<String> {
     let walker = builder.filter_entry(move |entry| {
         if entry.depth() == 0 {
             return true;
+        }
+        if let (Some(matcher), Ok(relative)) = (&exclude, entry.path().strip_prefix(&work)) {
+            let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+            if matcher.matched(relative, is_dir).is_ignore() {
+                return false;
+            }
         }
         match entry.file_name().to_str() {
             Some(name) => !ignores.contains(name),
@@ -423,6 +462,19 @@ fn untracked(project: &Path, settings: &Settings) -> Vec<String> {
         }
     }
     paths
+}
+
+fn info_exclude(repo: &Repo) -> Option<Gitignore> {
+    let path = repo.common.join("info").join("exclude");
+    if !path.is_file() {
+        return None;
+    }
+    let mut builder = GitignoreBuilder::new(&repo.work);
+    // `add` reports the error as `Some`, so a successful add returns `None`.
+    if builder.add(&path).is_some() {
+        return None;
+    }
+    builder.build().ok()
 }
 
 struct IndexEntry {

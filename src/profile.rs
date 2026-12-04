@@ -235,37 +235,40 @@ mod tests {
 
     #[test]
     fn catch_all_profile_matches_everything() {
-        let empty = tempfile_stub("catch_all");
-        assert!(matches(&empty, &profile(&[], &[])));
+        let empty = tempfile::tempdir().unwrap();
+        assert!(matches(empty.path(), &profile(&[], &[])));
     }
 
     #[test]
     fn detect_all_requires_every_marker() {
-        let dir = tempfile_stub("detect_all");
-        std::fs::write(dir.join("pyproject.toml"), "").unwrap();
-        assert!(matches(&dir, &profile(&["pyproject.toml"], &[])));
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pyproject.toml"), "").unwrap();
+        assert!(matches(dir.path(), &profile(&["pyproject.toml"], &[])));
         assert!(!matches(
-            &dir,
+            dir.path(),
             &profile(&["pyproject.toml", "Cargo.toml"], &[])
         ));
     }
 
     #[test]
     fn detect_any_requires_one_marker() {
-        let dir = tempfile_stub("detect_any");
-        std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
         assert!(matches(
-            &dir,
+            dir.path(),
             &profile(&[], &["rust-toolchain.toml", "Cargo.toml"])
         ));
-        assert!(!matches(&dir, &profile(&[], &["rust-toolchain.toml"])));
+        assert!(!matches(
+            dir.path(),
+            &profile(&[], &["rust-toolchain.toml"])
+        ));
     }
 
     #[test]
     fn higher_score_wins() {
-        let dir = tempfile_stub("score");
-        std::fs::write(dir.join("pyproject.toml"), "").unwrap();
-        std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pyproject.toml"), "").unwrap();
+        std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
         let mut profiles = BTreeMap::new();
         profiles.insert("python".to_string(), profile(&["pyproject.toml"], &[]));
         profiles.insert(
@@ -273,19 +276,8 @@ mod tests {
             profile(&["pyproject.toml", "Cargo.toml"], &[]),
         );
         assert_eq!(
-            detect(&dir, &profiles).map(|(name, _)| name),
+            detect(dir.path(), &profiles).map(|(name, _)| name),
             Some("python_rs")
         );
-    }
-
-    fn tempfile_stub(label: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "lintlint-test-{label}-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
     }
 }

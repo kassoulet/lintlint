@@ -563,6 +563,24 @@ detect_all = ["Cargo.toml"]
         git(&["commit", "-qm", "one"], &repo);
     }
 
+    // `.git/info/exclude` is repository metadata, not a tracked file: a
+    // matching file must not count as an untracked change.
+    let excluded = dir.path().join("excluded");
+    write(
+        &excluded.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        &excluded.join("src/lib.rs"),
+        "pub fn version() -> u8 { 1 }\n",
+    );
+    git(&["init", "-q"], &excluded);
+    git(&["add", "."], &excluded);
+    git(&["commit", "-qm", "one"], &excluded);
+    git(&["commit", "--allow-empty", "-qm", "two"], &excluded);
+    write(&excluded.join(".git/info/exclude"), "*.log\n");
+    write(&excluded.join("debug.log"), "noise\n");
+
     let clean = dir.path().join("clean");
     write(&clean.join("src/lib.rs"), "pub fn version() -> u8 { 22 }\n");
     git(&["add", "."], &clean);
@@ -603,7 +621,49 @@ detect_all = ["Cargo.toml"]
         dir.path(),
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(root_names(&report).len(), 3);
+    assert_eq!(root_names(&report).len(), 4);
+}
+
+#[test]
+fn github_script_inputs_are_checked_for_untrusted_interpolation() {
+    let dir = workspace_with(CI_SECURITY_CONFIG);
+    let repo = dir.path().join("scripted");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"scripted\"\n",
+    );
+    write(
+        &repo.join(".github/workflows/comment.yml"),
+        r#"on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: console.log("${{ github.event.pull_request.title }}")
+"#,
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let checks: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .collect();
+    assert!(checks.contains(&"ci_injection"), "checks: {checks:?}");
 }
 
 const CI_SECURITY_CONFIG: &str = r#"
