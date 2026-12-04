@@ -64,6 +64,9 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
                 None => String::new(),
             }
         )?;
+        if let Some(mode) = project.sha_pin_mode {
+            writeln!(out, "  SHA pins: {}", mode.human())?;
+        }
 
         for (violation, lines) in grouped_violations(project) {
             let mut rendered = violation.render();

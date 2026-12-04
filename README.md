@@ -417,11 +417,13 @@ Target: /home/user/projects (2 projects scanned)
 
 --------------------------------------------------------------------------------
 [FAIL] /home/user/projects/web-engine (Profile: python-rs)
+  SHA pins: version tag or commit SHA
   ✗ Forbidden tool detected: "black" (.pre-commit-config.yaml:14)
   ✗ Missing required tool: "ty" not referenced in configuration
   ✗ Git hook missing: .git/hooks/pre-commit is not installed (run `pre-commit install`)
 
 [PASS] /home/user/projects/telemetry-pipeline (Profile: python-rs)
+  SHA pins: version tag or commit SHA
   ✓ All 12 checks passed (hooks active, uv/ruff/ty/cargo clippy/cargo fmt enforced)
 
 --------------------------------------------------------------------------------

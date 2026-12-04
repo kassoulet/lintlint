@@ -42,6 +42,65 @@ fn write(path: &Path, contents: &str) {
     fs::write(path, contents).unwrap();
 }
 
+/// Validate the subset of JSON Schema used by the report schema. Keeping this
+/// local avoids a validator dependency while still exercising required,
+/// optional, typed and enum fields against real scan output.
+fn validate_schema(value: &Value, schema: &Value, path: &str) {
+    if let Some(constant) = schema.get("const") {
+        assert_eq!(value, constant, "{path}: expected const {constant}");
+    }
+    if let Some(options) = schema.get("enum").and_then(Value::as_array) {
+        assert!(
+            options.contains(value),
+            "{path}: {value} is not one of {options:?}"
+        );
+    }
+    if let Some(required) = schema.get("required").and_then(Value::as_array) {
+        let object = value
+            .as_object()
+            .unwrap_or_else(|| panic!("{path}: required fields need an object"));
+        for key in required {
+            let key = key.as_str().unwrap();
+            assert!(
+                object.contains_key(key),
+                "{path}: missing required field {key}"
+            );
+        }
+    }
+    if let Some(kind) = schema.get("type").and_then(Value::as_str) {
+        let matches = match kind {
+            "object" => value.is_object(),
+            "array" => value.is_array(),
+            "string" => value.is_string(),
+            "integer" => value.as_i64().is_some(),
+            "boolean" => value.is_boolean(),
+            other => panic!("{path}: unsupported schema type {other}"),
+        };
+        assert!(matches, "{path}: expected {kind}, got {value}");
+    }
+    if let Some(minimum) = schema.get("minimum").and_then(Value::as_i64) {
+        assert!(
+            value.as_i64().is_some_and(|number| number >= minimum),
+            "{path}: {value} is below minimum {minimum}"
+        );
+    }
+    if let (Some(object), Some(properties)) = (
+        value.as_object(),
+        schema.get("properties").and_then(Value::as_object),
+    ) {
+        for (key, child) in object {
+            if let Some(child_schema) = properties.get(key) {
+                validate_schema(child, child_schema, &format!("{path}.{key}"));
+            }
+        }
+    }
+    if let (Some(items), Some(item_schema)) = (value.as_array(), schema.get("items")) {
+        for (index, item) in items.iter().enumerate() {
+            validate_schema(item, item_schema, &format!("{path}[{index}]"));
+        }
+    }
+}
+
 fn set_executable(path: &Path) {
     #[cfg(unix)]
     {
@@ -505,6 +564,22 @@ detect_all = ["pyproject.toml"]
             .is_some_and(|message| message.contains("not pinned to a commit SHA")
                 && message.contains("actions/checkout@v4")),
         "report: {report}"
+    );
+
+    let output = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("SHA pins: version tag or commit SHA"),
+        "stdout: {stdout}"
+    );
+    let output = run(
+        &["scan", ".", "--only", "parity", "--require-sha-pins"],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("SHA pins: full commit SHA only"),
+        "stdout: {stdout}"
     );
 }
 
@@ -2095,6 +2170,57 @@ fn json_schema_is_available() {
         schema["properties"]["schema_version"]["const"].as_u64(),
         Some(1)
     );
+}
+
+#[test]
+fn schema_accepts_reports_with_optional_fields_omitted() {
+    const CONFIG: &str = r#"
+[profiles.minimal]
+detect_all = ["pyproject.toml"]
+
+[profiles.minimal.checks]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("app/pyproject.toml"),
+        "[project]\nname = \"app\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    for optional in [
+        "description",
+        "parent",
+        "suppressed",
+        "detail",
+        "violations",
+        "fixes",
+    ] {
+        assert!(
+            project.get(optional).is_none(),
+            "{optional} should be omitted: {report}"
+        );
+    }
+
+    let output = run(&["scan", ".", "--json-schema"], dir.path());
+    let schema: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project_schema = &schema["properties"]["projects"]["items"];
+    let required = project_schema["required"].as_array().unwrap();
+    assert!(
+        !required.iter().any(|field| field == "sha_pin_mode"),
+        "sha_pin_mode must stay optional: {required:?}"
+    );
+    validate_schema(&report, &schema, "$");
+
+    // A consumer that does not know the newer optional field must still accept
+    // the older document shape.
+    let mut older = report.clone();
+    older["projects"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("sha_pin_mode");
+    validate_schema(&older, &schema, "$");
 }
 
 #[test]

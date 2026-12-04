@@ -92,6 +92,15 @@ pub enum ShaPinMode {
     FullSha,
 }
 
+impl ShaPinMode {
+    pub fn human(self) -> &'static str {
+        match self {
+            Self::TagOrSha => "version tag or commit SHA",
+            Self::FullSha => "full commit SHA only",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectReport {
     pub root: String,
