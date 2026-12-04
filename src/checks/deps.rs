@@ -3,6 +3,7 @@
 //! The checks are purely static: manifests are parsed with `toml`/`serde_json`
 //! and lockfiles are only checked for existence and git tracking.
 
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -178,7 +179,7 @@ fn cargo_declares_dependencies(root: &Path) -> bool {
     };
     if cargo_dep_tables(&document)
         .iter()
-        .any(|table| !table.is_empty())
+        .any(|(_, table)| !table.is_empty())
     {
         return true;
     }
@@ -190,7 +191,7 @@ fn cargo_declares_dependencies(root: &Path) -> bool {
         .any(|(_, member)| {
             cargo_dep_tables(member)
                 .iter()
-                .any(|table| !table.is_empty())
+                .any(|(_, table)| !table.is_empty())
         })
 }
 
@@ -225,12 +226,18 @@ fn check_wildcards(root: &Path) -> Vec<Violation> {
 
     if let Ok(contents) = fs::read_to_string(root.join("Cargo.toml")) {
         if let Ok(document) = contents.parse::<Value>() {
-            for table in cargo_dep_tables(&document) {
+            // One dependency declared in several sections (for example
+            // `[dependencies]` and `[dev-dependencies]`) is one requirement.
+            let mut reported = BTreeSet::new();
+            for (section, table) in cargo_dep_tables(&document) {
                 for (name, value) in table {
                     let Some(spec) = dep_version(value) else {
                         continue;
                     };
                     if !cargo_spec_is_loose(&spec) {
+                        continue;
+                    }
+                    if !reported.insert((name.clone(), spec.clone())) {
                         continue;
                     }
                     let violation = Violation::new(
@@ -241,7 +248,14 @@ fn check_wildcards(root: &Path) -> Vec<Violation> {
                         ),
                     )
                     .with_hint("pin a version or a bounded range, e.g. \"1.2\" or \">=1.2,<2\"");
-                    violations.push(located("Cargo.toml", &contents, name, violation));
+                    violations.push(
+                        match declaration_line(&contents, &section, name)
+                            .or_else(|| line_of(&contents, name))
+                        {
+                            Some(line) => violation.with_file_line("Cargo.toml", line),
+                            None => violation.with_file("Cargo.toml"),
+                        },
+                    );
                 }
             }
         }
@@ -249,18 +263,34 @@ fn check_wildcards(root: &Path) -> Vec<Violation> {
 
     if let Ok(contents) = fs::read_to_string(root.join("pyproject.toml")) {
         if let Ok(document) = contents.parse::<Value>() {
+            let mut reported = BTreeSet::new();
+            let mut next_line: HashMap<String, usize> = HashMap::new();
             for requirement in python_requirements(&document) {
+                let name = requirement_name(&requirement);
+                // Requirements of one name are matched to their declarations
+                // in file order, so a second specifier points at its own line.
+                let occurrence = next_line.entry(name.clone()).or_insert(0);
+                let index = *occurrence;
+                *occurrence += 1;
+
                 if !python_requirement_is_loose(&requirement) {
                     continue;
                 }
-                let name = requirement_name(&requirement);
+                // The same requirement in several groups (for example `dev`
+                // and `test`) is one finding, not one per group.
+                if !reported.insert(requirement.clone()) {
+                    continue;
+                }
                 let violation = Violation::new(
                     "wildcard_deps",
                     Severity::Warn,
                     format!("Dependency \"{name}\" is not pinned: \"{requirement}\""),
                 )
                 .with_hint("pin the requirement to a bounded specifier");
-                violations.push(located("pyproject.toml", &contents, &name, violation));
+                violations.push(match nth_line_of(&contents, &name, index) {
+                    Some(line) => violation.with_file_line("pyproject.toml", line),
+                    None => violation.with_file("pyproject.toml"),
+                });
             }
         }
     }
@@ -337,7 +367,7 @@ fn check_workspace(root: &Path) -> Vec<Violation> {
             .to_string();
         let manifest = format!("{relative}/Cargo.toml");
 
-        for table in cargo_dep_tables(&member) {
+        for (_, table) in cargo_dep_tables(&member) {
             for (name, value) in table {
                 let Some(workspace_value) = workspace_dependencies.get(name) else {
                     continue;
@@ -395,26 +425,28 @@ fn dep_version(value: &Value) -> Option<String> {
     }
 }
 
-fn cargo_dep_tables(document: &Value) -> Vec<&toml::map::Map<String, Value>> {
+/// Dependency tables with the section path that holds them, so a finding can
+/// be pointed at its own declaration.
+fn cargo_dep_tables(document: &Value) -> Vec<(String, &toml::map::Map<String, Value>)> {
     let mut tables = Vec::new();
     for name in CARGO_DEP_TABLES {
         if let Some(Value::Table(table)) = document.get(*name) {
-            tables.push(table);
+            tables.push(((*name).to_string(), table));
         }
     }
     if let Some(Value::Table(workspace)) = document.get("workspace") {
         if let Some(Value::Table(table)) = workspace.get("dependencies") {
-            tables.push(table);
+            tables.push(("workspace.dependencies".to_string(), table));
         }
     }
     if let Some(Value::Table(targets)) = document.get("target") {
-        for target in targets.values() {
+        for (target_name, target) in targets {
             let Value::Table(target) = target else {
                 continue;
             };
             for name in CARGO_DEP_TABLES {
                 if let Some(Value::Table(table)) = target.get(*name) {
-                    tables.push(table);
+                    tables.push((format!("target.{target_name}.{name}"), table));
                 }
             }
         }
@@ -612,11 +644,31 @@ fn collect_string_array(value: Option<&Value>, out: &mut Vec<String>) {
     }
 }
 
-fn located(file: &str, contents: &str, needle: &str, violation: Violation) -> Violation {
-    match line_of(contents, needle) {
-        Some(line) => violation.with_file_line(file, line),
-        None => violation.with_file(file),
+/// Line of `name` declared in the table at `section` (a TOML table path such
+/// as `dev-dependencies` or `workspace.dependencies`).
+fn declaration_line(contents: &str, section: &str, name: &str) -> Option<usize> {
+    let mut in_section = false;
+    for (index, line) in contents.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            let header = trimmed
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .replace(['"', '\''], "");
+            in_section = header.trim() == section;
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let Some(rest) = trimmed.strip_prefix(name) else {
+            continue;
+        };
+        if rest.trim_start().starts_with('=') {
+            return Some(index + 1);
+        }
     }
+    None
 }
 
 fn line_of(contents: &str, needle: &str) -> Option<usize> {
@@ -624,6 +676,16 @@ fn line_of(contents: &str, needle: &str) -> Option<usize> {
         .lines()
         .position(|line| line.contains(needle))
         .map(|index| index + 1)
+}
+
+/// Line of the `occurrence`-th line containing `needle`, counting from zero.
+fn nth_line_of(contents: &str, needle: &str, occurrence: usize) -> Option<usize> {
+    contents
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains(needle))
+        .nth(occurrence)
+        .map(|(index, _)| index + 1)
 }
 
 fn read_toml(path: &Path) -> Option<Value> {
@@ -697,6 +759,75 @@ mod tests {
         assert_eq!(requirement_name("ruff>=0.5"), "ruff");
         assert_eq!(requirement_name("uvicorn[standard]==0.30"), "uvicorn");
         assert_eq!(requirement_name("requests^2.31"), "requests");
+    }
+
+    #[test]
+    fn wildcard_findings_point_at_each_declaration() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\n\
+             name = \"demo\"\n\
+             version = \"0.1.0\"\n\
+             \n\
+             [dependencies]\n\
+             serde = \"*\"\n\
+             anyhow = \"*\"\n\
+             \n\
+             [dev-dependencies]\n\
+             serde = \">=0.1\"\n\
+             anyhow = \"*\"\n",
+        )
+        .unwrap();
+
+        let violations = super::check_wildcards(dir.path());
+        let mut found: Vec<(String, Option<usize>)> = violations
+            .iter()
+            .map(|violation| (violation.message.clone(), violation.line))
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "Dependency \"anyhow\" uses an unbounded version specifier: \"*\"".to_string(),
+                    Some(7)
+                ),
+                (
+                    "Dependency \"serde\" uses an unbounded version specifier: \"*\"".to_string(),
+                    Some(6)
+                ),
+                (
+                    "Dependency \"serde\" uses an unbounded version specifier: \">=0.1\""
+                        .to_string(),
+                    Some(10)
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn repeated_python_requirement_is_reported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\n\
+             name = \"demo\"\n\
+             dependencies = [\"requests>=2\"]\n\
+             \n\
+             [dependency-groups]\n\
+             dev = [\"pytest>=8\"]\n\
+             test = [\"pytest>=8\"]\n",
+        )
+        .unwrap();
+
+        let violations = super::check_wildcards(dir.path());
+        assert_eq!(violations.len(), 2, "{violations:?}");
+        let pytest = violations
+            .iter()
+            .find(|violation| violation.message.contains("pytest"))
+            .unwrap();
+        assert_eq!(pytest.line, Some(6));
     }
 
     #[test]
