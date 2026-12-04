@@ -123,6 +123,17 @@ forbid_pull_request_target = true
 forbid_untrusted_expressions = true
 
 # ------------------------------------------------------------------------------
+# PROFILE: legacy Python project
+# ------------------------------------------------------------------------------
+[profiles.python_legacy]
+description = "Legacy Python project using setup.py; migrate to pyproject.toml"
+detect_all = ["setup.py"]
+
+[profiles.python_legacy.checks]
+required_files = ["pyproject.toml"]
+forbidden_files = ["setup.py"]
+
+# ------------------------------------------------------------------------------
 # PROFILE: Python + Rust hybrid (PyO3 / Maturin / WebAssembly)
 # ------------------------------------------------------------------------------
 [profiles.python_rs]

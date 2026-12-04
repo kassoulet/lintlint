@@ -54,18 +54,42 @@ pub fn score(profile: &Profile) -> usize {
     profile.detect_all.len() * 2 + profile.detect_any.len()
 }
 
-/// Pick the highest scoring matching profile; ties are broken by name for
-/// deterministic output.
+/// How many of a profile's required tools appear in `pyproject.toml`.
+///
+/// Several Python profiles share the same marker, so tool coverage is a better
+/// tie-breaker than the profile name: a pyproject that configures black and
+/// pylint should select `python_black`, not whichever name sorts first.
+fn configured_tools(root: &Path, profile: &Profile) -> usize {
+    let Ok(contents) = std::fs::read_to_string(root.join("pyproject.toml")) else {
+        return 0;
+    };
+    let code: Vec<&str> = contents
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect();
+    profile
+        .checks
+        .required_tools
+        .iter()
+        .filter(|tool| {
+            code.iter()
+                .any(|line| crate::checks::token_scanner::line_matches(line, tool))
+        })
+        .count()
+}
+
+/// Pick the highest scoring matching profile; equal marker scores prefer the
+/// profile whose tools are configured, then the name for deterministic output.
 pub fn detect<'a>(
     root: &Path,
     profiles: &'a BTreeMap<String, Profile>,
 ) -> Option<(&'a str, &'a Profile)> {
-    let mut best: Option<(&str, &Profile, usize)> = None;
+    let mut best: Option<(&str, &Profile, (usize, usize))> = None;
     for (name, profile) in profiles {
         if !matches(root, profile) {
             continue;
         }
-        let candidate = score(profile);
+        let candidate = (score(profile), configured_tools(root, profile));
         let replace = match best {
             None => true,
             Some((best_name, _, best_score)) => {

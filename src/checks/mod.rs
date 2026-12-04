@@ -305,6 +305,11 @@ pub fn analyze(
         if suppressed > 0 {
             notes.push(format!("{suppressed} suppressed"));
         }
+        if let Some(workspace) = layout.workspace.as_deref() {
+            if ci_auditor::has_ci(workspace) {
+                notes.push(format!("CI inherited from {}", workspace.display()));
+            }
+        }
         if notes.is_empty() {
             None
         } else {

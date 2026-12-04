@@ -7,7 +7,7 @@
 //! Limits: index format v4 (path compression) and repositories whose objects
 //! cannot be decoded are treated as "unknown", and the project is kept.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -608,10 +608,15 @@ fn tag_target(body: &[u8]) -> Option<String> {
     })
 }
 
+/// Keep the decoded-object cache bounded on large repositories.
+const OBJECT_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
 struct Store {
     common: PathBuf,
     packs: Vec<Pack>,
     cache: HashMap<String, (String, Vec<u8>)>,
+    cache_order: VecDeque<String>,
+    cache_bytes: usize,
 }
 
 impl Store {
@@ -633,6 +638,8 @@ impl Store {
             common: common.to_path_buf(),
             packs,
             cache: HashMap::new(),
+            cache_order: VecDeque::new(),
+            cache_bytes: 0,
         }
     }
 
@@ -688,9 +695,27 @@ impl Store {
             }
         }
         let (kind, body) = found?;
-        self.cache
-            .insert(sha.to_string(), (kind.clone(), body.clone()));
+        self.cache_object(sha, &kind, &body);
         Some((kind, body))
+    }
+
+    fn cache_object(&mut self, sha: &str, kind: &str, body: &[u8]) {
+        let size = kind.len() + body.len();
+        if size > OBJECT_CACHE_BYTES {
+            return;
+        }
+        while self.cache_bytes + size > OBJECT_CACHE_BYTES {
+            let Some(oldest) = self.cache_order.pop_front() else {
+                break;
+            };
+            if let Some((old_kind, old_body)) = self.cache.remove(&oldest) {
+                self.cache_bytes -= old_kind.len() + old_body.len();
+            }
+        }
+        self.cache
+            .insert(sha.to_string(), (kind.to_string(), body.to_vec()));
+        self.cache_order.push_back(sha.to_string());
+        self.cache_bytes += size;
     }
 
     /// Collect `path -> blob sha` for every file of a tree.

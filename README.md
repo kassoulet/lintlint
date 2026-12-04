@@ -90,11 +90,13 @@ Resolution order, first match wins:
 1. `--config <PATH>`;
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
-4. the built-in profiles (`python`, `python_black`, `python_mypy`, `python_rs`,
-   `rust`, `node`, `generic`), see
+4. the built-in profiles (`python`, `python_black`, `python_mypy`,
+   `python_legacy`, `python_rs`, `rust`, `node`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
    require a `pyproject.toml` and forbid `setup.py`; `python` is the uv + ruff +
-   ty variant, while `python_black` and `python_mypy` target those toolchains.
+   ty variant, `python_black` and `python_mypy` target those toolchains, and
+   `python_legacy` finds `setup.py`-only projects and points them at
+   `pyproject.toml`.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
@@ -225,8 +227,11 @@ match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
 `.github/workflows/*.yml` and a few more.
 
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
-once); the highest scoring match wins and ties are resolved by name. A profile
-without detection rules acts as a fallback.
+once); the highest scoring match wins. When marker scores tie, the profile
+whose `required_tools` appear most often in `pyproject.toml` wins, so a project
+configuring black + pylint selects `python_black` instead of the ruff profile;
+remaining ties are resolved by name. A profile without detection rules acts as
+a fallback.
 
 ## Baselines, suppressions and change scoping
 
@@ -531,19 +536,22 @@ monorepo are discovered too, and their report records the enclosing project
   root is asked to have one.
 * Inherited CI satisfies `require_ci` even when no job in the root workflow
   targets that member (`defaults.run.working-directory`, `paths:` filters,
-  `cd`, `-p`/`--package`). Verify the workflow covers each member yourself; the
-  alternative was a false "missing CI" on every monorepo sub-project.
+  `cd`, `-p`/`--package`). A passing member says `CI inherited from <root>` so
+  the credit is visible, but you should still verify that the workflow covers
+  it; the alternative was a false "missing CI" on every monorepo sub-project.
 * `require_installed_hooks` is machine-local and always fails in a CI checkout,
   where hooks are not installed. Use a profile without it in CI, or install the
   hooks before scanning.
-* `--since` reads each pack file whole and keeps every inflated object in a
-  per-repository cache, so memory grows with repository size; a large monorepo
-  pays the pack-reading cost once per repository, not once per sub-project.
+* `--since` reads each pack file whole, though its decoded-object cache is
+  bounded to 16 MiB. Memory still grows with the pack files themselves; a large
+  monorepo pays the pack-reading cost once per repository, not once per
+  sub-project.
 * The CI commit-message guard only inspects the commits introduced by each run;
   messages already merged are not rewritten, and purging them from history is a
   manual `filter-branch`/`filter-repo` step.
-* Inline suppressions apply to findings that carry a file location. File-less
-  findings (a missing hook, a missing tool) are handled with a baseline.
+* Inline suppressions apply to findings that carry a file and line. File-level
+  or file-less findings (a missing hook, tool or CI step) are handled with a
+  baseline; annotations that match no finding are reported as stale.
 * Hook/CI parity compares a fixed list of common lint, format and type tools,
   not arbitrary commands.
 * Toolchain consistency compares concrete versions only: `stable`, `nightly`

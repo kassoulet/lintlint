@@ -1296,6 +1296,74 @@ fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
     }
 }
 
+#[test]
+fn builtin_python_profile_is_selected_from_pyproject_tools() {
+    for (expected, tools) in [
+        ("python", vec!["ruff", "ty"]),
+        ("python_black", vec!["black", "pylint"]),
+        ("python_mypy", vec!["mypy"]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let dependencies: Vec<String> = ["uv"]
+            .iter()
+            .chain(tools.iter())
+            .map(|tool| format!("\"{tool}\""))
+            .collect();
+        let sections: String = tools
+            .iter()
+            .map(|tool| format!("\n[tool.{tool}]\n"))
+            .collect();
+        write(
+            &dir.path().join("pyproject.toml"),
+            &format!(
+                "[project]\nname = \"demo\"\ndependencies = [{}]\n\n[tool.uv]\n{sections}",
+                dependencies.join(", ")
+            ),
+        );
+
+        let output = run(
+            &["scan", ".", "--only", "tokens", "--format", "json"],
+            dir.path(),
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            report["projects"][0]["profile"], expected,
+            "report: {report}"
+        );
+    }
+}
+
+#[test]
+fn legacy_setup_py_only_projects_are_discovered_and_flagged() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("setup.py"),
+        "from setuptools import setup\n\nsetup()\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["profile"], "python_legacy", "report: {report}");
+    let messages: Vec<&str> = project["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["message"].as_str())
+        .collect();
+    assert!(
+        messages.contains(&"Forbidden file exists: setup.py"),
+        "report: {report}"
+    );
+    assert!(
+        messages.contains(&"File missing: pyproject.toml"),
+        "report: {report}"
+    );
+}
+
 const INHERIT_CONFIG: &str = r#"
 [profiles.base]
 required_tools = ["uv", "base-only"]
@@ -2730,6 +2798,20 @@ required_tools = ["cargo clippy"]
     for project in projects {
         assert_eq!(project["status"], "pass", "report: {report}");
     }
+    let member = projects
+        .iter()
+        .find(|project| {
+            project["root"]
+                .as_str()
+                .is_some_and(|root| root.ends_with("/crates/app"))
+        })
+        .expect("member project");
+    assert!(
+        member["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("CI inherited from")),
+        "report: {report}"
+    );
 }
 
 #[test]
