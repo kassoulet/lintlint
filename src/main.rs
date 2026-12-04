@@ -202,9 +202,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
     }
 
     if config.settings.default_profile != "auto"
-        && !config
-            .profiles
-            .contains_key(&config.settings.default_profile)
+        && config.profile(&config.settings.default_profile).is_none()
     {
         return Err(format!(
             "default_profile \"{}\" is not defined in {config_source}",
@@ -214,7 +212,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
     }
 
     if let Some(name) = &args.profile {
-        if !config.profiles.contains_key(name.as_str()) {
+        if config.profile(name).is_none() {
             let available = config
                 .profiles
                 .keys()
@@ -322,15 +320,13 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
 
                 let matched: Option<(String, &Profile)> = match forced_profile {
                     Some(name) => config
-                        .profiles
-                        .get(name.as_str())
-                        .map(|profile| (name.clone(), profile)),
+                        .profile(name)
+                        .map(|(canonical, profile)| (canonical.to_string(), profile)),
                     None => match profile::detect(&project.root, &config.profiles) {
                         Some((name, profile)) => Some((name.to_string(), profile)),
                         None => config
-                            .profiles
-                            .get(&config.settings.default_profile)
-                            .map(|profile| (config.settings.default_profile.clone(), profile)),
+                            .profile(&config.settings.default_profile)
+                            .map(|(canonical, profile)| (canonical.to_string(), profile)),
                     },
                 };
 
@@ -418,9 +414,7 @@ fn load_nested_config(root: &Path) -> Result<Option<Config>> {
     let loaded = config::resolve(Some(&path), root)?;
     let config = loaded.config;
     if config.settings.default_profile != "auto"
-        && !config
-            .profiles
-            .contains_key(&config.settings.default_profile)
+        && config.profile(&config.settings.default_profile).is_none()
     {
         return Err(format!(
             "default_profile \"{}\" is not defined in {}",
@@ -439,7 +433,7 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
     let mut out = std::io::stdout().lock();
 
     if let Some(name) = name {
-        let Some(profile) = config.profiles.get(&name) else {
+        let Some((canonical, profile)) = config.profile(&name) else {
             let available = config
                 .profiles
                 .keys()
@@ -448,7 +442,7 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
                 .join(", ");
             return Err(format!("unknown profile \"{name}\" (available: {available})").into());
         };
-        writeln!(out, "Profile: {name}")?;
+        writeln!(out, "Profile: {canonical}")?;
         writeln!(
             out,
             "  description:  {}",

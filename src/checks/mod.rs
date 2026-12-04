@@ -16,7 +16,7 @@ use clap::ValueEnum;
 
 use crate::baseline;
 use crate::config::{Profile, Settings};
-use crate::report::{ProjectReport, Severity, Status, Violation};
+use crate::report::{ProjectReport, Severity, ShaPinMode, Status, Violation};
 
 /// Check groups selectable with `--only` / `--skip`.
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -347,6 +347,11 @@ pub fn analyze(
     ProjectReport {
         root: crate::report::display_path(root),
         profile: Some(profile_name.to_string()),
+        sha_pin_mode: Some(if checks.require_sha_pins || filter.requires_sha_pins() {
+            ShaPinMode::FullSha
+        } else {
+            ShaPinMode::TagOrSha
+        }),
         description: profile.description.clone(),
         parent: layout.parent.clone(),
         status,

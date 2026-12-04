@@ -84,11 +84,22 @@ impl Violation {
     }
 }
 
+/// Effective action pinning mode for a project report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShaPinMode {
+    TagOrSha,
+    FullSha,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectReport {
     pub root: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// Whether actions accept version tags or require a full commit SHA.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha_pin_mode: Option<ShaPinMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Outer project root this report is nested in, if any.
@@ -118,6 +129,7 @@ impl ProjectReport {
         Self {
             root: display_path(root),
             profile: None,
+            sha_pin_mode: None,
             description: None,
             parent: None,
             status: Status::Skipped,

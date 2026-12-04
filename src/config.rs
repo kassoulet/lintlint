@@ -83,6 +83,25 @@ pub struct Config {
     pub profiles: BTreeMap<String, Profile>,
 }
 
+/// Profile names use hyphens as their canonical separator, and lookups accept
+/// either `-` or `_` through this normalization.
+pub fn normalize_profile_name(name: &str) -> String {
+    name.replace('_', "-")
+}
+
+impl Config {
+    /// Find a profile by its canonical name or the `_` spelling.
+    pub fn profile(&self, name: &str) -> Option<(&str, &Profile)> {
+        if let Some((name, profile)) = self.profiles.get_key_value(name) {
+            return Some((name.as_str(), profile));
+        }
+        let canonical = normalize_profile_name(name);
+        self.profiles
+            .get_key_value(&canonical)
+            .map(|(name, profile)| (name.as_str(), profile))
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Profile {
@@ -383,9 +402,10 @@ fn parse_str(contents: &str, origin: &str) -> Result<Config> {
     let mut value: toml::Value = toml::from_str(contents)
         .map_err(|err| format!("invalid configuration in {origin}: {err}"))?;
     resolve_profiles(&mut value, origin)?;
-    let config: Config = value
+    let mut config: Config = value
         .try_into()
         .map_err(|err| format!("invalid configuration in {origin}: {err}"))?;
+    config.settings.default_profile = normalize_profile_name(&config.settings.default_profile);
     if config.profiles.is_empty() {
         return Err(format!("configuration in {origin} defines no profiles").into());
     }
@@ -399,7 +419,7 @@ fn resolve_profiles(value: &mut toml::Value, origin: &str) -> Result<()> {
     let Some(toml::Value::Table(profiles)) = value.get("profiles") else {
         return Ok(());
     };
-    let profiles = profiles.clone();
+    let profiles = normalize_profile_keys(profiles, origin)?;
     let mut resolved: BTreeMap<String, toml::Value> = BTreeMap::new();
     let mut stack: Vec<String> = Vec::new();
 
@@ -411,6 +431,36 @@ fn resolve_profiles(value: &mut toml::Value, origin: &str) -> Result<()> {
         *table = resolved.into_iter().collect();
     }
     Ok(())
+}
+
+/// Canonicalize every profile key and `extends` reference before inheritance
+/// resolution, so `python_mypy` and `python-mypy` cannot drift apart.
+fn normalize_profile_keys(
+    profiles: &toml::map::Map<String, toml::Value>,
+    origin: &str,
+) -> Result<toml::map::Map<String, toml::Value>> {
+    let mut normalized = toml::map::Map::new();
+    for (name, value) in profiles {
+        let canonical = normalize_profile_name(name);
+        if normalized.contains_key(&canonical) {
+            return Err(format!(
+                "invalid configuration in {origin}: profile \"{name}\" normalizes to \"{canonical}\", which is already defined"
+            )
+            .into());
+        }
+        let mut value = value.clone();
+        if let Some(table) = value.as_table_mut() {
+            if let Some(toml::Value::Array(parents)) = table.get_mut("extends") {
+                for parent in parents.iter_mut() {
+                    if let Some(parent_name) = parent.as_str() {
+                        *parent = toml::Value::String(normalize_profile_name(parent_name));
+                    }
+                }
+            }
+        }
+        normalized.insert(canonical, value);
+    }
+    Ok(normalized)
 }
 
 fn resolve_profile(
@@ -618,5 +668,41 @@ fn string_array(value: Option<&toml::Value>) -> Vec<String> {
             .filter_map(|item| item.as_str().map(str::to_string))
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_separators_are_normalized() {
+        let config = parse_str(
+            r#"
+[settings]
+default_profile = "my_profile"
+
+[profiles.my-profile]
+
+[profiles.child]
+extends = ["my_profile"]
+"#,
+            "test",
+        )
+        .unwrap();
+
+        assert_eq!(config.settings.default_profile, "my-profile");
+        assert!(config.profile("my_profile").is_some());
+        assert!(config.profile("my-profile").is_some());
+        assert_eq!(config.profiles["child"].extends, vec!["my-profile"]);
+    }
+
+    #[test]
+    fn colliding_normalized_profile_names_are_rejected() {
+        let error = parse_str("[profiles.foo_bar]\n\n[profiles.foo-bar]\n", "test").unwrap_err();
+        assert!(
+            error.to_string().contains("normalizes to"),
+            "error: {error}"
+        );
     }
 }

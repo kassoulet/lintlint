@@ -120,7 +120,7 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
     let mut issues = Vec::new();
 
     let default_profile = &config.settings.default_profile;
-    if default_profile != "auto" && !config.profiles.contains_key(default_profile) {
+    if default_profile != "auto" && config.profile(default_profile).is_none() {
         issues.push(ValidationIssue {
             profile: DEFAULT_PROFILE_OWNER.to_string(),
             severity: Severity::Error,
@@ -305,12 +305,12 @@ mod tests {
         let mut profiles = BTreeMap::new();
         profiles.insert("python".to_string(), profile(&["pyproject.toml"], &[]));
         profiles.insert(
-            "python_rs".to_string(),
+            "python-rs".to_string(),
             profile(&["pyproject.toml", "Cargo.toml"], &[]),
         );
         assert_eq!(
             detect(dir.path(), &profiles).map(|(name, _)| name),
-            Some("python_rs")
+            Some("python-rs")
         );
     }
 }

@@ -23,7 +23,7 @@ cargo install --path .
 lintlint scan
 
 # Audit a workspace of repositories with a specific profile
-lintlint scan ~/projects --profile python_rs --format json
+lintlint scan ~/projects --profile python-rs --format json
 
 # Machine readable output for CI
 lintlint scan . --format github --fail-on warn
@@ -55,7 +55,7 @@ lintlint scan . --json-schema
 
 # List the profiles available in the resolved configuration
 lintlint profile list
-lintlint profile list python_rs
+lintlint profile list python-rs
 ```
 
 | Flag | Description |
@@ -93,13 +93,15 @@ Resolution order, first match wins:
 1. `--config <PATH>`;
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
-4. the built-in profiles (`python-fast`, `python-slow`, `python_mypy`,
-   `python_legacy`, `python_rs`, `rust`, `node`, `generic`), see
+4. the built-in profiles (`python-fast`, `python-slow`, `python-mypy`,
+   `python-legacy`, `python-rs`, `rust`, `node`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
    require a `pyproject.toml` and forbid `setup.py`; `python-fast` is the uv +
    ruff + ty variant and the default Python match, `python-slow` is uv + black +
-   pylint, `python_mypy` targets mypy, and `python_legacy` finds `setup.py`-only
-   projects and points them at `pyproject.toml`.
+   pylint, `python-mypy` targets mypy, and `python-legacy` finds `setup.py`-only
+   projects and points them at `pyproject.toml`. Multi-word profile names use
+   hyphens; `_` is accepted as an alias, so `python-mypy` and `python_mypy`
+   resolve to the same profile and reports use the hyphenated spelling.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
@@ -126,13 +128,13 @@ forbidden_tools = ["autopep8"]
 required_files = ["README.md", ".gitignore"]
 forbidden_files = ["setup.py"]
 
-[profiles.python_rs]
+[profiles.python-rs]
 extends = ["base"]                       # inherit rules from one or more profiles
 description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]   # all must be present
 detect_any = []                                  # optional: at least one must be present
 
-[profiles.python_rs.checks]
+[profiles.python-rs.checks]
 require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
@@ -151,29 +153,29 @@ require_suppression_reason = true    # lintlint-ignore annotations need a reason
 require_prek = true                  # prek must be the hook runner, not pre-commit
 check_toolchain_consistency = true   # pins in the repo must match the versions CI installs
 
-[profiles.python_rs.dependencies]
+[profiles.python-rs.dependencies]
 lockfiles = ["uv.lock", "Cargo.lock"]
 advisory_tools = ["cargo audit", "cargo deny"]
 
-[profiles.python_rs.inheritance]
+[profiles.python-rs.inheritance]
 required_tools_mode = "extend"          # append to inherited tools (default: replace)
 forbidden_tools_mode = "extend"         # replace keeps a non-empty child list instead
 forbidden_files_mode = "extend"         # same merge rules for forbidden_files
 
-[profiles.python_rs.remediation]
+[profiles.python-rs.remediation]
 allow_hook_install = true               # --fix may write a hook shim
 allow_gitignore_append = true           # --fix may append ignore entries
 gitignore_entries = [".venv/", "target/", "__pycache__/"]
 allow_templates = false                 # opt in before --fix creates files
 
-[profiles.python_rs.remediation.templates]
+[profiles.python-rs.remediation.templates]
 "README.md" = "# project\n"
 
-[profiles.python_rs.toml_sections]
+[profiles.python-rs.toml_sections]
 "pyproject.toml" = ["tool.ruff", "tool.ty"]
 "Cargo.toml" = ["workspace | package"]   # `|` separates acceptable alternatives
 
-[profiles.python_rs.ci]
+[profiles.python-rs.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["ruff check", "cargo clippy"]
 require_permissions = true               # least-privilege `permissions` block
@@ -352,11 +354,11 @@ required_tools = ["uv"]
 forbidden_tools = ["autopep8"]
 required_files = ["README.md"]
 
-[profiles.python_rs]
+[profiles.python-rs]
 extends = ["base"]
 required_tools = ["ruff", "ty"]
 
-[profiles.python_rs.inheritance]
+[profiles.python-rs.inheritance]
 required_tools_mode = "extend"
 forbidden_tools_mode = "extend"
 ```
@@ -414,12 +416,12 @@ lintlint v0.1.0 - Workspace Audit Report
 Target: /home/user/projects (2 projects scanned)
 
 --------------------------------------------------------------------------------
-[FAIL] /home/user/projects/web-engine (Profile: python_rs)
+[FAIL] /home/user/projects/web-engine (Profile: python-rs)
   ✗ Forbidden tool detected: "black" (.pre-commit-config.yaml:14)
   ✗ Missing required tool: "ty" not referenced in configuration
   ✗ Git hook missing: .git/hooks/pre-commit is not installed (run `pre-commit install`)
 
-[PASS] /home/user/projects/telemetry-pipeline (Profile: python_rs)
+[PASS] /home/user/projects/telemetry-pipeline (Profile: python-rs)
   ✓ All 12 checks passed (hooks active, uv/ruff/ty/cargo clippy/cargo fmt enforced)
 
 --------------------------------------------------------------------------------
@@ -435,7 +437,8 @@ one finding per line so each can be suppressed or baselined separately.
 
 * `json` emits a stable document with `schema_version`, `tool`, `version`,
   `config_source`, `target`, `summary` and one entry per project (with `status`,
-  `profile`, `checks_run`, `violations` carrying `check`, `severity`, `message`,
+  `profile`, `sha_pin_mode` (`tag-or-sha` or `full-sha`), `checks_run`,
+  `violations` carrying `check`, `severity`, `message`,
   optional `file`/`line`/`hint`, and `fixes` when a fix pass ran). Wall-clock
   timing is only printed by the human reporter, so repeated JSON runs over an
   unchanged tree are byte-identical. `--json-schema` prints the schema for

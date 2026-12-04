@@ -71,6 +71,10 @@
         "properties": {
           "root": { "type": "string", "description": "Absolute project path." },
           "profile": { "type": "string" },
+          "sha_pin_mode": {
+            "enum": ["tag-or-sha", "full-sha"],
+            "description": "Effective action pinning: accept version tags and commit SHAs, or require a full commit SHA."
+          },
           "description": { "type": "string" },
           "parent": { "type": "string", "description": "Enclosing project root for monorepo sub-projects." },
           "status": { "enum": ["pass", "warn", "fail", "skipped"] },

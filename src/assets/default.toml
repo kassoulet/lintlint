@@ -88,11 +88,11 @@ forbid_untrusted_expressions = true
 # ------------------------------------------------------------------------------
 # PROFILE: Python with mypy
 # ------------------------------------------------------------------------------
-[profiles.python_mypy]
+[profiles.python-mypy]
 description = "Python project using uv + mypy"
 detect_all = ["pyproject.toml"]
 
-[profiles.python_mypy.checks]
+[profiles.python-mypy.checks]
 require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
@@ -107,13 +107,13 @@ check_ci_hook_parity = true
 check_toolchain_consistency = true
 required_hook_stages = ["pre-commit"]
 
-[profiles.python_mypy.dependencies]
+[profiles.python-mypy.dependencies]
 lockfiles = ["uv.lock"]
 
-[profiles.python_mypy.toml_sections]
+[profiles.python-mypy.toml_sections]
 "pyproject.toml" = ["tool.mypy"]
 
-[profiles.python_mypy.ci]
+[profiles.python-mypy.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["mypy"]
 require_permissions = true
@@ -125,22 +125,22 @@ forbid_untrusted_expressions = true
 # ------------------------------------------------------------------------------
 # PROFILE: legacy Python project
 # ------------------------------------------------------------------------------
-[profiles.python_legacy]
+[profiles.python-legacy]
 description = "Legacy Python project using setup.py; migrate to pyproject.toml"
 detect_all = ["setup.py"]
 
-[profiles.python_legacy.checks]
+[profiles.python-legacy.checks]
 required_files = ["pyproject.toml"]
 forbidden_files = ["setup.py"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: Python + Rust hybrid (PyO3 / Maturin / WebAssembly)
 # ------------------------------------------------------------------------------
-[profiles.python_rs]
+[profiles.python-rs]
 description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]
 
-[profiles.python_rs.checks]
+[profiles.python-rs.checks]
 require_git = true
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
@@ -156,14 +156,14 @@ check_workspace_deps = true
 check_toolchain_consistency = true
 required_hook_stages = ["pre-commit"]
 
-[profiles.python_rs.dependencies]
+[profiles.python-rs.dependencies]
 lockfiles = ["uv.lock", "Cargo.lock"]
 
-[profiles.python_rs.toml_sections]
+[profiles.python-rs.toml_sections]
 "pyproject.toml" = ["tool.ruff", "tool.ty"]
 "Cargo.toml" = ["workspace | package"]
 
-[profiles.python_rs.ci]
+[profiles.python-rs.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["ruff check", "cargo clippy"]
 require_permissions = true

@@ -408,6 +408,7 @@ require_sha_pins = true
         dir.path(),
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["sha_pin_mode"], "full-sha");
     let actions: Vec<&Value> = report["projects"][0]["violations"]
         .as_array()
         .unwrap()
@@ -461,6 +462,7 @@ detect_all = ["pyproject.toml"]
         "stderr: {stderr}"
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["sha_pin_mode"], "tag-or-sha");
     assert!(
         report["projects"][0]["violations"]
             .as_array()
@@ -489,6 +491,7 @@ detect_all = ["pyproject.toml"]
         "stderr: {stderr}"
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["sha_pin_mode"], "full-sha");
     let actions: Vec<&Value> = report["projects"][0]["violations"]
         .as_array()
         .unwrap()
@@ -503,6 +506,30 @@ detect_all = ["pyproject.toml"]
                 && message.contains("actions/checkout@v4")),
         "report: {report}"
     );
+}
+
+#[test]
+fn profile_name_separators_are_interchangeable() {
+    const CONFIG: &str = r#"
+[profiles.my-profile]
+detect_all = ["pyproject.toml"]
+
+[profiles.my-profile.checks]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+
+    let output = run(
+        &["scan", ".", "--profile", "my_profile", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["profile"], "my-profile");
+
+    let output = run(&["profile", "list", "my_profile"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Profile: my-profile"), "stdout: {stdout}");
 }
 
 #[test]
@@ -1425,7 +1452,7 @@ fn maven_build_files_feed_ci_parity() {
 
 #[test]
 fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
-    for (profile, tool) in [("python-slow", "black"), ("python_mypy", "mypy")] {
+    for (profile, tool) in [("python-slow", "black"), ("python-mypy", "mypy")] {
         let dir = tempfile::tempdir().unwrap();
         write(
             &dir.path().join("pyproject.toml"),
@@ -1474,7 +1501,7 @@ fn builtin_python_profile_is_selected_from_pyproject_tools() {
     for (expected, tools) in [
         ("python-fast", vec!["ruff", "ty"]),
         ("python-slow", vec!["black", "pylint"]),
-        ("python_mypy", vec!["mypy"]),
+        ("python-mypy", vec!["mypy"]),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let dependencies: Vec<String> = ["uv"]
@@ -1520,7 +1547,7 @@ fn legacy_setup_py_only_projects_are_discovered_and_flagged() {
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let project = &report["projects"][0];
-    assert_eq!(project["profile"], "python_legacy", "report: {report}");
+    assert_eq!(project["profile"], "python-legacy", "report: {report}");
     let messages: Vec<&str> = project["violations"]
         .as_array()
         .unwrap()
@@ -1963,7 +1990,7 @@ fn builtin_profiles_split_hybrid_and_single_stack_projects() {
             .and_then(|project| project["profile"].as_str())
             .map(str::to_string)
     };
-    assert_eq!(profile_of("/hybrid").as_deref(), Some("python_rs"));
+    assert_eq!(profile_of("/hybrid").as_deref(), Some("python-rs"));
     assert_eq!(profile_of("/py").as_deref(), Some("python-fast"));
     assert_eq!(profile_of("/rust").as_deref(), Some("rust"));
     assert!(
