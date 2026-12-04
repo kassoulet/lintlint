@@ -1961,3 +1961,251 @@ required_tools_mode = "clear"
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("required:     -"), "stdout: {stdout}");
 }
+
+#[test]
+fn a_missing_gitignore_is_reported_once() {
+    const CONFIG: &str = r#"
+[profiles.plain]
+detect_all = ["pyproject.toml"]
+
+[profiles.plain.checks]
+required_files = [".gitignore"]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("app/pyproject.toml"),
+        "[project]\nname = \"app\"\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let violations = report["projects"][0]["violations"].as_array().unwrap();
+    let gitignore: Vec<&Value> = violations
+        .iter()
+        .filter(|violation| {
+            violation["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(".gitignore"))
+        })
+        .collect();
+    assert_eq!(gitignore.len(), 1, "report: {report}");
+    assert_eq!(gitignore[0]["check"], "required_files", "report: {report}");
+}
+
+#[test]
+fn a_nested_project_reports_its_own_stray_files() {
+    const CONFIG: &str = r#"
+[profiles.any]
+detect_any = ["Cargo.toml", "pyproject.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    write(
+        &dir.path().join("outer/Cargo.toml"),
+        "[package]\nname = \"outer\"\nversion = \"0.1.0\"\n",
+    );
+    write(&dir.path().join("outer/.gitignore"), "/target\n");
+    write(
+        &dir.path().join("outer/child/pyproject.toml"),
+        "[project]\nname = \"child\"\n",
+    );
+    write(
+        &dir.path().join("outer/child/.gitignore"),
+        ".venv/\n__pycache__/\n*.pyc\n",
+    );
+    write(&dir.path().join("outer/child/.DS_Store"), "junk\n");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    let strays = |root: &str| -> usize {
+        let project = projects
+            .iter()
+            .find(|project| project["root"].as_str().unwrap().ends_with(root))
+            .unwrap_or_else(|| panic!("missing project {root}: {report}"));
+        let violations = project["violations"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        violations
+            .iter()
+            .filter(|violation| {
+                violation["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("stray"))
+            })
+            .count()
+    };
+    assert_eq!(strays("/outer/child"), 1, "report: {report}");
+    assert_eq!(strays("/outer"), 0, "report: {report}");
+}
+
+#[test]
+fn required_steps_match_commands_not_step_names() {
+    const CONFIG: &str = r#"
+[profiles.ci]
+detect_all = ["pyproject.toml"]
+
+[profiles.ci.ci]
+required_steps = ["cargo clippy"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+    let workflow = |command: &str| {
+        format!(
+            "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - name: cargo clippy\n        run: {command}\n"
+        )
+    };
+
+    // A step *named* after the tool does not run it.
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        &workflow("echo skip"),
+    );
+    let named_only = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&named_only.stdout);
+    assert_eq!(named_only.status.code(), Some(1), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Missing required CI step: \"cargo clippy\""),
+        "stdout: {stdout}"
+    );
+
+    // The command itself does.
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        &workflow("cargo clippy --all-targets"),
+    );
+    let runs = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&runs.stdout);
+    assert_eq!(runs.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        !stdout.contains("Missing required CI step"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn reusable_workflows_must_be_pinned() {
+    const CONFIG: &str = r#"
+[profiles.ci]
+detect_all = ["pyproject.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"app\"\n");
+    let workflow = |reference: &str| {
+        format!(
+            "on: push\njobs:\n  shared:\n    uses: org/repo/.github/workflows/lint.yml@{reference}\n"
+        )
+    };
+
+    write(&repo.join(".github/workflows/ci.yml"), &workflow("main"));
+    let floating = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&floating.stdout);
+    assert_eq!(floating.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains(
+            "Reusable workflow is not pinned: \"org/repo/.github/workflows/lint.yml@main\""
+        ),
+        "stdout: {stdout}"
+    );
+
+    write(&repo.join(".github/workflows/ci.yml"), &workflow("v2.1.0"));
+    let pinned = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&pinned.stdout);
+    assert_eq!(pinned.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        !stdout.contains("Reusable workflow is not pinned"),
+        "stdout: {stdout}"
+    );
+
+    // The same reference in two jobs must report each line once, not the
+    // first line twice.
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on: push\njobs:\n  first:\n    uses: org/repo/.github/workflows/lint.yml@main\n  second:\n    uses: org/repo/.github/workflows/lint.yml@main\n",
+    );
+    let repeated = run(
+        &["scan", ".", "--only", "parity", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&repeated.stdout).unwrap();
+    let lines: Vec<u64> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|violation| {
+            violation["message"]
+                .as_str()
+                .is_some_and(|message| message.starts_with("Reusable workflow is not pinned"))
+        })
+        .filter_map(|violation| violation["line"].as_u64())
+        .collect();
+    assert_eq!(lines.len(), 2, "report: {report}");
+    assert_ne!(lines[0], lines[1], "report: {report}");
+}
+
+#[test]
+fn an_explicit_config_overrides_nested_configs() {
+    const ROOT: &str = r#"
+[profiles.outer]
+detect_all = ["outer.txt"]
+"#;
+    const NESTED: &str = r#"
+[profiles.inner]
+detect_all = ["Cargo.toml"]
+
+[profiles.inner.checks]
+required_files = ["INNER.md"]
+"#;
+    const EXPLICIT: &str = r#"
+[profiles.explicit]
+detect_any = ["outer.txt", "Cargo.toml"]
+
+[profiles.explicit.checks]
+required_files = ["EXPLICIT.md"]
+"#;
+    let dir = workspace_with(ROOT);
+    write(&dir.path().join("explicit.toml"), EXPLICIT);
+    write(&dir.path().join("outer.txt"), "");
+    write(
+        &dir.path().join("inner/Cargo.toml"),
+        "[package]\nname = \"inner\"\nversion = \"0.1.0\"\n",
+    );
+    write(&dir.path().join("inner/INNER.md"), "# inner\n");
+    write(&dir.path().join("inner/.lintlint.toml"), NESTED);
+
+    let output = run(
+        &["scan", ".", "--config", "explicit.toml", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    let inner = projects
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/inner"))
+        .expect("inner project");
+    assert_eq!(inner["profile"], "explicit", "report: {report}");
+    let messages: Vec<&str> = inner["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["message"].as_str())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("EXPLICIT.md")),
+        "report: {report}"
+    );
+    assert!(
+        !messages.iter().any(|message| message.contains("INNER.md")),
+        "report: {report}"
+    );
+}

@@ -10,7 +10,7 @@ pub mod token_scanner;
 pub mod toml_sections;
 pub mod toolchain;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 
@@ -45,9 +45,17 @@ impl Filter {
     }
 }
 
+/// Where a project sits in the scanned tree.
+pub struct Layout<'a> {
+    /// Outer project root, if this project is nested in another one.
+    pub parent: Option<String>,
+    /// Project roots nested inside this one, which report their own findings.
+    pub nested: &'a [PathBuf],
+}
+
 pub fn analyze(
     root: &Path,
-    parent: Option<String>,
+    layout: &Layout,
     profile_name: &str,
     profile: &Profile,
     settings: &Settings,
@@ -183,8 +191,19 @@ pub fn analyze(
     }
 
     if filter.allows(Category::Hygiene) {
+        // `required_files` already reports a missing `.gitignore` with a
+        // clearer message, so hygiene does not repeat it in that case.
+        let gitignore_required = checks
+            .required_files
+            .iter()
+            .any(|file| file.trim() == ".gitignore");
         checks_run += 1;
-        violations.extend(hygiene::check(root, settings));
+        violations.extend(hygiene::check(
+            root,
+            settings,
+            layout.nested,
+            gitignore_required,
+        ));
     }
 
     sort(&mut violations);
@@ -237,7 +256,7 @@ pub fn analyze(
         root: crate::report::display_path(root),
         profile: Some(profile_name.to_string()),
         description: profile.description.clone(),
-        parent,
+        parent: layout.parent.clone(),
         status,
         checks_run,
         suppressed,

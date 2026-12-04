@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_yaml::Value;
 
 use crate::checks::git_hook;
+use crate::checks::token_scanner::line_matches;
 use crate::config::CiChecks;
 use crate::report::{Severity, Violation};
 
@@ -297,19 +298,14 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
         return Vec::new();
     }
 
-    let mut steps: Vec<String> = Vec::new();
+    let mut commands: Vec<String> = Vec::new();
     for source in &sources {
-        steps.extend(source.commands());
+        commands.extend(source.commands());
     }
-    let mut haystack = steps.join("\n").to_ascii_lowercase();
     // CI that runs the hook manager also runs every configured hook, so a
     // required step such as "cargo clippy" is satisfied by the hook entry.
-    if crate::checks::parity::runs_hook_manager(&steps) {
-        let hooks = crate::checks::parity::hook_commands(root).join("\n");
-        if !hooks.is_empty() {
-            haystack.push('\n');
-            haystack.push_str(&hooks.to_ascii_lowercase());
-        }
+    if crate::checks::parity::runs_hook_manager(&commands) {
+        commands.extend(crate::checks::parity::hook_commands(root));
     }
     let fallback = sources
         .first()
@@ -318,8 +314,7 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
 
     let mut violations = Vec::new();
     for step in required {
-        let needle = step.to_ascii_lowercase();
-        if haystack.contains(&needle) {
+        if commands.iter().any(|command| runs_command(command, step)) {
             continue;
         }
 
@@ -330,7 +325,7 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
         {
             for (index, line) in source.raw.lines().enumerate() {
                 let trimmed = line.trim_start();
-                if trimmed.starts_with('#') && trimmed.to_ascii_lowercase().contains(&needle) {
+                if trimmed.starts_with('#') && line_matches(trimmed, step) {
                     commented = Some((source.rel.clone(), index + 1));
                     break;
                 }
@@ -357,6 +352,13 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
         });
     }
     violations
+}
+
+/// Whether a CI command actually runs `step`, matched as whole words per line.
+/// A step merely *named* after the tool, or a similar command such as
+/// `ruff-format`, does not satisfy the requirement.
+fn runs_command(command: &str, step: &str) -> bool {
+    command.lines().any(|line| line_matches(line, step))
 }
 
 /// Warn when a workflow filters on branches that no local ref contains.
@@ -880,7 +882,9 @@ pub(crate) fn job_steps(doc: &Value) -> Vec<String> {
             continue;
         };
         for step in list {
-            for key in ["run", "name", "uses"] {
+            // Step `name` values are labels, not commands: a step named after
+            // a tool does not run it.
+            for key in ["run", "uses"] {
                 if let Some(Value::String(text)) = get(step, key) {
                     steps.push(text.clone());
                 }

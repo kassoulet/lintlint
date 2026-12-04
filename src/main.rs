@@ -262,6 +262,20 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
             .collect::<Result<_>>()?
     };
 
+    // Nested project roots, so a parent does not report their findings twice.
+    let nested_roots: Vec<Vec<PathBuf>> = projects
+        .iter()
+        .map(|project| {
+            projects
+                .iter()
+                .filter(|candidate| {
+                    candidate.root != project.root && candidate.root.starts_with(&project.root)
+                })
+                .map(|candidate| candidate.root.clone())
+                .collect()
+        })
+        .collect();
+
     let forced_profile = args.profile.as_ref();
     let verbose = args.verbose;
     let plan_fixes = args.fix || args.dry_run;
@@ -275,7 +289,8 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
         projects
             .par_iter()
             .zip(nested_configs.par_iter())
-            .map(|(project, nested)| {
+            .zip(nested_roots.par_iter())
+            .map(|((project, nested), nested_roots)| {
                 // A project with its own configuration uses its profiles,
                 // default profile and settings (path exclusions still come
                 // from the workspace config, which drove traversal).
@@ -306,7 +321,10 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                         }
                         checks::analyze(
                             &project.root,
-                            parent,
+                            &checks::Layout {
+                                parent,
+                                nested: nested_roots,
+                            },
                             &name,
                             profile,
                             &config.settings,

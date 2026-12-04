@@ -1,6 +1,6 @@
 //! Hook/CI parity, action pinning and hook stage coverage.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
@@ -201,7 +201,13 @@ pub fn check_actions(root: &Path) -> Vec<Violation> {
             continue;
         };
 
+        // Repeated references (`uses: actions/checkout@v4` in two jobs) must
+        // each point at their own line instead of all collapsing onto the
+        // first one, which reported the same finding twice.
+        let mut occurrences = Occurrences::default();
+
         for uses in action_refs(document) {
+            let line = occurrences.line(&workflow.raw, &uses);
             if let Some((action, major)) = action_major(&uses) {
                 if let Some((_, deprecated)) = DEPRECATED_ACTION_MAJORS
                     .iter()
@@ -216,7 +222,7 @@ pub fn check_actions(root: &Path) -> Vec<Violation> {
                             ),
                         )
                         .with_file(workflow.rel.clone());
-                        if let Some(line) = line_of(&workflow.raw, &uses) {
+                        if let Some(line) = line {
                             violation = violation.with_file_line(workflow.rel.clone(), line);
                         }
                         violations.push(violation);
@@ -224,22 +230,31 @@ pub fn check_actions(root: &Path) -> Vec<Violation> {
                 }
             }
 
-            if !action_is_unpinned(&uses) {
-                continue;
+            if action_is_unpinned(&uses) {
+                violations.push(unpinned_violation(
+                    &workflow.rel,
+                    &uses,
+                    "Third-party action",
+                    line,
+                ));
             }
-            let mut violation = Violation::new(
-                "ci_actions",
-                Severity::Warn,
-                format!("Third-party action is not pinned: \"{uses}\" (use a version tag or a commit SHA)"),
-            )
-            .with_file(workflow.rel.clone());
-            if let Some(line) = line_of(&workflow.raw, &uses) {
-                violation = violation.with_file_line(workflow.rel.clone(), line);
+        }
+
+        // Reusable workflows (`jobs.<id>.uses`) are pinned the same way.
+        for uses in reusable_workflow_refs(document) {
+            let line = occurrences.line(&workflow.raw, &uses);
+            if action_is_unpinned(&uses) {
+                violations.push(unpinned_violation(
+                    &workflow.rel,
+                    &uses,
+                    "Reusable workflow",
+                    line,
+                ));
             }
-            violations.push(violation);
         }
 
         for label in runner_labels(document) {
+            let line = occurrences.line(&workflow.raw, &label);
             if !DEPRECATED_RUNNERS.contains(&label.as_str()) {
                 continue;
             }
@@ -249,7 +264,7 @@ pub fn check_actions(root: &Path) -> Vec<Violation> {
                 format!("Deprecated runner label: \"{label}\" (migrate to a supported runner)"),
             )
             .with_file(workflow.rel.clone());
-            if let Some(line) = line_of(&workflow.raw, &label) {
+            if let Some(line) = line {
                 violation = violation.with_file_line(workflow.rel.clone(), line);
             }
             violations.push(violation);
@@ -485,6 +500,52 @@ fn action_refs(document: &Value) -> Vec<String> {
     refs
 }
 
+/// A finding for a `uses:` reference that is not pinned to an immutable ref.
+fn unpinned_violation(rel: &str, uses: &str, label: &str, line: Option<usize>) -> Violation {
+    let violation = Violation::new(
+        "ci_actions",
+        Severity::Warn,
+        format!("{label} is not pinned: \"{uses}\" (use a version tag or a commit SHA)"),
+    )
+    .with_file(rel.to_string());
+    match line {
+        Some(line) => violation.with_file_line(rel.to_string(), line),
+        None => violation,
+    }
+}
+
+/// Hands out successive line numbers for repeated references.
+#[derive(Default)]
+struct Occurrences(HashMap<String, usize>);
+
+impl Occurrences {
+    fn line(&mut self, raw: &str, needle: &str) -> Option<usize> {
+        let seen = self.0.entry(needle.to_string()).or_default();
+        let line = raw
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| line.contains(needle))
+            .map(|(index, _)| index + 1)
+            .nth(*seen);
+        *seen += 1;
+        line
+    }
+}
+
+/// Reusable workflow references, which are `uses:` on the job itself.
+fn reusable_workflow_refs(document: &Value) -> Vec<String> {
+    let mut refs = Vec::new();
+    let Some(Value::Mapping(jobs)) = get(document, "jobs") else {
+        return refs;
+    };
+    for (_, job) in jobs {
+        if let Some(Value::String(text)) = get(job, "uses") {
+            refs.push(text.clone());
+        }
+    }
+    refs
+}
+
 /// The action name and major version of a pinned `uses:` reference.
 fn action_major(uses: &str) -> Option<(&str, u64)> {
     let (action, reference) = uses.trim().rsplit_once('@')?;
@@ -546,13 +607,6 @@ fn runner_labels(document: &Value) -> Vec<String> {
         }
     }
     labels
-}
-
-fn line_of(contents: &str, needle: &str) -> Option<usize> {
-    contents
-        .lines()
-        .position(|line| line.contains(needle))
-        .map(|index| index + 1)
 }
 
 #[cfg(test)]

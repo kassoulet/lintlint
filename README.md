@@ -188,7 +188,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
-| `ci.required_steps` | error | Step appears in a GitHub `run`/`name`/`uses`, a GitLab job script or a CircleCI `run` step; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too |
+| `ci.required_steps` | error | Step appears as a whole-word command in a GitHub `run`/`uses`, a GitLab job script or a CircleCI `run` step, so a step merely *named* after the tool does not count; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
 | `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; an ignored lockfile is a warning |
 | `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
@@ -197,7 +197,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
 | `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions, GitLab CI or CircleCI; Maven/Gradle plugins count when CI runs the build tool) |
 | `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory |
-| action & runner hygiene | warn | GitHub Actions are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged |
+| action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
 | `ci_permissions` | warn | Workflows declare a least-privilege `permissions` block at workflow or job level (`require_permissions`) |
 | `ci_pull_request_target` | error | `pull_request_target` workflows never read the pull request head (`forbid_pull_request_target`) |

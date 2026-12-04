@@ -1,6 +1,6 @@
 //! Repository hygiene: ignore entries and stray temporary files.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -13,7 +13,12 @@ const STRAY_NAMES: &[&str] = &[".DS_Store", "Thumbs.db", ".directory"];
 const STRAY_SUFFIXES: &[&str] = &[".pyc", ".pyo", ".orig", ".rej", ".swp", ".swo", ".tmp"];
 const MAX_STRAYS: usize = 20;
 
-pub fn check(root: &Path, settings: &Settings) -> Vec<Violation> {
+pub fn check(
+    root: &Path,
+    settings: &Settings,
+    nested_roots: &[PathBuf],
+    gitignore_required: bool,
+) -> Vec<Violation> {
     let mut violations = Vec::new();
 
     // Sample paths, not patterns: the entry counts when the sample is ignored,
@@ -49,15 +54,17 @@ pub fn check(root: &Path, settings: &Settings) -> Vec<Violation> {
             }
         }
         None => {
-            violations.push(Violation::new(
-                "hygiene",
-                Severity::Warn,
-                ".gitignore is missing (build artefacts and caches should be ignored)",
-            ));
+            if !gitignore_required {
+                violations.push(Violation::new(
+                    "hygiene",
+                    Severity::Warn,
+                    ".gitignore is missing (build artefacts and caches should be ignored)",
+                ));
+            }
         }
     }
 
-    let strays = find_strays(root, settings);
+    let strays = find_strays(root, settings, nested_roots);
     if let Some(first) = strays.first() {
         violations.push(Violation::new(
             "hygiene",
@@ -124,7 +131,7 @@ pub fn entry_sample(entry: &str) -> String {
     }
 }
 
-fn find_strays(root: &Path, settings: &Settings) -> Vec<String> {
+fn find_strays(root: &Path, settings: &Settings, nested_roots: &[PathBuf]) -> Vec<String> {
     let ignores = ignore_set(settings);
     let mut builder = WalkBuilder::new(root);
     builder
@@ -136,9 +143,16 @@ fn find_strays(root: &Path, settings: &Settings) -> Vec<String> {
         .git_exclude(false)
         .max_depth(Some(4));
 
+    // `filter_entry` requires a `'static` closure, so the roots are cloned.
+    let nested: Vec<PathBuf> = nested_roots.to_vec();
     let walker = builder.filter_entry(move |entry| {
         if entry.depth() == 0 {
             return true;
+        }
+        // A nested project reports its own strays; repeating them here would
+        // report the same files once per enclosing project.
+        if nested.iter().any(|root| entry.path() == root.as_path()) {
+            return false;
         }
         match entry.file_name().to_str() {
             Some(name) => !ignores.contains(name),
