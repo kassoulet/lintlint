@@ -13,7 +13,7 @@ if [ -z "$message" ] || [ ! -f "$message" ]; then
     exit 1
 fi
 
-if grep -nEi '^[[:space:]]*co-authored-by:' "$message"; then
+if grep -nEi '^[[:space:]]*co-authored-by[[:space:]]*:' "$message"; then
     echo "no-co-authors: co-author trailers are not allowed in this repository" >&2
     exit 1
 fi

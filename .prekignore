@@ -1,0 +1,4 @@
+# The fixture trees are lintlint inputs, not prek projects: their hook
+# configurations are deliberately varied (legacy, broken, compliant) and their
+# hooks must never run here.
+tests/fixtures/
