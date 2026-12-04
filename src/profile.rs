@@ -182,6 +182,15 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
             }
         }
 
+        for file in &profile.checks.forbidden_files {
+            if file.starts_with('/') || file.contains("..") {
+                push(
+                    Severity::Error,
+                    format!("forbidden file \"{file}\" escapes the project root"),
+                );
+            }
+        }
+
         let remediation = &profile.remediation;
         for entry in &remediation.gitignore_entries {
             if entry.trim().is_empty() {

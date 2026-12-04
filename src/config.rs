@@ -119,6 +119,8 @@ pub struct Checks {
     pub forbidden_tools: Vec<String>,
     /// Files that must exist relative to the project root.
     pub required_files: Vec<String>,
+    /// Files that must not exist relative to the project root.
+    pub forbidden_files: Vec<String>,
     /// Lockfiles implied by the manifests must exist and must not be ignored.
     pub require_lockfile: bool,
     /// Compare the tools configured for hooks with the tools run in CI.
@@ -216,6 +218,7 @@ pub struct Inheritance {
     pub required_tools_mode: MergeMode,
     pub forbidden_tools_mode: MergeMode,
     pub required_files_mode: MergeMode,
+    pub forbidden_files_mode: MergeMode,
     pub advisory_tools_mode: MergeMode,
 }
 
@@ -225,6 +228,7 @@ impl Inheritance {
             "required_tools" => self.required_tools_mode,
             "forbidden_tools" => self.forbidden_tools_mode,
             "required_files" => self.required_files_mode,
+            "forbidden_files" => self.forbidden_files_mode,
             "advisory_tools" => self.advisory_tools_mode,
             _ => MergeMode::Replace,
         }
@@ -466,7 +470,12 @@ fn normalize_profile(profile: &mut toml::map::Map<String, toml::Value>) {
         Some(toml::Value::Table(table)) => table,
         _ => toml::map::Map::new(),
     };
-    for key in ["required_tools", "forbidden_tools", "required_files"] {
+    for key in [
+        "required_tools",
+        "forbidden_tools",
+        "required_files",
+        "forbidden_files",
+    ] {
         if let Some(value) = profile.remove(key) {
             match checks.get_mut(key) {
                 // Both spellings may be present; keep every entry instead of
@@ -535,6 +544,7 @@ fn read_modes(
             "required_tools_mode" => modes.required_tools_mode = mode,
             "forbidden_tools_mode" => modes.forbidden_tools_mode = mode,
             "required_files_mode" => modes.required_files_mode = mode,
+            "forbidden_files_mode" => modes.forbidden_files_mode = mode,
             "advisory_tools_mode" => modes.advisory_tools_mode = mode,
             other => {
                 return Err(format!(

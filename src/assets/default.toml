@@ -26,6 +26,7 @@ require_ci = true
 required_tools = ["uv", "ruff", "ty"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
 required_files = [".gitignore"]
+forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
 check_ci_hook_parity = true
@@ -48,6 +49,80 @@ forbid_pull_request_target = true
 forbid_untrusted_expressions = true
 
 # ------------------------------------------------------------------------------
+# PROFILE: Python with black + pylint
+# ------------------------------------------------------------------------------
+[profiles.python_black]
+description = "Python project using uv + black + pylint"
+detect_all = ["pyproject.toml"]
+
+[profiles.python_black.checks]
+require_git = true
+require_pre_commit_config = true
+require_installed_hooks = ["pre-commit"]
+require_ci = true
+required_tools = ["uv", "black", "pylint"]
+forbidden_tools = ["ruff", "ty", "flake8", "autopep8"]
+required_files = [".gitignore"]
+forbidden_files = ["setup.py"]
+require_lockfile = true
+forbid_wildcard_deps = true
+check_ci_hook_parity = true
+check_toolchain_consistency = true
+required_hook_stages = ["pre-commit"]
+
+[profiles.python_black.dependencies]
+lockfiles = ["uv.lock"]
+
+[profiles.python_black.toml_sections]
+"pyproject.toml" = ["tool.black"]
+
+[profiles.python_black.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["black", "pylint"]
+require_permissions = true
+require_timeout_minutes = true
+require_concurrency = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true
+
+# ------------------------------------------------------------------------------
+# PROFILE: Python with mypy
+# ------------------------------------------------------------------------------
+[profiles.python_mypy]
+description = "Python project using uv + mypy"
+detect_all = ["pyproject.toml"]
+
+[profiles.python_mypy.checks]
+require_git = true
+require_pre_commit_config = true
+require_installed_hooks = ["pre-commit"]
+require_ci = true
+required_tools = ["uv", "mypy"]
+forbidden_tools = ["flake8", "autopep8"]
+required_files = [".gitignore"]
+forbidden_files = ["setup.py"]
+require_lockfile = true
+forbid_wildcard_deps = true
+check_ci_hook_parity = true
+check_toolchain_consistency = true
+required_hook_stages = ["pre-commit"]
+
+[profiles.python_mypy.dependencies]
+lockfiles = ["uv.lock"]
+
+[profiles.python_mypy.toml_sections]
+"pyproject.toml" = ["tool.mypy"]
+
+[profiles.python_mypy.ci]
+required_workflow_triggers = ["push", "pull_request"]
+required_steps = ["mypy"]
+require_permissions = true
+require_timeout_minutes = true
+require_concurrency = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true
+
+# ------------------------------------------------------------------------------
 # PROFILE: Python + Rust hybrid (PyO3 / Maturin / WebAssembly)
 # ------------------------------------------------------------------------------
 [profiles.python_rs]
@@ -62,6 +137,7 @@ require_ci = true
 required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
 required_files = ["README.md", "LICENSE", ".gitignore"]
+forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
 check_ci_hook_parity = true

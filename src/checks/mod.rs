@@ -184,6 +184,20 @@ pub fn analyze(
             }
         }
 
+        for file in &checks.forbidden_files {
+            checks_run += 1;
+            if root.join(file).exists() {
+                violations.push(
+                    Violation::new(
+                        "forbidden_files",
+                        Severity::Error,
+                        format!("Forbidden file exists: {file}"),
+                    )
+                    .with_hint(format!("remove {file}")),
+                );
+            }
+        }
+
         for file in &checks.required_files {
             checks_run += 1;
             // A `.gitignore` belongs to a git repository root. Do not ask

@@ -90,8 +90,11 @@ Resolution order, first match wins:
 1. `--config <PATH>`;
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
-4. the built-in profiles (`python`, `python_rs`, `rust`, `node`, `generic`), see
-   [`src/assets/default.toml`](src/assets/default.toml).
+4. the built-in profiles (`python`, `python_black`, `python_mypy`, `python_rs`,
+   `rust`, `node`, `generic`), see
+   [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
+   require a `pyproject.toml` and forbid `setup.py`; `python` is the uv + ruff +
+   ty variant, while `python_black` and `python_mypy` target those toolchains.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
@@ -116,6 +119,7 @@ info = 1
 required_tools = ["uv"]
 forbidden_tools = ["autopep8"]
 required_files = ["README.md", ".gitignore"]
+forbidden_files = ["setup.py"]
 
 [profiles.python_rs]
 extends = ["base"]                       # inherit rules from one or more profiles
@@ -131,6 +135,7 @@ require_ci = true
 required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
 required_files = ["README.md", "LICENSE", ".gitignore"]
+forbidden_files = ["setup.py"]
 require_lockfile = true              # lockfiles implied by the manifests must exist
 forbid_wildcard_deps = true          # reject `*`, `>=0.0.0` and bare requirements
 check_workspace_deps = true          # cargo members must inherit workspace deps
@@ -147,6 +152,7 @@ advisory_tools = ["cargo audit", "cargo deny"]
 [profiles.python_rs.inheritance]
 required_tools_mode = "extend"          # append to inherited tools (default: replace)
 forbidden_tools_mode = "extend"         # replace keeps a non-empty child list instead
+forbidden_files_mode = "extend"         # same merge rules for forbidden_files
 
 [profiles.python_rs.remediation]
 allow_hook_install = true               # --fix may write a hook shim
@@ -185,6 +191,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `required_tools` | error | Token appears in a scanned configuration file; a workspace member also counts tools referenced at the workspace root |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
 | `required_files` | warn | File exists relative to the project root; `.gitignore` is only required at the repository root, since nested projects and workspace members share the root's file |
+| `forbidden_files` | error | File does not exist relative to the project root; the Python profiles use this to ban `setup.py` in favour of `pyproject.toml` |
 | `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count, and a workspace member also accepts entries from the workspace root's `.gitignore`; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
@@ -289,7 +296,7 @@ suppressions keep working across releases.
 | Area | Rule IDs |
 | --- | --- |
 | Repository and hooks | `git`, `pre_commit_config`, `git_hook`, `prek_config`, `prek_runner`, `hook_stage` |
-| Tools and files | `required_tools`, `forbidden_tools`, `required_files`, `toml_sections`, `hygiene` |
+| Tools and files | `required_tools`, `forbidden_tools`, `required_files`, `forbidden_files`, `toml_sections`, `hygiene` |
 | Dependencies | `lockfile`, `wildcard_deps`, `advisory`, `workspace_deps` |
 | CI | `ci`, `ci_workflow`, `ci_triggers`, `ci_steps`, `ci_branches`, `ci_matrix`, `ci_actions`, `ci_permissions`, `ci_concurrency`, `ci_timeout`, `ci_continue_on_error`, `ci_injection`, `ci_pull_request_target` |
 | Cross-checks | `parity`, `toolchain` |

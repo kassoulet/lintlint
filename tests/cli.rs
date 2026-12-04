@@ -1250,6 +1250,52 @@ fn maven_build_files_feed_ci_parity() {
     );
 }
 
+#[test]
+fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
+    for (profile, tool) in [("python_black", "black"), ("python_mypy", "mypy")] {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            &dir.path().join("pyproject.toml"),
+            &format!(
+                "[project]\nname = \"demo\"\ndependencies = [\"uv\", \"{tool}\"]\n\n[tool.uv]\n\n[tool.{tool}]\n"
+            ),
+        );
+        write(
+            &dir.path().join("setup.py"),
+            "from setuptools import setup\n\nsetup()\n",
+        );
+
+        let output = run(
+            &[
+                "scan",
+                ".",
+                "--profile",
+                profile,
+                "--only",
+                "tokens",
+                "--format",
+                "json",
+            ],
+            dir.path(),
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            report["projects"][0]["profile"], profile,
+            "report: {report}"
+        );
+        let forbidden = report["projects"][0]["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|violation| violation["check"] == "forbidden_files")
+            .unwrap_or_else(|| panic!("missing setup.py finding for {profile}: {report}"));
+        assert_eq!(
+            forbidden["message"], "Forbidden file exists: setup.py",
+            "report: {report}"
+        );
+    }
+}
+
 const INHERIT_CONFIG: &str = r#"
 [profiles.base]
 required_tools = ["uv", "base-only"]

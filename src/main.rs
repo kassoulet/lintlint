@@ -504,6 +504,11 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
         )?;
         writeln!(
             out,
+            "  forbidden files: {}",
+            join_or(&profile.checks.forbidden_files)
+        )?;
+        writeln!(
+            out,
             "  lockfiles:    {}",
             join_or(&profile.dependencies.lockfiles)
         )?;
