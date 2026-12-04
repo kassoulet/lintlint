@@ -506,6 +506,56 @@ require_suppression_reason = true
 }
 
 #[test]
+fn stale_annotations_are_reported() {
+    const CONFIG: &str = r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.checks]
+forbidden_tools = ["black"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n# lintlint-ignore: forbidden_tools -- removed the dependency\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let stale = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|violation| violation["check"] == "suppression")
+        .expect("missing stale annotation warning");
+    assert!(
+        stale["message"]
+            .as_str()
+            .unwrap()
+            .contains("Stale lintlint-ignore annotation"),
+        "report: {report}"
+    );
+    assert_eq!(stale["line"], 3, "report: {report}");
+
+    // A filtered scan cannot tell whether the missing rule ran, so it stays
+    // quiet about annotations for checks outside the filter.
+    let output = run(
+        &["scan", ".", "--only", "deps", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        report["projects"][0]["violations"]
+            .as_array()
+            .is_none_or(|violations| violations
+                .iter()
+                .all(|violation| violation["check"] != "suppression")),
+        "report: {report}"
+    );
+}
+
+#[test]
 fn file_level_findings_are_not_suppressed_inline() {
     const CONFIG: &str = r#"
 [profiles.demo]

@@ -150,23 +150,58 @@ struct Annotation {
 }
 
 /// Remove violations covered by an inline annotation. Returns the remaining
-/// violations, the number suppressed and the annotations that are malformed.
+/// violations, the number suppressed and the annotations that are malformed
+/// or match nothing.
+///
+/// `report_stale` is disabled when the caller filters checks: a rule can be
+/// absent only because its category was skipped, so the annotation may still
+/// be live in a full scan.
 pub fn suppress(
     config_files: &ConfigFiles,
     violations: Vec<Violation>,
     require_reason: bool,
+    report_stale: bool,
 ) -> (Vec<Violation>, usize, Vec<Violation>) {
-    let (annotations, problems) = parse_annotations(config_files, require_reason);
+    let (annotations, mut problems) = parse_annotations(config_files, require_reason);
+    let mut used = vec![false; annotations.len()];
 
     let mut kept = Vec::new();
     let mut suppressed = 0usize;
     for violation in violations {
-        if covered(&annotations, &violation) {
+        let mut covered = false;
+        for (index, annotation) in annotations.iter().enumerate() {
+            if covers(annotation, &violation) {
+                used[index] = true;
+                covered = true;
+            }
+        }
+        if covered {
             suppressed += 1;
         } else {
             kept.push(violation);
         }
     }
+
+    if report_stale {
+        for (annotation, used) in annotations.iter().zip(used) {
+            if used {
+                continue;
+            }
+            problems.push(
+                Violation::new(
+                    "suppression",
+                    Severity::Warn,
+                    format!(
+                        "Stale lintlint-ignore annotation: no finding matches {} on this line or the line below",
+                        annotation.rules.join(", ")
+                    ),
+                )
+                .with_file_line(&annotation.file, annotation.line)
+                .with_hint("remove the annotation or update its rule id"),
+            );
+        }
+    }
+
     (kept, suppressed, problems)
 }
 
@@ -234,25 +269,23 @@ fn parse_annotations(
     (annotations, problems)
 }
 
-fn covered(annotations: &[Annotation], violation: &Violation) -> bool {
+fn covers(annotation: &Annotation, violation: &Violation) -> bool {
     let Some(file) = &violation.file else {
         return false;
     };
-    annotations.iter().any(|annotation| {
-        annotation.file == *file
-            && annotation
-                .rules
-                .iter()
-                .any(|rule| rule == "*" || rule.eq_ignore_ascii_case(&violation.check))
-            // An annotation suppresses a finding at a concrete line. Findings
-            // without a line are file-level summaries, so an annotation
-            // anywhere in the file would hide every one of them; keep those
-            // for the baseline instead.
-            && match violation.line {
-                Some(line) => annotation.line == line || annotation.line + 1 == line,
-                None => false,
-            }
-    })
+    annotation.file == *file
+        && annotation
+            .rules
+            .iter()
+            .any(|rule| rule == "*" || rule.eq_ignore_ascii_case(&violation.check))
+        // An annotation suppresses a finding at a concrete line. Findings
+        // without a line are file-level summaries, so an annotation anywhere
+        // in the file would hide every one of them; keep those for the
+        // baseline instead.
+        && match violation.line {
+            Some(line) => annotation.line == line || annotation.line + 1 == line,
+            None => false,
+        }
 }
 
 fn relative(root: &str, target: &Path) -> String {

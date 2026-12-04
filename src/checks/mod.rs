@@ -43,6 +43,12 @@ impl Filter {
     pub fn allows(&self, category: Category) -> bool {
         !self.skip.contains(&category) && (self.only.is_empty() || self.only.contains(&category))
     }
+
+    /// Whether every category runs, so an absent finding means a suppression
+    /// is genuinely stale.
+    pub fn is_unrestricted(&self) -> bool {
+        self.only.is_empty() && self.skip.is_empty()
+    }
 }
 
 /// Where a project sits in the scanned tree.
@@ -240,8 +246,12 @@ pub fn analyze(
         Vec::new()
     };
 
-    let (mut violations, suppressed, annotation_problems) =
-        baseline::suppress(&files, violations, checks.require_suppression_reason);
+    let (mut violations, suppressed, annotation_problems) = baseline::suppress(
+        &files,
+        violations,
+        checks.require_suppression_reason,
+        filter.is_unrestricted(),
+    );
     violations.extend(annotation_problems);
     sort(&mut violations);
 

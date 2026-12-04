@@ -250,7 +250,27 @@ A `-- ` reason is required when the profile sets `require_suppression_reason`
 and optional otherwise. The annotation applies to the same line or the line
 below it. Suppressions only work on findings that
 carry a specific line; file-level or file-less summaries (a missing hook,
-tool or CI step) belong in a baseline.
+tool or CI step) belong in a baseline. An annotation that matches no current
+finding is reported as a stale `suppression` warning so it can be removed;
+this cleanup is skipped for `--only`/`--skip` scans, where a rule may simply
+not have run.
+
+For example, a missing required CI step has no line to annotate, so record it
+in a baseline instead (the command captures every current finding):
+
+```bash
+lintlint baseline . --output .lintlint-baseline.json
+lintlint scan . --baseline .lintlint-baseline.json
+```
+
+```json
+{
+  "project": "app",
+  "check": "ci_steps",
+  "file": ".github/workflows/ci.yml",
+  "message": "Missing required CI step: \"ruff check\""
+}
+```
 
 `--dirty-only` and `--since <REF>` filter projects before analysis. Both read
 `.git` metadata directly: the index stat data for the working tree and, for
