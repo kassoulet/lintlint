@@ -444,8 +444,21 @@ detect_all = ["pyproject.toml"]
     );
 
     let output = run(
-        &["scan", ".", "--only", "parity", "--format", "json"],
+        &[
+            "scan",
+            ".",
+            "--only",
+            "parity",
+            "--verbose",
+            "--format",
+            "json",
+        ],
         dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("SHA pin mode: version tag or commit SHA (default)"),
+        "stderr: {stderr}"
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(
@@ -464,10 +477,16 @@ detect_all = ["pyproject.toml"]
             "--only",
             "parity",
             "--require-sha-pins",
+            "--verbose",
             "--format",
             "json",
         ],
         dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("SHA pin mode: full commit SHA only (--require-sha-pins)"),
+        "stderr: {stderr}"
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let actions: Vec<&Value> = report["projects"][0]["violations"]

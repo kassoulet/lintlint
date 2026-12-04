@@ -185,6 +185,32 @@ forbid_untrusted_expressions = true      # github.event data must go through env
 forbid_continue_on_error = true          # failures cannot be ignored
 ```
 
+### `checks` reference
+
+Every field under `[profiles.<name>.checks]` is optional; booleans default to
+`false` and lists default to empty. `--only`/`--skip` still choose which check
+categories run.
+
+| Field | Type | Default | What it enforces |
+| --- | --- | --- | --- |
+| `require_git` | bool | `false` | The project root has `.git` as a directory or worktree file |
+| `require_pre_commit_config` | bool | `false` | A hook configuration exists (`prek.toml`, `.pre-commit-config.yaml`/`.yml`, `[tool.prek]` or Cargo `metadata.prek`) |
+| `require_installed_hooks` | list | `[]` | Each named hook is installed in the git hooks directory, executable, has a shebang and is not the stock sample |
+| `require_ci` | bool | `false` | A parseable GitHub Actions, GitLab CI or CircleCI configuration exists; workspace members may inherit the workspace or repository root's CI |
+| `required_tools` | list | `[]` | Each tool token appears in a scanned configuration file; a member also counts tools referenced at the workspace root |
+| `forbidden_tools` | list | `[]` | No tool token appears in any scanned configuration file |
+| `required_files` | list | `[]` | Each file exists relative to the project root; `.gitignore` is checked only at the repository root |
+| `forbidden_files` | list | `[]` | No listed file exists relative to the project root, such as `setup.py` in the Python profiles |
+| `require_lockfile` | bool | `false` | The lockfile implied by the manifests exists and is not gitignored; workspace members use the workspace root's lockfile |
+| `check_ci_hook_parity` | bool | `false` | Lint, format and type tools configured in hooks also run in CI |
+| `require_sha_pins` | bool | `false` | Actions and reusable workflows use a full 40-character commit SHA rather than a version tag; `--require-sha-pins` turns it on for one scan |
+| `forbid_wildcard_deps` | bool | `false` | `Cargo.toml` and `pyproject.toml` requirements are pinned instead of `*`, `>=0.0.0`, lower-bound-only or bare requirements |
+| `check_workspace_deps` | bool | `false` | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning conflicting versions |
+| `required_hook_stages` | list | `[]` | Each stage is declared in the hook configuration or installed; `pre-commit` counts as declared when `default_install_hook_types` is absent |
+| `require_suppression_reason` | bool | `false` | Every `# lintlint-ignore` annotation carries a non-empty `-- <reason>` |
+| `require_prek` | bool | `false` | A hook configuration exists and `pre-commit` never runs against a prek-only configuration |
+| `check_toolchain_consistency` | bool | `false` | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
+
 ## What is checked
 
 | Check | Severity | Behaviour |

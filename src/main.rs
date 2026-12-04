@@ -338,6 +338,17 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                     Some((name, profile)) => {
                         if verbose {
                             eprintln!("{} -> {name}", project.root.display());
+                            let profile_sha = profile.checks.require_sha_pins;
+                            let cli_sha = filter.requires_sha_pins();
+                            let (mode, source) = match (profile_sha, cli_sha) {
+                                (true, true) => {
+                                    ("full commit SHA only", "profile and --require-sha-pins")
+                                }
+                                (true, false) => ("full commit SHA only", "profile"),
+                                (false, true) => ("full commit SHA only", "--require-sha-pins"),
+                                (false, false) => ("version tag or commit SHA", "default"),
+                            };
+                            eprintln!("  SHA pin mode: {mode} ({source})");
                         }
                         checks::analyze(
                             &project.root,
