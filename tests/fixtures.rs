@@ -869,6 +869,55 @@ fn repo_hygiene_fixture_passes_with_the_builtin_profile() {
 }
 
 #[test]
+fn repo_hygiene_fix_recreates_required_templates() {
+    let dir = fixture("repo_hygiene");
+    write(&dir.path().join(".git/config"), "");
+    fs::remove_file(dir.path().join("SECURITY.md")).unwrap();
+    fs::remove_file(dir.path().join("CONTRIBUTING.md")).unwrap();
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "repo-hygiene",
+            "--fix",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert_eq!(report["summary"]["fixes_applied"], 2, "report: {report}");
+    let actions: Vec<&str> = report["projects"][0]["fixes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|fix| fix["action"].as_str())
+        .collect();
+    assert_eq!(actions, ["templates", "templates"], "fixes: {actions:?}");
+
+    let security = fs::read_to_string(dir.path().join("SECURITY.md")).unwrap();
+    assert!(security.starts_with("# Security Policy"), "{security}");
+    let contributing = fs::read_to_string(dir.path().join("CONTRIBUTING.md")).unwrap();
+    assert!(
+        contributing.starts_with("# Contributing Guide"),
+        "{contributing}"
+    );
+
+    let output = run(
+        &["scan", ".", "--profile", "repo-hygiene", "--format", "json"],
+        dir.path(),
+    );
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+}
+
+#[test]
 fn builtin_oss_enterprise_profile_extends_supply_and_governance() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
