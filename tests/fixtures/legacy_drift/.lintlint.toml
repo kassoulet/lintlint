@@ -1,0 +1,7 @@
+[profiles.legacy]
+detect_all = ["pyproject.toml"]
+
+[profiles.legacy.checks]
+required_tools = ["uv", "ty"]
+forbidden_tools = ["black", "pylint"]
+require_installed_hooks = ["pre-commit"]

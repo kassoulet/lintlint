@@ -1,0 +1,7 @@
+[project]
+name = "compliant"
+
+[tool.uv]
+
+[tool.ruff]
+line-length = 100

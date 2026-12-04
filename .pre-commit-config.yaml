@@ -1,0 +1,10 @@
+# Local hooks. Install with `prek install` or
+# `pre-commit install --hook-type commit-msg`.
+repos:
+  - repo: local
+    hooks:
+      - id: no-co-authors
+        name: no co-author trailers
+        entry: scripts/no-co-authors.sh
+        language: script
+        stages: [commit-msg]

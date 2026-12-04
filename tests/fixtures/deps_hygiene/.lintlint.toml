@@ -1,0 +1,6 @@
+[profiles.deps]
+detect_all = ["Cargo.toml"]
+
+[profiles.deps.checks]
+require_lockfile = true
+forbid_wildcard_deps = true

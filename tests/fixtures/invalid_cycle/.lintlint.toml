@@ -1,0 +1,5 @@
+[profiles.a]
+extends = ["b"]
+
+[profiles.b]
+extends = ["a"]

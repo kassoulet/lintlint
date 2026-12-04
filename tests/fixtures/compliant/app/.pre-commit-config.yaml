@@ -1,0 +1,6 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        entry: uv run ruff check
+        language: system

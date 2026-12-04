@@ -1,0 +1,9 @@
+[project]
+name = "legacy"
+
+[tool.uv]
+
+[tool.black]
+line-length = 88
+
+[tool.pylint]
