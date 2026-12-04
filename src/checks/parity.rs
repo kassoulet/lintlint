@@ -566,10 +566,17 @@ fn action_is_unpinned(uses: &str) -> bool {
     if uses.starts_with("./") || uses.starts_with("docker://") {
         return false;
     }
-    let Some((_, reference)) = uses.rsplit_once('@') else {
+    let Some((action, reference)) = uses.rsplit_once('@') else {
         return true;
     };
     let reference = reference.trim();
+    // `dtolnay/rust-toolchain` takes the toolchain itself as its ref, so
+    // `@stable` (its documented usage) is a pin rather than a moving branch.
+    if action.trim().eq_ignore_ascii_case("dtolnay/rust-toolchain")
+        && is_toolchain_channel(reference)
+    {
+        return false;
+    }
     if reference.len() >= 7
         && reference
             .chars()
@@ -586,6 +593,15 @@ fn action_is_unpinned(uses: &str) -> bool {
                 .all(|character| character.is_ascii_digit() || character == '.')
     };
     !version_tag
+}
+
+/// A rustup channel or a numeric toolchain version (`stable`, `1.80.0`).
+fn is_toolchain_channel(reference: &str) -> bool {
+    matches!(reference, "stable" | "beta" | "nightly")
+        || (reference.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && reference
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.'))
 }
 
 fn runner_labels(document: &Value) -> Vec<String> {
@@ -625,6 +641,13 @@ mod tests {
         assert!(!action_is_unpinned("docker://alpine:3"));
         assert!(action_is_unpinned("actions/checkout@main"));
         assert!(action_is_unpinned("some/action"));
+        // The rust-toolchain action names the toolchain in its ref.
+        assert!(!action_is_unpinned("dtolnay/rust-toolchain@stable"));
+        assert!(!action_is_unpinned("dtolnay/rust-toolchain@nightly"));
+        assert!(!action_is_unpinned("dtolnay/rust-toolchain@1.80.0"));
+        assert!(action_is_unpinned("dtolnay/rust-toolchain@master"));
+        // Other actions still need a version tag or a commit SHA.
+        assert!(action_is_unpinned("some/action@stable"));
     }
 
     #[test]
