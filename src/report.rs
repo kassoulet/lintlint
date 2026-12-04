@@ -4,6 +4,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::fix::FixAction;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -31,6 +33,9 @@ pub struct Violation {
     pub file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
+    /// Suggested remediation, for coding agents and the JSON consumers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 impl Violation {
@@ -41,7 +46,13 @@ impl Violation {
             message: message.into(),
             file: None,
             line: None,
+            hint: None,
         }
+    }
+
+    pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
     }
 
     pub fn with_file(mut self, file: impl Into<String>) -> Self {
@@ -85,6 +96,9 @@ pub struct ProjectReport {
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub violations: Vec<Violation>,
+    /// Remediation actions produced by `--fix` / `--dry-run`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fixes: Vec<FixAction>,
 }
 
 fn is_zero(value: &usize) -> bool {
@@ -103,6 +117,7 @@ impl ProjectReport {
             suppressed: 0,
             detail: None,
             violations: Vec::new(),
+            fixes: Vec::new(),
         }
     }
 
@@ -154,6 +169,10 @@ pub struct Summary {
     /// Baseline entries that no longer occur.
     pub baseline_resolved: usize,
     pub checks_run: usize,
+    /// Remediation actions planned by `--fix` / `--dry-run`.
+    pub fixes_planned: usize,
+    /// Remediation actions written to disk.
+    pub fixes_applied: usize,
 }
 
 /// Comparison of the current findings with a baseline file.
@@ -166,6 +185,8 @@ pub struct BaselineReport {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceReport {
+    /// Version of the machine-readable output schema.
+    pub schema_version: u32,
     pub tool: String,
     pub version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -187,6 +208,7 @@ impl WorkspaceReport {
     ) -> Self {
         let summary = summarize(&projects, None);
         Self {
+            schema_version: 1,
             tool: "lintlint".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             config_source,
@@ -215,6 +237,8 @@ fn summarize(projects: &[ProjectReport], baseline: Option<&BaselineReport>) -> S
         }
         summary.checks_run += project.checks_run;
         summary.violations_suppressed += project.suppressed;
+        summary.fixes_planned += project.fixes.len();
+        summary.fixes_applied += project.fixes.iter().filter(|action| action.applied).count();
         for violation in &project.violations {
             match violation.severity {
                 Severity::Error => summary.violations_error += 1,

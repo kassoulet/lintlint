@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_yaml::Value;
 
-use crate::checks::ci_auditor::{get, gitlab_ci, gitlab_scripts, job_steps, load_workflows};
+use crate::checks::ci_auditor::{ci_sources, get, load_workflows};
 use crate::checks::git_hook;
 use crate::checks::token_scanner::line_matches;
 use crate::report::{Severity, Violation};
@@ -38,6 +38,14 @@ const WATCHED_TOOLS: &[&str] = &[
     "actionlint",
     "golangci-lint",
     "gofmt",
+    "spotless",
+    "checkstyle",
+    "spotbugs",
+    "pmd",
+    "detekt",
+    "errorprone",
+    "google-java-format",
+    "scalafmt",
     "rubocop",
     "phpstan",
     "ktlint",
@@ -76,30 +84,31 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
     let Some(hooks) = hook_config(root) else {
         return Vec::new();
     };
-    let workflows = load_workflows(root);
-    let gitlab = gitlab_ci(root);
-    if workflows.is_empty() && gitlab.is_none() {
+    let sources = ci_sources(root);
+    if sources.is_empty() {
         return Vec::new();
     }
 
     let mut commands = Vec::new();
-    for workflow in &workflows {
-        if let Some(document) = &workflow.doc {
-            commands.extend(job_steps(document));
+    for source in &sources {
+        commands.extend(source.commands());
+    }
+
+    // A CI run that invokes Maven or Gradle also runs the plugins declared in
+    // the build file, so those declarations count as part of the CI toolchain.
+    let mut ci_tools = detect(&commands.join("\n"));
+    if let Some(configuration) = build_configuration(root) {
+        if commands.iter().any(|command| invokes_build_tool(command)) {
+            ci_tools.extend(detect_loose(&configuration));
         }
     }
-    if let Some(document) = gitlab.as_ref().and_then(|gitlab| gitlab.doc.as_ref()) {
-        commands.extend(gitlab_scripts(document));
-    }
-    let ci_tools = detect(&commands.join("\n"));
     if hooks.tools.is_empty() || ci_tools.is_empty() {
         return Vec::new();
     }
 
-    let fallback = workflows
+    let fallback = sources
         .first()
-        .map(|workflow| workflow.rel.clone())
-        .or_else(|| gitlab.as_ref().map(|gitlab| gitlab.rel.clone()))
+        .map(|source| source.rel.clone())
         .unwrap_or_default();
 
     let mut violations = Vec::new();
@@ -116,7 +125,11 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
                         hooks.path
                     ),
                 )
-                .with_file(hooks.path.clone()),
+                .with_file(hooks.path.clone())
+                .with_hint(format!(
+                    "run \"{tool}\" in CI or remove it from {}",
+                    hooks.path
+                )),
             );
         } else if in_ci && !in_hooks {
             violations.push(
@@ -128,7 +141,8 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
                         hooks.path
                     ),
                 )
-                .with_file(fallback.clone()),
+                .with_file(fallback.clone())
+                .with_hint(format!("add \"{tool}\" to {}", hooks.path)),
             );
         }
     }
@@ -162,7 +176,10 @@ pub fn check_stages(root: &Path, required: &[String]) -> Vec<Violation> {
             )),
             None => message.push_str(" (install the hook or add a pre-commit configuration)"),
         }
-        violations.push(Violation::new("hook_stage", Severity::Warn, message));
+        violations.push(
+            Violation::new("hook_stage", Severity::Warn, message)
+                .with_hint("add the stage to default_install_hook_types, then reinstall the hooks"),
+        );
     }
     violations
 }
@@ -334,6 +351,38 @@ fn detect(text: &str) -> BTreeSet<&'static str> {
         }
     }
     found
+}
+
+/// Detect tools in build configuration, where names are usually glued to a
+/// suffix (`spotless-maven-plugin`, `detekt.gradle.kts`).
+fn detect_loose(text: &str) -> BTreeSet<&'static str> {
+    let mut found = BTreeSet::new();
+    for line in text.lines() {
+        let lowered = line.to_ascii_lowercase();
+        for tool in WATCHED_TOOLS {
+            let glued = tool.len() >= 4 && lowered.contains(&tool.to_ascii_lowercase());
+            if glued || line_matches(line, tool) {
+                found.insert(*tool);
+            }
+        }
+    }
+    found
+}
+
+/// The Maven or Gradle build file, when the project has one.
+fn build_configuration(root: &Path) -> Option<String> {
+    for name in ["pom.xml", "build.gradle", "build.gradle.kts"] {
+        if let Ok(contents) = fs::read_to_string(root.join(name)) {
+            return Some(contents);
+        }
+    }
+    None
+}
+
+fn invokes_build_tool(command: &str) -> bool {
+    ["mvn", "mvnw", "maven", "gradle", "gradlew"]
+        .iter()
+        .any(|tool| line_matches(command, tool))
 }
 
 fn action_refs(document: &Value) -> Vec<String> {

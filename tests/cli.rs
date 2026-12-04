@@ -859,3 +859,324 @@ fn gitlab_ci_feeds_presence_steps_and_parity() {
         "stdout: {stdout}"
     );
 }
+
+const CIRCLECI_CONFIG: &str = r#"
+[profiles.circle]
+detect_all = ["pyproject.toml"]
+
+[profiles.circle.checks]
+require_ci = true
+check_ci_hook_parity = true
+
+[profiles.circle.ci]
+required_steps = ["pytest"]
+"#;
+
+#[test]
+fn circleci_pipelines_are_a_ci_source() {
+    let dir = workspace_with(CIRCLECI_CONFIG);
+    let repo = dir.path().join("service");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"service\"\n",
+    );
+    write(
+        &repo.join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: local\n    hooks:\n      - id: ruff\n        entry: ruff check\n",
+    );
+    write(
+        &repo.join(".circleci/config.yml"),
+        "version: 2.1\n\njobs:\n  lint:\n    docker:\n      - image: cimg/python:3.12\n    steps:\n      - checkout\n      - run:\n          name: lint\n          command: ruff check .\n      - run: pytest\n\nworkflows:\n  main:\n    jobs: [lint]\n",
+    );
+
+    let ci = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&ci.stdout);
+    assert_eq!(ci.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        !stdout.contains("Missing CI configuration"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Missing required CI step"),
+        "stdout: {stdout}"
+    );
+
+    let parity = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&parity.stdout);
+    assert_eq!(parity.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Hook/CI parity: \"pytest\""),
+        "stdout: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Hook/CI parity: \"ruff\""),
+        "stdout: {stdout}"
+    );
+}
+
+const BUILD_PARITY_CONFIG: &str = r#"
+[profiles.jvm]
+detect_all = ["pom.xml"]
+
+[profiles.jvm.checks]
+check_ci_hook_parity = true
+"#;
+
+#[test]
+fn maven_build_files_feed_ci_parity() {
+    let dir = workspace_with(BUILD_PARITY_CONFIG);
+    let repo = dir.path().join("jvm");
+    write(
+        &repo.join("pom.xml"),
+        "<project>\n  <build>\n    <plugins>\n      <plugin>\n        <artifactId>spotless-maven-plugin</artifactId>\n      </plugin>\n    </plugins>\n  </build>\n</project>\n",
+    );
+    write(
+        &repo.join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: local\n    hooks:\n      - id: spotless\n        entry: mvn spotless:apply\n",
+    );
+    let workflow = repo.join(".github/workflows/ci.yml");
+    write(
+        &workflow,
+        "on:\n  push:\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: mvn verify\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !stdout.contains("Hook/CI parity: \"spotless\""),
+        "stdout: {stdout}"
+    );
+
+    write(
+        &workflow,
+        "on:\n  push:\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: prettier --check .\n",
+    );
+    let output = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(
+            "Hook/CI parity: \"spotless\" is configured in .pre-commit-config.yaml but no CI configuration runs it"
+        ),
+        "stdout: {stdout}"
+    );
+}
+
+const INHERIT_CONFIG: &str = r#"
+[profiles.base]
+required_tools = ["uv", "base-only"]
+forbidden_tools = ["autopep8"]
+required_files = [".gitignore"]
+
+[profiles.ext]
+extends = ["base"]
+detect_all = ["pyproject.toml"]
+required_tools = ["ruff"]
+
+[profiles.ext.inheritance]
+required_tools_mode = "extend"
+
+[profiles.rep]
+extends = ["base"]
+required_tools = ["ruff"]
+
+[profiles.broken]
+detect_all = ["*.toml"]
+required_tools = ["ruff"]
+forbidden_tools = ["ruff"]
+"#;
+
+#[test]
+fn profile_inheritance_and_validation() {
+    let dir = workspace_with(INHERIT_CONFIG);
+
+    let extended = run(&["profile", "list", "ext"], dir.path());
+    let stdout = String::from_utf8_lossy(&extended.stdout);
+    assert_eq!(extended.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("uv, base-only, ruff"),
+        "extend mode must append the child list: {stdout}"
+    );
+    assert!(stdout.contains("autopep8"), "stdout: {stdout}");
+
+    let replaced = run(&["profile", "list", "rep"], dir.path());
+    let stdout = String::from_utf8_lossy(&replaced.stdout);
+    assert!(
+        stdout.contains("required:     ruff"),
+        "replace mode must drop the inherited tools: {stdout}"
+    );
+    assert!(!stdout.contains("base-only"), "stdout: {stdout}");
+
+    let validated = run(&["profile", "validate"], dir.path());
+    let stdout = String::from_utf8_lossy(&validated.stdout);
+    assert_eq!(validated.status.code(), Some(1), "stdout: {stdout}");
+    assert!(
+        stdout.contains("is both required and forbidden"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("looks like a glob"), "stdout: {stdout}");
+}
+
+#[test]
+fn inheritance_cycles_are_rejected() {
+    const CONFIG: &str = r#"
+[profiles.a]
+extends = ["b"]
+
+[profiles.b]
+extends = ["a"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let output = run(&["profile", "validate"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("inheritance cycle"), "stderr: {stderr}");
+}
+
+const FIX_CONFIG: &str = r##"
+[profiles.fixable]
+detect_all = ["pyproject.toml"]
+
+[profiles.fixable.checks]
+require_pre_commit_config = true
+require_installed_hooks = ["pre-commit"]
+required_files = ["README.md"]
+
+[profiles.fixable.remediation]
+allow_hook_install = true
+allow_gitignore_append = true
+gitignore_entries = [".venv/", "*.pyc"]
+allow_templates = true
+
+[profiles.fixable.remediation.templates]
+"README.md" = "# demo\n"
+"##;
+
+#[test]
+fn fix_plans_and_applies_only_enabled_actions() {
+    let dir = workspace_with(FIX_CONFIG);
+    let repo = dir.path().join("demo");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"demo\"\n");
+    write(&repo.join(".pre-commit-config.yaml"), "repos: []\n");
+    fs::create_dir_all(repo.join(".git/hooks")).unwrap();
+
+    let output = run(
+        &["scan", ".", "--fix", "--dry-run", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let actions: Vec<&str> = report["projects"][0]["fixes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|action| action["action"].as_str())
+        .collect();
+    for expected in ["hooks", "gitignore", "templates"] {
+        assert!(actions.contains(&expected), "actions: {actions:?}");
+    }
+    assert_eq!(report["summary"]["fixes_applied"], 0);
+    assert!(!repo.join(".gitignore").exists());
+    assert!(!repo.join("README.md").exists());
+    assert!(!repo.join(".git/hooks/pre-commit").exists());
+
+    let hints: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["hint"].as_str())
+        .collect();
+    assert!(
+        hints.iter().any(|hint| hint.contains("prek install")),
+        "hints: {hints:?}"
+    );
+
+    let output = run(
+        &["scan", ".", "--fix", "--fix-only", "gitignore"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(repo.join(".gitignore").is_file());
+    assert!(!repo.join("README.md").exists());
+    assert!(!repo.join(".git/hooks/pre-commit").exists());
+    let ignore = fs::read_to_string(repo.join(".gitignore")).unwrap();
+    assert!(ignore.contains(".venv/"), "gitignore: {ignore}");
+
+    let output = run(
+        &["scan", ".", "--fix", "--skip-fix", "gitignore"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(repo.join("README.md").is_file());
+    assert_eq!(
+        fs::read_to_string(repo.join("README.md")).unwrap(),
+        "# demo\n"
+    );
+    let hook = repo.join(".git/hooks/pre-commit");
+    assert!(hook.is_file());
+    let shim = fs::read_to_string(&hook).unwrap();
+    assert!(
+        shim.contains("prek run --hook-stage pre-commit"),
+        "shim: {shim}"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&hook).unwrap().permissions().mode();
+        assert!(mode & 0o111 != 0, "hook must be executable, mode {mode:o}");
+    }
+}
+
+#[test]
+fn workspace_report_scores_and_spots_drift() {
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    for (name, channel) in [("alpha", "1.85.0"), ("beta", "1.85.0"), ("gamma", "1.70.0")] {
+        let repo = dir.path().join(name);
+        write(
+            &repo.join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        );
+        write(
+            &repo.join("rust-toolchain.toml"),
+            &format!("[toolchain]\nchannel = \"{channel}\"\n"),
+        );
+    }
+
+    let output = run(&["workspace-report", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let digest: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(digest["schema_version"].as_u64(), Some(1));
+    assert_eq!(digest["summary"]["projects"].as_u64(), Some(3));
+    let drift = digest["drift"].as_array().unwrap();
+    assert_eq!(drift.len(), 1, "digest: {digest}");
+    assert_eq!(drift[0]["dimension"], "rust");
+
+    let gamma = digest["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/gamma"))
+        .unwrap();
+    assert_eq!(gamma["drift"][0], "rust=1.70.0");
+    assert!(digest["summary"]["average_score"].as_i64().unwrap() >= 0);
+}
+
+#[test]
+fn json_schema_is_available() {
+    let dir = workspace();
+    let output = run(&["scan", ".", "--json-schema"], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    let schema: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        schema["properties"]["schema_version"]["const"].as_u64(),
+        Some(1)
+    );
+}

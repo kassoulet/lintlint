@@ -46,6 +46,11 @@ pub struct Settings {
     pub ignore_directories: Vec<String>,
     /// Maximum traversal depth relative to the scan target.
     pub max_depth: usize,
+    /// Repositories without a commit for this many days are reported as stale
+    /// by `workspace-report`.
+    pub stale_after_days: u64,
+    /// Weights used by the deterministic health score.
+    pub scoring: Scoring,
 }
 
 impl Default for Settings {
@@ -57,6 +62,8 @@ impl Default for Settings {
                 .map(|name| (*name).to_string())
                 .collect(),
             max_depth: 8,
+            stale_after_days: 180,
+            scoring: Scoring::default(),
         }
     }
 }
@@ -72,6 +79,12 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct Profile {
     pub description: Option<String>,
+    /// Profiles whose rules are merged into this one, in order.
+    pub extends: Vec<String>,
+    /// How inherited lists are combined with this profile's own lists.
+    pub inheritance: Inheritance,
+    /// What `--fix` is allowed to change in this profile's projects.
+    pub remediation: Remediation,
     /// Project root must contain *all* of these files.
     pub detect_all: Vec<String>,
     /// Project root must contain at least one of these files.
@@ -174,6 +187,77 @@ pub struct Dependencies {
     pub advisory_tools: Vec<String>,
 }
 
+/// How a child profile combines an inherited list with its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MergeMode {
+    /// A non-empty child list replaces the inherited one; an empty list keeps it.
+    #[default]
+    Replace,
+    /// The child list is appended to the inherited one.
+    Extend,
+}
+
+/// Per-field merge modes for `extends` composition.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Inheritance {
+    pub required_tools_mode: MergeMode,
+    pub forbidden_tools_mode: MergeMode,
+    pub required_files_mode: MergeMode,
+    pub advisory_tools_mode: MergeMode,
+}
+
+impl Inheritance {
+    fn mode_for(&self, key: &str) -> MergeMode {
+        match key {
+            "required_tools" => self.required_tools_mode,
+            "forbidden_tools" => self.forbidden_tools_mode,
+            "required_files" => self.required_files_mode,
+            "advisory_tools" => self.advisory_tools_mode,
+            _ => MergeMode::Replace,
+        }
+    }
+}
+
+/// Files `--fix` may create. Templates are opt-in per target and never
+/// overwrite an existing file.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Remediation {
+    /// Write the hook shim when the required hook is missing and a hook
+    /// configuration exists.
+    pub allow_hook_install: bool,
+    /// Append missing entries to `.gitignore` (creating it when absent).
+    pub allow_gitignore_append: bool,
+    /// Entries to append. When empty, stack defaults are derived from the
+    /// manifests present at the project root.
+    pub gitignore_entries: Vec<String>,
+    /// Create missing files from the `templates` table.
+    pub allow_templates: bool,
+    /// Target path relative to the project root -> file contents.
+    pub templates: BTreeMap<String, String>,
+}
+
+/// Weights of the deterministic health score.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scoring {
+    pub error: i64,
+    pub warn: i64,
+    pub info: i64,
+}
+
+impl Default for Scoring {
+    fn default() -> Self {
+        Self {
+            error: 10,
+            warn: 3,
+            info: 1,
+        }
+    }
+}
+
 pub struct LoadedConfig {
     pub config: Config,
     pub source: Option<PathBuf>,
@@ -267,10 +351,221 @@ fn load_file(path: &Path) -> Result<Config> {
 }
 
 fn parse_str(contents: &str, origin: &str) -> Result<Config> {
-    let config: Config = toml::from_str(contents)
+    let mut value: toml::Value = toml::from_str(contents)
+        .map_err(|err| format!("invalid configuration in {origin}: {err}"))?;
+    resolve_profiles(&mut value, origin)?;
+    let config: Config = value
+        .try_into()
         .map_err(|err| format!("invalid configuration in {origin}: {err}"))?;
     if config.profiles.is_empty() {
         return Err(format!("configuration in {origin} defines no profiles").into());
     }
     Ok(config)
+}
+
+/// Resolve every `extends` chain in the `[profiles]` table before the strict
+/// schema is applied, so children inherit parent rules instead of repeating
+/// them. Cycles and unknown parents are configuration errors.
+fn resolve_profiles(value: &mut toml::Value, origin: &str) -> Result<()> {
+    let Some(toml::Value::Table(profiles)) = value.get("profiles") else {
+        return Ok(());
+    };
+    let profiles = profiles.clone();
+    let mut resolved: BTreeMap<String, toml::Value> = BTreeMap::new();
+    let mut stack: Vec<String> = Vec::new();
+
+    for name in profiles.keys() {
+        resolve_profile(name, &profiles, &mut resolved, &mut stack, origin)?;
+    }
+
+    if let Some(toml::Value::Table(table)) = value.get_mut("profiles") {
+        *table = resolved.into_iter().collect();
+    }
+    Ok(())
+}
+
+fn resolve_profile(
+    name: &str,
+    profiles: &toml::map::Map<String, toml::Value>,
+    resolved: &mut BTreeMap<String, toml::Value>,
+    stack: &mut Vec<String>,
+    origin: &str,
+) -> Result<toml::Value> {
+    if let Some(done) = resolved.get(name) {
+        return Ok(done.clone());
+    }
+    if let Some(index) = stack.iter().position(|entry| entry == name) {
+        let mut chain = stack[index..].to_vec();
+        chain.push(name.to_string());
+        return Err(format!(
+            "invalid configuration in {origin}: profile inheritance cycle: {}",
+            chain.join(" -> ")
+        )
+        .into());
+    }
+    let Some(toml::Value::Table(profile)) = profiles.get(name) else {
+        return Err(format!(
+            "invalid configuration in {origin}: profile \"{name}\" must be a table"
+        )
+        .into());
+    };
+
+    let mut child = profile.clone();
+    normalize_profile(&mut child);
+    let modes = read_modes(&child, name, origin)?;
+    stack.push(name.to_string());
+
+    let mut merged = toml::map::Map::new();
+    for parent in string_array(child.get("extends")) {
+        if !profiles.contains_key(&parent) {
+            return Err(format!(
+                "invalid configuration in {origin}: profile \"{name}\" extends unknown profile \"{parent}\""
+            )
+            .into());
+        }
+        let parent_value = resolve_profile(&parent, profiles, resolved, stack, origin)?;
+        if let Some(parent_table) = parent_value.as_table() {
+            merge_into(&mut merged, parent_table, &modes);
+        }
+    }
+
+    merge_into(&mut merged, &child, &modes);
+    stack.pop();
+
+    let value = toml::Value::Table(merged);
+    resolved.insert(name.to_string(), value.clone());
+    Ok(value)
+}
+
+/// Accept the array settings the specification places directly on a profile
+/// (`required_tools = [...]` next to `extends`) as well as the nested form.
+fn normalize_profile(profile: &mut toml::map::Map<String, toml::Value>) {
+    let mut checks = match profile.remove("checks") {
+        Some(toml::Value::Table(table)) => table,
+        _ => toml::map::Map::new(),
+    };
+    for key in ["required_tools", "forbidden_tools", "required_files"] {
+        if let Some(value) = profile.remove(key) {
+            if !checks.contains_key(key) {
+                checks.insert(key.to_string(), value);
+            }
+        }
+    }
+    if !checks.is_empty() {
+        profile.insert("checks".to_string(), toml::Value::Table(checks));
+    }
+
+    if let Some(value) = profile.remove("advisory_tools") {
+        let mut dependencies = match profile.remove("dependencies") {
+            Some(toml::Value::Table(table)) => table,
+            _ => toml::map::Map::new(),
+        };
+        if !dependencies.contains_key("advisory_tools") {
+            dependencies.insert("advisory_tools".to_string(), value);
+        }
+        profile.insert("dependencies".to_string(), toml::Value::Table(dependencies));
+    }
+}
+
+fn read_modes(
+    profile: &toml::map::Map<String, toml::Value>,
+    name: &str,
+    origin: &str,
+) -> Result<Inheritance> {
+    let mut modes = Inheritance::default();
+    let Some(toml::Value::Table(table)) = profile.get("inheritance") else {
+        return Ok(modes);
+    };
+
+    for (key, value) in table {
+        let mode = match value.as_str() {
+            Some("replace") => MergeMode::Replace,
+            Some("extend") => MergeMode::Extend,
+            Some(other) => {
+                return Err(format!(
+                    "invalid configuration in {origin}: profile \"{name}\" inheritance.{key}: unknown mode \"{other}\" (expected \"replace\" or \"extend\")"
+                )
+                .into());
+            }
+            None => {
+                return Err(format!(
+                    "invalid configuration in {origin}: profile \"{name}\" inheritance.{key} must be a string"
+                )
+                .into());
+            }
+        };
+        match key.as_str() {
+            "required_tools_mode" => modes.required_tools_mode = mode,
+            "forbidden_tools_mode" => modes.forbidden_tools_mode = mode,
+            "required_files_mode" => modes.required_files_mode = mode,
+            "advisory_tools_mode" => modes.advisory_tools_mode = mode,
+            other => {
+                return Err(format!(
+                    "invalid configuration in {origin}: profile \"{name}\" inheritance.{other} is not a known merge mode"
+                )
+                .into());
+            }
+        }
+    }
+
+    Ok(modes)
+}
+
+fn merge_into(
+    target: &mut toml::map::Map<String, toml::Value>,
+    source: &toml::map::Map<String, toml::Value>,
+    modes: &Inheritance,
+) {
+    for (key, value) in source {
+        match (target.get(key), value) {
+            (Some(toml::Value::Table(existing)), toml::Value::Table(incoming)) => {
+                let mut merged = existing.clone();
+                merge_into(&mut merged, incoming, modes);
+                target.insert(key.clone(), toml::Value::Table(merged));
+            }
+            (Some(toml::Value::Array(existing)), toml::Value::Array(incoming)) => {
+                let merged = merge_arrays(key, existing, incoming, modes);
+                target.insert(key.clone(), toml::Value::Array(merged));
+            }
+            _ => {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+    }
+}
+
+fn merge_arrays(
+    key: &str,
+    inherited: &[toml::Value],
+    child: &[toml::Value],
+    modes: &Inheritance,
+) -> Vec<toml::Value> {
+    match modes.mode_for(key) {
+        MergeMode::Replace => {
+            if child.is_empty() {
+                inherited.to_vec()
+            } else {
+                child.to_vec()
+            }
+        }
+        MergeMode::Extend => {
+            let mut merged = inherited.to_vec();
+            for value in child {
+                if !merged.contains(value) {
+                    merged.push(value.clone());
+                }
+            }
+            merged
+        }
+    }
+}
+
+fn string_array(value: Option<&toml::Value>) -> Vec<String> {
+    match value {
+        Some(toml::Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
 }

@@ -1,0 +1,366 @@
+//! Controlled auto-remediation: plan fixes per project, then apply the safe
+//! ones. Nothing is ever executed: hooks are installed by writing a shim that
+//! delegates to `prek`/`pre-commit` at commit time.
+//!
+//! Every action carries a risk label. `Manual` actions (forbidden tools,
+//! unpinned dependencies) are only ever reported: lintlint never deletes or
+//! rewrites configuration on the user's behalf.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use clap::ValueEnum;
+use serde::Serialize;
+
+use crate::checks::git_hook;
+use crate::config::Profile;
+use crate::report::Violation;
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FixCategory {
+    Hooks,
+    Gitignore,
+    Templates,
+    /// Findings that are only ever reported, never rewritten.
+    #[value(hide = true)]
+    Manual,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Risk {
+    Safe,
+    Interactive,
+    Destructive,
+}
+
+impl Risk {
+    pub fn label(self) -> &'static str {
+        match self {
+            Risk::Safe => "safe",
+            Risk::Interactive => "interactive",
+            Risk::Destructive => "destructive",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+enum Change {
+    Append {
+        path: PathBuf,
+        lines: Vec<String>,
+    },
+    Create {
+        path: PathBuf,
+        contents: String,
+    },
+    Shim {
+        path: PathBuf,
+        contents: String,
+    },
+    #[default]
+    Manual,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FixAction {
+    pub project: String,
+    pub action: FixCategory,
+    pub risk: Risk,
+    /// Path relative to the project root, or `-` for manual actions.
+    pub target: String,
+    pub description: String,
+    pub applied: bool,
+    #[serde(skip)]
+    change: Change,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FixFilter {
+    only: Vec<FixCategory>,
+    skip: Vec<FixCategory>,
+}
+
+impl FixFilter {
+    pub fn new(only: Vec<FixCategory>, skip: Vec<FixCategory>) -> Self {
+        Self { only, skip }
+    }
+
+    pub fn allows(&self, category: FixCategory) -> bool {
+        if category == FixCategory::Manual {
+            return true;
+        }
+        !self.skip.contains(&category) && (self.only.is_empty() || self.only.contains(&category))
+    }
+}
+
+/// Build the remediation plan for one project. `violations` are the findings
+/// before suppressions, so a baselined problem still suggests its migration.
+pub fn plan(root: &Path, profile: &Profile, violations: &[Violation]) -> Vec<FixAction> {
+    let mut actions = Vec::new();
+    let remediation = &profile.remediation;
+    let hooks_dir = git_hook::hooks_dir(root);
+
+    if remediation.allow_hook_install && git_hook::pre_commit_config_present(root) {
+        if let Some(directory) = &hooks_dir {
+            for hook in &profile.checks.require_installed_hooks {
+                let path = directory.join(hook);
+                if installed(&path) {
+                    continue;
+                }
+                actions.push(FixAction {
+                    project: root.display().to_string(),
+                    action: FixCategory::Hooks,
+                    risk: Risk::Interactive,
+                    target: relative(root, &path),
+                    description: format!(
+                        "write a hook shim for {hook} that delegates to prek (or pre-commit)"
+                    ),
+                    applied: false,
+                    change: Change::Shim {
+                        path,
+                        contents: shim(hook),
+                    },
+                });
+            }
+        }
+    }
+
+    if remediation.allow_gitignore_append {
+        let entries = if remediation.gitignore_entries.is_empty() {
+            default_gitignore_entries(root)
+        } else {
+            remediation.gitignore_entries.clone()
+        };
+        let entries: Vec<String> = entries
+            .into_iter()
+            .filter(|entry| !entry.trim().is_empty())
+            .collect();
+        let missing = missing_entries(root, &entries);
+        if !missing.is_empty() {
+            actions.push(FixAction {
+                project: root.display().to_string(),
+                action: FixCategory::Gitignore,
+                risk: Risk::Safe,
+                target: ".gitignore".to_string(),
+                description: format!("append ignore entries: {}", missing.join(", ")),
+                applied: false,
+                change: Change::Append {
+                    path: root.join(".gitignore"),
+                    lines: missing,
+                },
+            });
+        }
+    }
+
+    if remediation.allow_templates {
+        for (target, contents) in &remediation.templates {
+            if !safe_target(target) {
+                continue;
+            }
+            if root.join(target).exists() {
+                continue;
+            }
+            actions.push(FixAction {
+                project: root.display().to_string(),
+                action: FixCategory::Templates,
+                risk: Risk::Safe,
+                target: target.clone(),
+                description: format!("create {target} from the configured template"),
+                applied: false,
+                change: Change::Create {
+                    path: root.join(target),
+                    contents: contents.clone(),
+                },
+            });
+        }
+    }
+
+    for violation in violations {
+        let (target, description) = match violation.check.as_str() {
+            "forbidden_tools" => (
+                violation.file.clone().unwrap_or_else(|| "-".to_string()),
+                format!("remove the forbidden tool manually: {}", violation.message),
+            ),
+            "wildcard_deps" => (
+                violation.file.clone().unwrap_or_else(|| "-".to_string()),
+                format!(
+                    "pin this dependency manually (no migration rule configured): {}",
+                    violation.message
+                ),
+            ),
+            _ => continue,
+        };
+        actions.push(FixAction {
+            project: root.display().to_string(),
+            action: FixCategory::Manual,
+            risk: Risk::Destructive,
+            target,
+            description,
+            applied: false,
+            change: Change::Manual,
+        });
+    }
+
+    actions
+}
+
+/// Apply every non-manual action; returns human readable failures.
+pub fn apply_all(actions: &mut [FixAction]) -> Vec<String> {
+    let mut errors = Vec::new();
+    for action in actions {
+        if let Err(err) = apply(action) {
+            errors.push(format!("{}: {err}", action.target));
+        }
+    }
+    errors
+}
+
+fn apply(action: &mut FixAction) -> std::io::Result<()> {
+    match std::mem::take(&mut action.change) {
+        Change::Append { path, lines } => {
+            let mut contents = fs::read_to_string(&path).unwrap_or_default();
+            if !contents.is_empty() && !contents.ends_with('\n') {
+                contents.push('\n');
+            }
+            let existing: BTreeSet<String> = contents
+                .lines()
+                .map(|line| line.trim().to_string())
+                .collect();
+            let mut changed = false;
+            for line in lines {
+                if existing.contains(&line) {
+                    continue;
+                }
+                contents.push_str(&line);
+                contents.push('\n');
+                changed = true;
+            }
+            if changed {
+                write_file(&path, &contents)?;
+                action.applied = true;
+            }
+        }
+        Change::Create { path, contents } => {
+            write_file(&path, &contents)?;
+            action.applied = true;
+        }
+        Change::Shim { path, contents } => {
+            write_file(&path, &contents)?;
+            set_executable(&path)?;
+            action.applied = true;
+        }
+        Change::Manual => {}
+    }
+    Ok(())
+}
+
+fn installed(path: &Path) -> bool {
+    let Ok(contents) = fs::read_to_string(path) else {
+        return false;
+    };
+    !contents.trim().is_empty() && !contents.contains("An example hook script")
+}
+
+fn shim(hook: &str) -> String {
+    format!(
+        "#!/bin/sh\n# Installed by lintlint: delegates to the configured hook manager.\nif command -v prek >/dev/null 2>&1; then\n    exec prek run --hook-stage {hook} \"$@\"\nfi\nif command -v pre-commit >/dev/null 2>&1; then\n    exec pre-commit run --hook-stage {hook} \"$@\"\nfi\necho \"lintlint: install prek or pre-commit to run this hook\" >&2\nexit 1\n"
+    )
+}
+
+fn missing_entries(root: &Path, entries: &[String]) -> Vec<String> {
+    let existing: BTreeSet<String> = fs::read_to_string(root.join(".gitignore"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| line.trim().to_string())
+        .collect();
+    let mut missing = Vec::new();
+    for entry in entries {
+        if !existing.contains(entry) && !missing.contains(entry) {
+            missing.push(entry.clone());
+        }
+    }
+    missing
+}
+
+fn default_gitignore_entries(root: &Path) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
+    if root.join("Cargo.toml").is_file() {
+        entries.extend(["target/", "*.rs.bk"].map(str::to_string));
+    }
+    if root.join("pyproject.toml").is_file() {
+        entries.extend([".venv/", "__pycache__/", "*.pyc", ".ruff_cache/"].map(str::to_string));
+    }
+    if root.join("package.json").is_file() {
+        entries.extend(["node_modules/", "dist/"].map(str::to_string));
+    }
+    if root.join("pom.xml").is_file()
+        || root.join("build.gradle").is_file()
+        || root.join("build.gradle.kts").is_file()
+    {
+        entries.extend(["build/", ".gradle/"].map(str::to_string));
+    }
+    entries
+}
+
+fn safe_target(target: &str) -> bool {
+    !target.is_empty() && !target.starts_with('/') && !target.contains("..")
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+fn write_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, contents)
+}
+
+#[cfg(unix)]
+fn set_executable(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = fs::metadata(path)?.permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(path, permissions)
+}
+
+#[cfg(not(unix))]
+fn set_executable(_path: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_gitignore_entries, missing_entries, shim};
+    use std::fs;
+
+    #[test]
+    fn gitignore_defaults_follow_the_manifests() {
+        let dir = std::env::temp_dir().join(format!("lintlint-fix-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        assert!(default_gitignore_entries(&dir).contains(&"target/".to_string()));
+        assert!(!default_gitignore_entries(&dir).contains(&"node_modules/".to_string()));
+
+        fs::write(dir.join(".gitignore"), "target/\n").unwrap();
+        let missing = missing_entries(&dir, &["target/".to_string(), "*.rs.bk".to_string()]);
+        assert_eq!(missing, vec!["*.rs.bk".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shim_delegates_to_a_hook_manager() {
+        let contents = shim("pre-push");
+        assert!(contents.starts_with("#!/bin/sh"));
+        assert!(contents.contains("prek run --hook-stage pre-push"));
+        assert!(contents.contains("pre-commit run --hook-stage pre-push"));
+    }
+}

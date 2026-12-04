@@ -80,6 +80,21 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             writeln!(out, "  {icon} {message}")?;
         }
 
+        for action in &project.fixes {
+            let state = if action.applied {
+                "applied".green().to_string()
+            } else {
+                "planned".dimmed().to_string()
+            };
+            writeln!(
+                out,
+                "  {} [{}] {} ({state})",
+                "fix".bold(),
+                action.risk.label(),
+                action.description
+            )?;
+        }
+
         if project.status == Status::Pass {
             writeln!(out, "  {} {}", "✓".green(), project.passed_line())?;
         }
@@ -126,6 +141,13 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             out,
             "Suppressed: {} inline lintlint-ignore annotation(s)",
             report.summary.violations_suppressed
+        )?;
+    }
+    if report.summary.fixes_planned > 0 {
+        writeln!(
+            out,
+            "Fixes: {} planned, {} applied",
+            report.summary.fixes_planned, report.summary.fixes_applied
         )?;
     }
     writeln!(out, "Checks executed: {}", report.summary.checks_run)?;
@@ -251,6 +273,13 @@ fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         report.summary.violations_error,
         report.summary.violations_warn
     )
+}
+
+const SCHEMA: &str = include_str!("assets/report.schema.json");
+
+/// Print the versioned JSON report schema.
+pub fn write_schema(out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, "{SCHEMA}")
 }
 
 fn format_elapsed(milliseconds: f64) -> String {

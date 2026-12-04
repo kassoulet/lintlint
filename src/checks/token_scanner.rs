@@ -21,6 +21,11 @@ const CANDIDATES: &[&str] = &[
     "Makefile",
     "justfile",
     ".gitlab-ci.yml",
+    ".circleci/config.yml",
+    ".circleci/config.yaml",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
 ];
 
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;

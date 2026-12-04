@@ -52,6 +52,7 @@ pub fn analyze(
     profile: &Profile,
     settings: &Settings,
     filter: &Filter,
+    plan_fixes: bool,
 ) -> ProjectReport {
     let checks = &profile.checks;
     let files = token_scanner::ConfigFiles::load(root);
@@ -108,11 +109,16 @@ pub fn analyze(
         for tool in &checks.required_tools {
             checks_run += 1;
             if files.find_code(tool).is_none() {
-                violations.push(Violation::new(
-                    "required_tools",
-                    Severity::Error,
-                    format!("Missing required tool: \"{tool}\" not referenced in configuration"),
-                ));
+                violations.push(
+                    Violation::new(
+                        "required_tools",
+                        Severity::Error,
+                        format!(
+                            "Missing required tool: \"{tool}\" not referenced in configuration"
+                        ),
+                    )
+                    .with_hint(format!("add \"{tool}\" to a scanned configuration file (pyproject.toml, Cargo.toml, .pre-commit-config.yaml)")),
+                );
             }
         }
 
@@ -126,7 +132,10 @@ pub fn analyze(
                 }
                 violations.push(
                     Violation::new("forbidden_tools", Severity::Error, message)
-                        .with_file_line(hit.path, hit.line),
+                        .with_file_line(hit.path, hit.line)
+                        .with_hint(format!(
+                            "replace \"{tool}\" or suppress it with `# lintlint-ignore: forbidden_tools -- <reason>`"
+                        )),
                 );
             }
         }
@@ -134,11 +143,14 @@ pub fn analyze(
         for file in &checks.required_files {
             checks_run += 1;
             if !root.join(file).exists() {
-                violations.push(Violation::new(
-                    "required_files",
-                    Severity::Warn,
-                    format!("File missing: {file}"),
-                ));
+                violations.push(
+                    Violation::new(
+                        "required_files",
+                        Severity::Warn,
+                        format!("File missing: {file}"),
+                    )
+                    .with_hint(format!("create {file}")),
+                );
             }
         }
 
@@ -176,6 +188,11 @@ pub fn analyze(
     }
 
     sort(&mut violations);
+    let fixes = if plan_fixes {
+        crate::fix::plan(root, profile, &violations)
+    } else {
+        Vec::new()
+    };
 
     let (mut violations, suppressed, annotation_problems) =
         baseline::suppress(&files, violations, checks.require_suppression_reason);
@@ -226,6 +243,7 @@ pub fn analyze(
         suppressed,
         detail,
         violations,
+        fixes,
     }
 }
 

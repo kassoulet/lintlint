@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::config::Profile;
+use crate::config::{Config, Profile};
+use crate::report::Severity;
 
 /// Files that always identify a project root.
 pub const MARKERS: &[&str] = &["pyproject.toml", "Cargo.toml", "package.json", ".git"];
@@ -76,6 +77,129 @@ pub fn detect<'a>(
         }
     }
     best.map(|(name, profile, _)| (name, profile))
+}
+
+/// A problem found while validating the configured profiles.
+pub struct ValidationIssue {
+    pub profile: String,
+    pub severity: Severity,
+    pub message: String,
+}
+
+/// Validate the resolved profile graph: impossible rules, redundant or
+/// unreachable detection markers, and unsafe remediation targets.
+pub fn validate(config: &Config) -> Vec<ValidationIssue> {
+    let mut issues = Vec::new();
+
+    for (name, profile) in &config.profiles {
+        let mut push = |severity: Severity, message: String| {
+            issues.push(ValidationIssue {
+                profile: name.clone(),
+                severity,
+                message,
+            });
+        };
+
+        let required: BTreeSet<String> = profile
+            .checks
+            .required_tools
+            .iter()
+            .map(|tool| tool.to_ascii_lowercase())
+            .collect();
+        for tool in &profile.checks.forbidden_tools {
+            if required.contains(&tool.to_ascii_lowercase()) {
+                push(
+                    Severity::Error,
+                    format!("tool \"{tool}\" is both required and forbidden"),
+                );
+            }
+        }
+
+        for (rule, markers) in [
+            ("detect_all", &profile.detect_all),
+            ("detect_any", &profile.detect_any),
+        ] {
+            let mut seen = BTreeSet::new();
+            for marker in markers {
+                if !seen.insert(marker.clone()) {
+                    push(
+                        Severity::Warn,
+                        format!("{rule} lists \"{marker}\" more than once"),
+                    );
+                }
+                if marker.contains(['*', '?', '[', ']']) {
+                    push(
+                        Severity::Warn,
+                        format!(
+                            "{rule} entry \"{marker}\" looks like a glob; markers are exact file names"
+                        ),
+                    );
+                }
+                if marker.contains('/') || marker.contains('\\') {
+                    push(
+                        Severity::Warn,
+                        format!(
+                            "{rule} entry \"{marker}\" contains a path separator; markers are file names relative to the project root"
+                        ),
+                    );
+                }
+            }
+        }
+
+        if !profile.detect_any.is_empty()
+            && !profile.detect_all.is_empty()
+            && profile
+                .detect_any
+                .iter()
+                .all(|marker| profile.detect_all.contains(marker))
+        {
+            push(
+                Severity::Warn,
+                "detect_any is redundant: every entry is already required by detect_all"
+                    .to_string(),
+            );
+        }
+
+        for file in &profile.checks.required_files {
+            if file.starts_with('/') || file.contains("..") {
+                push(
+                    Severity::Error,
+                    format!("required file \"{file}\" escapes the project root"),
+                );
+            }
+        }
+
+        let remediation = &profile.remediation;
+        for entry in &remediation.gitignore_entries {
+            if entry.trim().is_empty() {
+                push(
+                    Severity::Warn,
+                    "gitignore_entries contains an empty entry".to_string(),
+                );
+            } else if entry.starts_with('/') {
+                push(
+                    Severity::Warn,
+                    format!("gitignore entry \"{entry}\" is absolute; use a relative pattern"),
+                );
+            }
+        }
+        if remediation.allow_templates && remediation.templates.is_empty() {
+            push(
+                Severity::Warn,
+                "allow_templates is enabled but the templates table is empty".to_string(),
+            );
+        }
+        for target in remediation.templates.keys() {
+            if target.starts_with('/') || target.contains("..") {
+                push(
+                    Severity::Error,
+                    format!("template target \"{target}\" escapes the project root"),
+                );
+            }
+        }
+    }
+
+    issues
 }
 
 #[cfg(test)]

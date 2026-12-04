@@ -47,14 +47,17 @@ pub fn check_installed_hook(root: &Path, hook: &str) -> Vec<Violation> {
     let shown = relative(root, &path);
 
     if !path.is_file() {
-        let mut violations = vec![Violation::new(
-            "git_hook",
-            Severity::Error,
-            format!(
-                "Git hook missing: {shown} is not installed ({})",
-                install_hint(hook)
-            ),
-        )];
+        let mut violations = vec![
+            Violation::new(
+                "git_hook",
+                Severity::Error,
+                format!(
+                    "Git hook missing: {shown} is not installed ({})",
+                    install_hint(hook)
+                ),
+            )
+            .with_hint(install_hint(hook)),
+        ];
         let sample = hooks_dir.join(format!("{hook}.sample"));
         if sample.is_file() {
             violations.push(Violation::new(

@@ -280,6 +280,35 @@ impl Repo {
     }
 }
 
+/// Committer timestamp (Unix seconds) of the commit `HEAD` points at.
+///
+/// Reads `.git/HEAD`, loose or packed refs, and loose or packed commit
+/// objects; no git binary is executed.
+pub fn head_commit_time(root: &Path) -> Option<i64> {
+    let repo = Repo::find(root)?;
+    let head = fs::read_to_string(repo.common.join("HEAD")).ok()?;
+    let head = head.trim();
+    let sha = match head.strip_prefix("ref:") {
+        Some(reference) => repo.read_ref(reference.trim())?,
+        None if is_sha(head) => head.to_ascii_lowercase(),
+        None => return None,
+    };
+
+    let mut store = Store::open(&repo.common);
+    let (kind, body) = store.object(&sha)?;
+    if kind != "commit" {
+        return None;
+    }
+    commit_time(&body)
+}
+
+fn commit_time(body: &[u8]) -> Option<i64> {
+    let text = std::str::from_utf8(body).ok()?;
+    let line = text.lines().find(|line| line.starts_with("committer "))?;
+    let (_, rest) = line.split_once('>')?;
+    rest.split_whitespace().next()?.parse().ok()
+}
+
 /// Files inside `project` that the index does not know about.
 fn untracked(project: &Path, settings: &Settings) -> Vec<String> {
     let ignores = ignore_set(settings);

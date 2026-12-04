@@ -67,29 +67,77 @@ pub fn load_workflows(root: &Path) -> Vec<Workflow> {
         .collect()
 }
 
-/// A GitLab CI pipeline definition (`.gitlab-ci.yml`).
-///
-/// Only the job scripts are modelled: GitHub-specific checks (triggers,
-/// actions, runners, permissions) do not apply to GitLab pipelines.
-pub struct GitlabCi {
+/// The CI systems whose pipelines lintlint reads statically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CiKind {
+    Github,
+    Gitlab,
+    CircleCi,
+}
+
+/// One CI pipeline definition and the commands it runs.
+pub struct CiSource {
     pub rel: String,
+    pub kind: CiKind,
+    pub raw: String,
     pub doc: Option<Value>,
 }
 
-pub fn gitlab_ci(root: &Path) -> Option<GitlabCi> {
-    let path = root.join(".gitlab-ci.yml");
-    if !path.is_file() {
-        return None;
+impl CiSource {
+    /// Every command the pipeline executes, as far as it can be read statically.
+    pub fn commands(&self) -> Vec<String> {
+        let Some(document) = &self.doc else {
+            return Vec::new();
+        };
+        match self.kind {
+            CiKind::Github => job_steps(document),
+            CiKind::Gitlab => gitlab_scripts(document),
+            CiKind::CircleCi => circleci_commands(document),
+        }
     }
-    let raw = fs::read_to_string(&path).unwrap_or_default();
-    Some(GitlabCi {
-        rel: ".gitlab-ci.yml".to_string(),
-        doc: serde_yaml::from_str::<Value>(&raw).ok(),
-    })
 }
 
-/// Every `script`, `before_script` and `after_script` command in a pipeline.
-pub fn gitlab_scripts(document: &Value) -> Vec<String> {
+/// Every CI pipeline in the project: GitHub Actions, GitLab CI and CircleCI.
+pub fn ci_sources(root: &Path) -> Vec<CiSource> {
+    let mut sources: Vec<CiSource> = load_workflows(root)
+        .into_iter()
+        .map(|workflow| CiSource {
+            rel: workflow.rel,
+            kind: CiKind::Github,
+            raw: workflow.raw,
+            doc: workflow.doc,
+        })
+        .collect();
+
+    for name in [
+        ".gitlab-ci.yml",
+        ".circleci/config.yml",
+        ".circleci/config.yaml",
+    ] {
+        let path = root.join(name);
+        if !path.is_file() {
+            continue;
+        }
+        let raw = fs::read_to_string(&path).unwrap_or_default();
+        let doc = serde_yaml::from_str::<Value>(&raw).ok();
+        let kind = if name.starts_with(".circleci") {
+            CiKind::CircleCi
+        } else {
+            CiKind::Gitlab
+        };
+        sources.push(CiSource {
+            rel: name.to_string(),
+            kind,
+            raw,
+            doc,
+        });
+    }
+
+    sources
+}
+
+/// Every `script`, `before_script` and `after_script` command in a GitLab pipeline.
+fn gitlab_scripts(document: &Value) -> Vec<String> {
     let mut scripts = Vec::new();
     collect_scripts(document, &mut scripts);
     scripts
@@ -132,35 +180,67 @@ fn push_command(value: &Value, scripts: &mut Vec<String>) {
     }
 }
 
+/// Every `run` step in a CircleCI configuration.
+fn circleci_commands(document: &Value) -> Vec<String> {
+    let mut commands = Vec::new();
+    collect_run_steps(document, &mut commands);
+    commands
+}
+
+fn collect_run_steps(value: &Value, commands: &mut Vec<String>) {
+    match value {
+        Value::Mapping(mapping) => {
+            for (key, value) in mapping {
+                if key.as_str() == Some("run") {
+                    push_run_step(value, commands);
+                    continue;
+                }
+                collect_run_steps(value, commands);
+            }
+        }
+        Value::Sequence(items) => {
+            for item in items {
+                collect_run_steps(item, commands);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn push_run_step(value: &Value, commands: &mut Vec<String>) {
+    match value {
+        Value::String(text) => commands.push(text.clone()),
+        Value::Mapping(_) => {
+            if let Some(Value::String(command)) = get(value, "command") {
+                commands.push(command.clone());
+            }
+        }
+        _ => {}
+    }
+}
+
 pub fn check_ci_present(root: &Path) -> Vec<Violation> {
-    let workflows = load_workflows(root);
-    let gitlab = gitlab_ci(root);
-    if workflows.is_empty() && gitlab.is_none() {
+    let sources = ci_sources(root);
+    if sources.is_empty() {
         return vec![Violation::new(
             "ci",
             Severity::Error,
-            "Missing CI configuration: no workflow files in .github/workflows/ and no .gitlab-ci.yml",
+            "Missing CI configuration: no .github/workflows/*.yml, .gitlab-ci.yml or .circleci/config.yml",
         )];
     }
 
-    let mut violations = Vec::new();
-    for workflow in &workflows {
-        if workflow.doc.is_none() {
-            violations.push(
-                Violation::new("ci", Severity::Error, "Invalid YAML workflow file")
-                    .with_file(workflow.rel.clone()),
-            );
-        }
-    }
-    if let Some(gitlab) = &gitlab {
-        if gitlab.doc.is_none() {
-            violations.push(
-                Violation::new("ci", Severity::Error, "Invalid YAML in .gitlab-ci.yml")
-                    .with_file(gitlab.rel.clone()),
-            );
-        }
-    }
-    violations
+    sources
+        .iter()
+        .filter(|source| source.doc.is_none())
+        .map(|source| {
+            Violation::new(
+                "ci",
+                Severity::Error,
+                format!("Invalid YAML in {}", source.rel),
+            )
+            .with_file(source.rel.clone())
+        })
+        .collect()
 }
 
 pub fn check_triggers(root: &Path, required: &[String]) -> Vec<Violation> {
@@ -202,26 +282,19 @@ pub fn check_triggers(root: &Path, required: &[String]) -> Vec<Violation> {
 }
 
 pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
-    let workflows = load_workflows(root);
-    let gitlab = gitlab_ci(root);
-    if workflows.is_empty() && gitlab.is_none() {
+    let sources = ci_sources(root);
+    if sources.is_empty() {
         return Vec::new();
     }
 
     let mut steps: Vec<String> = Vec::new();
-    for workflow in &workflows {
-        if let Some(doc) = &workflow.doc {
-            steps.extend(job_steps(doc));
-        }
-    }
-    if let Some(document) = gitlab.as_ref().and_then(|gitlab| gitlab.doc.as_ref()) {
-        steps.extend(gitlab_scripts(document));
+    for source in &sources {
+        steps.extend(source.commands());
     }
     let haystack = steps.join("\n").to_ascii_lowercase();
-    let fallback = workflows
+    let fallback = sources
         .first()
-        .map(|workflow| workflow.rel.clone())
-        .or_else(|| gitlab.as_ref().map(|gitlab| gitlab.rel.clone()))
+        .map(|source| source.rel.clone())
         .unwrap_or_default();
 
     let mut violations = Vec::new();
@@ -232,11 +305,14 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
         }
 
         let mut commented: Option<(String, usize)> = None;
-        for workflow in &workflows {
-            for (index, line) in workflow.raw.lines().enumerate() {
+        for source in sources
+            .iter()
+            .filter(|source| source.kind == CiKind::Github)
+        {
+            for (index, line) in source.raw.lines().enumerate() {
                 let trimmed = line.trim_start();
                 if trimmed.starts_with('#') && trimmed.to_ascii_lowercase().contains(&needle) {
-                    commented = Some((workflow.rel.clone(), index + 1));
+                    commented = Some((source.rel.clone(), index + 1));
                     break;
                 }
             }
@@ -257,7 +333,8 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
                 Severity::Error,
                 format!("Missing required CI step: \"{step}\""),
             )
-            .with_file(fallback.clone()),
+            .with_file(fallback.clone())
+            .with_hint(format!("add a CI step that runs: {step}")),
         });
     }
     violations
@@ -747,7 +824,7 @@ fn branch_filters(doc: &Value) -> Vec<(String, Vec<String>)> {
     filters
 }
 
-fn on_key(mapping: &serde_yaml::Mapping) -> Option<&Value> {
+pub(crate) fn on_key(mapping: &serde_yaml::Mapping) -> Option<&Value> {
     for (key, value) in mapping.iter() {
         let is_on = match key {
             Value::String(name) => name == "on",

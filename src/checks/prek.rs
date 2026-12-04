@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::checks::ci_auditor::{gitlab_ci, gitlab_scripts, job_steps, load_workflows};
+use crate::checks::ci_auditor::ci_sources;
 use crate::checks::git_hook;
 use crate::checks::token_scanner::line_matches;
 use crate::report::{Severity, Violation};
@@ -255,25 +255,10 @@ fn installed_hooks_mention(root: &Path, token: &str) -> bool {
 }
 
 fn ci_mentions(root: &Path, token: &str) -> bool {
-    let mentions = |steps: &[String]| {
-        steps
+    ci_sources(root).iter().any(|source| {
+        source
+            .commands()
             .iter()
             .any(|step| step.lines().any(|line| line_matches(line, token)))
-    };
-
-    for workflow in load_workflows(root) {
-        let Some(document) = &workflow.doc else {
-            continue;
-        };
-        if mentions(&job_steps(document)) {
-            return true;
-        }
-    }
-
-    if let Some(document) = gitlab_ci(root).and_then(|gitlab| gitlab.doc) {
-        if mentions(&gitlab_scripts(&document)) {
-            return true;
-        }
-    }
-    false
+    })
 }

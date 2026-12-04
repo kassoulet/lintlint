@@ -82,22 +82,30 @@ fn check_lockfiles(root: &Path, profile: &Profile) -> Vec<Violation> {
             .find(|name| root.join(name.as_str()).is_file());
 
         match existing {
-            None => violations.push(Violation::new(
-                "lockfile",
-                Severity::Error,
-                format!(
-                    "Missing lockfile: none of {} exists ({}); commit a lockfile so installs are reproducible",
-                    requirement.candidates.join(", "),
-                    requirement.reason
+            None => violations.push(
+                Violation::new(
+                    "lockfile",
+                    Severity::Error,
+                    format!(
+                        "Missing lockfile: none of {} exists ({}); commit a lockfile so installs are reproducible",
+                        requirement.candidates.join(", "),
+                        requirement.reason
+                    ),
+                )
+                .with_hint(
+                    "generate a lockfile with the package manager in use and commit it",
                 ),
-            )),
+            ),
             Some(name) => {
                 if is_gitignored(&ignored, name) {
-                    violations.push(Violation::new(
-                        "lockfile",
-                        Severity::Warn,
-                        format!("Lockfile is ignored by .gitignore: {name}"),
-                    ));
+                    violations.push(
+                        Violation::new(
+                            "lockfile",
+                            Severity::Warn,
+                            format!("Lockfile is ignored by .gitignore: {name}"),
+                        )
+                        .with_hint("remove the lockfile from .gitignore and commit it"),
+                    );
                 }
             }
         }
@@ -215,7 +223,8 @@ fn check_wildcards(root: &Path) -> Vec<Violation> {
                         format!(
                             "Dependency \"{name}\" uses an unbounded version specifier: \"{spec}\""
                         ),
-                    );
+                    )
+                    .with_hint("pin a version or a bounded range, e.g. \"1.2\" or \">=1.2,<2\"");
                     violations.push(located("Cargo.toml", &contents, name, violation));
                 }
             }
@@ -233,7 +242,8 @@ fn check_wildcards(root: &Path) -> Vec<Violation> {
                     "wildcard_deps",
                     Severity::Warn,
                     format!("Dependency \"{name}\" is not pinned: \"{requirement}\""),
-                );
+                )
+                .with_hint("pin the requirement to a bounded specifier");
                 violations.push(located("pyproject.toml", &contents, &name, violation));
             }
         }

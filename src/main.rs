@@ -3,10 +3,12 @@ mod checks;
 mod cli;
 mod config;
 mod diff;
+mod fix;
 mod profile;
 mod report;
 mod reporter;
 mod scanner;
+mod workspace;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -16,7 +18,7 @@ use std::time::Instant;
 use clap::Parser;
 use rayon::prelude::*;
 
-use crate::cli::{BaselineArgs, Cli, Command, ProfileCommand, ScanArgs};
+use crate::cli::{BaselineArgs, Cli, Command, ProfileCommand, ScanArgs, WorkspaceArgs};
 use crate::config::{Config, Profile, Result};
 use crate::report::{BaselineReport, ProjectReport, Severity, Violation, WorkspaceReport};
 use crate::reporter::OutputFormat;
@@ -38,11 +40,20 @@ fn run(cli: Cli) -> Result<u8> {
         Command::Baseline(args) => run_baseline(args),
         Command::Profile(args) => match args.command {
             ProfileCommand::List { name, config } => run_profile_list(name, config),
+            ProfileCommand::Validate { config } => run_profile_validate(config),
         },
+        Command::WorkspaceReport(args) => run_workspace_report(args),
     }
 }
 
 fn run_scan(args: ScanArgs) -> Result<u8> {
+    if args.json_schema {
+        let mut handle = std::io::stdout().lock();
+        reporter::write_schema(&mut handle)?;
+        handle.flush()?;
+        return Ok(0);
+    }
+
     let mut report = audit(&args)?;
 
     if let Some(path) = &args.baseline {
@@ -55,6 +66,37 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
             suppressed: diff.suppressed,
             resolved: diff.resolved,
         });
+        report.refresh_summary();
+    }
+
+    if args.fix || args.dry_run {
+        let fix_filter = fix::FixFilter::new(
+            args.fix_only.clone().unwrap_or_default(),
+            args.skip_fix.clone().unwrap_or_default(),
+        );
+        let applying = args.fix && !args.dry_run;
+        let mut errors = Vec::new();
+        for project in &mut report.projects {
+            project
+                .fixes
+                .retain(|action| fix_filter.allows(action.action));
+            if applying {
+                errors.extend(fix::apply_all(&mut project.fixes));
+            }
+        }
+        for error in errors {
+            eprintln!("lintlint: fix failed: {error}");
+        }
+        if !applying {
+            let planned: usize = report
+                .projects
+                .iter()
+                .map(|project| project.fixes.len())
+                .sum();
+            if planned > 0 {
+                eprintln!("dry run: {planned} fix action(s) planned, no files were changed");
+            }
+        }
         report.refresh_summary();
     }
 
@@ -158,6 +200,7 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
         None
     };
     let verbose = args.verbose;
+    let plan_fixes = args.fix || args.dry_run;
     let filter = checks::Filter::new(
         args.only.clone().unwrap_or_default(),
         args.skip.clone().unwrap_or_default(),
@@ -197,6 +240,7 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
                             profile,
                             &config.settings,
                             &filter,
+                            plan_fixes,
                         )
                     }
                     None => {
@@ -412,6 +456,63 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
         writeln!(out)?;
     }
     Ok(0)
+}
+
+fn run_workspace_report(args: WorkspaceArgs) -> Result<u8> {
+    let scan = args.as_scan();
+    let loaded = config::resolve(scan.config.as_deref(), &scan.path)?;
+    let report = audit(&scan)?;
+    let digest = workspace::build(&report, &loaded.config.settings, &args.path);
+
+    let mut handle = std::io::stdout().lock();
+    workspace::write(&digest, args.format, &mut handle)?;
+    handle.flush()?;
+    Ok(0)
+}
+
+fn run_profile_validate(config_path: Option<PathBuf>) -> Result<u8> {
+    let loaded = config::resolve(config_path.as_deref(), Path::new("."))?;
+    let source = loaded.source_label();
+    let issues = profile::validate(&loaded.config);
+    let errors = issues
+        .iter()
+        .filter(|issue| issue.severity == Severity::Error)
+        .count();
+    let warnings = issues
+        .iter()
+        .filter(|issue| issue.severity == Severity::Warn)
+        .count();
+
+    let mut out = std::io::stdout().lock();
+    writeln!(
+        out,
+        "lintlint v{} - Profile Validation",
+        env!("CARGO_PKG_VERSION")
+    )?;
+    writeln!(out, "Config: {source}")?;
+    writeln!(out, "Profiles: {}", loaded.config.profiles.len())?;
+    writeln!(out)?;
+
+    for (name, profile) in &loaded.config.profiles {
+        let extends = if profile.extends.is_empty() {
+            "-".to_string()
+        } else {
+            profile.extends.join(", ")
+        };
+        writeln!(out, "profile {name}: extends {extends}")?;
+        for issue in issues.iter().filter(|issue| &issue.profile == name) {
+            let label = match issue.severity {
+                Severity::Error => "error",
+                Severity::Warn => "warning",
+                Severity::Info => "info",
+            };
+            writeln!(out, "  {label}: {}", issue.message)?;
+        }
+    }
+
+    writeln!(out)?;
+    writeln!(out, "{errors} error(s), {warnings} warning(s)")?;
+    Ok(u8::from(errors > 0))
 }
 
 fn check_summary(profile: &Profile) -> Vec<&'static str> {

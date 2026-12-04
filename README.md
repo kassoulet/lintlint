@@ -40,6 +40,19 @@ lintlint scan . --since HEAD~5 --format json
 lintlint scan . --only deps,parity
 lintlint scan . --skip hygiene --strict
 
+# Validate profile inheritance and detection rules
+lintlint profile validate --config .lintlint.toml
+
+# Preview fixes, then apply only hook and gitignore actions
+lintlint scan ~/projects --fix --dry-run
+lintlint scan ~/projects --fix --fix-only hooks,gitignore
+
+# Compare toolchains and hook setups across a workspace
+lintlint workspace-report ~/projects --format json
+
+# Print the JSON report schema for agent tooling
+lintlint scan . --json-schema
+
 # List the profiles available in the resolved configuration
 lintlint profile list
 lintlint profile list python_rs
@@ -58,6 +71,11 @@ lintlint profile list python_rs
 | `--only <CHECKS>` | Run only these categories: `hooks`, `ci`, `tokens`, `hygiene`, `deps`, `parity` |
 | `--skip <CHECKS>` | Skip these categories |
 | `--strict` | Treat warnings as errors |
+| `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
+| `--dry-run` | Preview the planned fixes without writing anything |
+| `--fix-only <ACTIONS>` | Only plan these fix actions |
+| `--skip-fix <ACTIONS>` | Never plan these fix actions |
+| `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
 `lintlint baseline [PATH] -o, --output <PATH>` writes `.lintlint-baseline.json`
@@ -80,8 +98,20 @@ Resolution order, first match wins:
 default_profile = "auto"                # or a profile name used when nothing matches
 ignore_directories = [".git", "node_modules", "target", ".venv"]
 max_depth = 8
+stale_after_days = 180                   # workspace-report staleness threshold
+
+[settings.scoring]
+error = 10
+warn = 3
+info = 1
+
+[profiles.base]
+required_tools = ["uv"]
+forbidden_tools = ["autopep8"]
+required_files = ["README.md", ".gitignore"]
 
 [profiles.python_rs]
+extends = ["base"]                       # inherit rules from one or more profiles
 description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]   # all must be present
 detect_any = []                                  # optional: at least one must be present
@@ -107,6 +137,19 @@ check_toolchain_consistency = true   # pins in the repo must match the versions 
 lockfiles = ["uv.lock", "Cargo.lock"]
 advisory_tools = ["cargo audit", "cargo deny"]
 
+[profiles.python_rs.inheritance]
+required_tools_mode = "extend"          # append to inherited tools (default: replace)
+forbidden_tools_mode = "extend"         # replace keeps a non-empty child list instead
+
+[profiles.python_rs.remediation]
+allow_hook_install = true               # --fix may write a hook shim
+allow_gitignore_append = true           # --fix may append ignore entries
+gitignore_entries = [".venv/", "target/", "__pycache__/"]
+allow_templates = false                 # opt in before --fix creates files
+
+[profiles.python_rs.remediation.templates]
+"README.md" = "# project\n"
+
 [profiles.python_rs.toml_sections]
 "pyproject.toml" = ["tool.ruff", "tool.ty"]
 "Cargo.toml" = ["workspace | package"]   # `|` separates acceptable alternatives
@@ -131,21 +174,21 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `require_pre_commit_config` | error | A hook configuration exists: `prek.toml`, `.pre-commit-config.yaml`/`.yml`, `[tool.prek]` or Cargo `metadata.prek` |
 | `require_prek` | error | Hook configuration exists and nothing runs `pre-commit` against a prek-only config |
 | `require_installed_hooks` | error / warn | Hook exists in the git hooks directory (honours worktrees and `core.hooksPath`), is executable, has a shebang and is not the stock sample |
-| `require_ci` | error | At least one `.github/workflows/*.yml` or `.gitlab-ci.yml` exists and parses |
+| `require_ci` | error | At least one GitHub Actions workflow, `.gitlab-ci.yml` or `.circleci/config.yml` exists and parses |
 | `required_tools` | error | Token appears in a scanned configuration file |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
 | `required_files` | warn | File exists relative to the project root |
 | `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
-| `ci.required_steps` | error | Step appears in a workflow `run`/`name`/`uses` or a GitLab job script; a step that only survives in GitHub comments is reported as such |
+| `ci.required_steps` | error | Step appears in a GitHub `run`/`name`/`uses`, a GitLab job script or a CircleCI `run` step; a step that only survives in GitHub comments is reported as such |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
 | `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; an ignored lockfile is a warning |
 | `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
 | `forbid_wildcard_deps` | warn | `Cargo.toml` and `pyproject.toml` requirements are pinned: flags `*`, `>=0.0.0`, lower-bound-only specs and bare Python requirements |
 | `check_workspace_deps` | warn | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning a conflicting version |
 | `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
-| `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions or GitLab CI) |
+| `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions, GitLab CI or CircleCI; Maven/Gradle plugins count when CI runs the build tool) |
 | `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory |
 | action & runner hygiene | warn | GitHub Actions are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
@@ -202,6 +245,63 @@ baseline.
 `.git` metadata directly: the index stat data for the working tree and, for
 `--since`, commit/tree/blob objects (loose or packed, including deltas).
 
+## Profile inheritance, remediation and workspace reports
+
+Profiles compose: `extends = ["base"]` merges the parent's rules, and
+`[profiles.x.inheritance]` decides whether inherited lists are replaced or
+appended. The default is `replace`: a non-empty child list wins, an empty one
+keeps the inherited list. Inheritance is resolved once at load time, so cycles
+and unknown parents are configuration errors instead of silent gaps.
+
+```toml
+[profiles.base]
+required_tools = ["uv"]
+forbidden_tools = ["autopep8"]
+required_files = ["README.md"]
+
+[profiles.python_rs]
+extends = ["base"]
+required_tools = ["ruff", "ty"]
+
+[profiles.python_rs.inheritance]
+required_tools_mode = "extend"
+forbidden_tools_mode = "extend"
+```
+
+`lintlint profile validate` reports conflicting required/forbidden tools,
+glob-looking, duplicated or redundant detection markers, unsafe required files
+and remediation targets that escape the project root.
+
+### Controlled fixes
+
+`--fix` only does what a profile explicitly opts into through
+`[profiles.x.remediation]`. Every action carries a risk label (`safe`,
+`interactive`, `destructive`) and is printed before it runs; `--dry-run` writes
+nothing and `--fix-only` / `--skip-fix` restrict the action set.
+
+- `hooks`: writes a small POSIX shim for a missing hook that delegates to
+  `prek` or `pre-commit` at commit time. lintlint itself never executes a
+  project tool.
+- `gitignore`: appends the configured entries (or stack defaults derived from
+  the manifests) to `.gitignore`, creating it when absent.
+- `templates`: creates files from `[profiles.x.remediation.templates]`; existing
+  files are never overwritten.
+- `manual`: forbidden tools and unpinned dependencies are reported with the
+  `destructive` label and never modified, because no migration rule is defined.
+
+### Workspace reports
+
+```bash
+lintlint workspace-report ~/projects --format json
+```
+
+Compares Python/Rust/Node pins, hook configuration files and pinned action
+references across projects, reports the outliers, flags stale repositories (no
+commit for `stale_after_days`), missing git remotes or upstream references, and
+CI that does not run on the default branch. Each project gets a deterministic
+score (100 minus the configured severity weights) and grade; the workspace
+gets the average.
+
 ## Output
 
 `human` prints a colourised report (colours are disabled when stdout is not a
@@ -226,10 +326,11 @@ Violations: 3 error(s), 0 warning(s), 0 info
 Checks executed: 24
 ```
 
-* `json` emits a stable document with `tool`, `version`, `config_source`,
-  `target`, `elapsed_ms`, `summary` and one entry per project (with `status`,
-  `profile`, `checks_run` and `violations` carrying `check`, `severity`,
-  `message`, optional `file`/`line`).
+* `json` emits a stable document with `schema_version`, `tool`, `version`,
+  `config_source`, `target`, `elapsed_ms`, `summary` and one entry per project
+  (with `status`, `profile`, `checks_run`, `violations` carrying `check`,
+  `severity`, `message`, optional `file`/`line`/`hint`, and `fixes` when a fix
+  pass ran). `--json-schema` prints the schema for agent tooling.
 * `junit` emits one `<testsuite>` per project; error-severity violations become
   `<failure>` elements, warnings and info become `<system-out>`.
 * `github` emits `::error`/`::warning`/`::notice` workflow commands with
@@ -248,11 +349,13 @@ src/
 ├── diff.rs               --dirty-only / --since change selection (.git reading)
 ├── report.rs             result model (serialisable)
 ├── reporter.rs           human / json / junit / github renderers
+├── fix.rs                remediation planner and applier (--fix / --dry-run)
+├── workspace.rs          drift, staleness signals and health scores
 └── checks/
     ├── mod.rs            per-project orchestration and check filters
     ├── git_hook.rs       .git, hooks dir, worktrees, refs
     ├── token_scanner.rs  word-boundary token search
-    ├── ci_auditor.rs     GitHub/GitLab CI presence, steps, security, triggers
+    ├── ci_auditor.rs     GitHub/GitLab/CircleCI sources, steps, policy, triggers
     ├── deps.rs           lockfiles, version constraints, workspace inheritance
     ├── parity.rs         hook/CI drift, action pinning, hook stages
     ├── prek.rs           prek/pre-commit configuration and runner checks
@@ -287,9 +390,22 @@ monorepo are discovered too, and their report records the enclosing project
 * CI security checks are static and workflow-level: `permissions` is read at
   workflow level, and `pull_request_target` is reported when a step or script
   reads `github.event.pull_request.head`.
-* GitLab CI support covers job `script`/`before_script`/`after_script` commands
-  for CI presence, required steps, hook/CI parity and prek runner detection.
-  Triggers, actions, runner labels and the security checks are GitHub-only.
+* CI support covers GitHub Actions workflows, GitLab job
+  `script`/`before_script`/`after_script` commands and CircleCI `run` steps for
+  CI presence, required steps, hook/CI parity and prek runner detection.
+  Triggers, actions, runner labels and the security checks are GitHub-only, and
+  CircleCI orbs are not resolved.
+* Maven and Gradle plugins (`spotless`, `checkstyle`, `detekt`, ...) count as
+  CI tooling only when a CI command actually invokes `mvn`/`./mvnw` or
+  `gradle`/`./gradlew`; `pom.xml` and the Gradle build files are otherwise read
+  as configuration for token and advisory checks.
 * prek configuration validation covers the TOML formats (`prek.toml`,
   `[tool.prek]`, Cargo `metadata.prek`); `.pre-commit-config.yaml` is read for
   parity and stages but not schema-validated.
+* `--fix` never deletes or rewrites findings: forbidden tools and unpinned
+  dependencies are reported as `destructive` manual actions. Hook shims delegate
+  to `prek` or `pre-commit`, so the hook manager must be on PATH at commit time.
+* Workspace drift compares Python/Rust/Node pins, hook configuration files and
+  `uses:` action refs; other tool versions are not compared. Health scores start
+  at 100 and subtract the configured severity weights, so they are stable for
+  identical trees.

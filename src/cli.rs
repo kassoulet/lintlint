@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::checks::Category;
+use crate::fix::FixCategory;
 use crate::reporter::OutputFormat;
+use crate::workspace::WorkspaceFormat;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -27,6 +29,8 @@ pub enum Command {
     Baseline(BaselineArgs),
     /// Inspect the configured profiles
     Profile(ProfileArgs),
+    /// Compare toolchains, CI and hook setups across a workspace
+    WorkspaceReport(WorkspaceArgs),
 }
 
 #[derive(Args, Debug)]
@@ -78,6 +82,26 @@ pub struct ScanArgs {
     /// Treat warnings as errors
     #[arg(long)]
     pub strict: bool,
+
+    /// Apply the safe automated fixes enabled for this profile
+    #[arg(long)]
+    pub fix: bool,
+
+    /// Preview the planned fixes without writing anything
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Only plan these fix actions
+    #[arg(long, value_enum, value_delimiter = ',', value_name = "ACTIONS")]
+    pub fix_only: Option<Vec<FixCategory>>,
+
+    /// Never plan these fix actions
+    #[arg(long, value_enum, value_delimiter = ',', value_name = "ACTIONS")]
+    pub skip_fix: Option<Vec<FixCategory>>,
+
+    /// Print the JSON report schema and exit
+    #[arg(long)]
+    pub json_schema: bool,
 
     /// Print the resolved configuration and profile assignments to stderr
     #[arg(short = 'v', long)]
@@ -145,6 +169,64 @@ impl BaselineArgs {
             only: None,
             skip: None,
             strict: false,
+            fix: false,
+            dry_run: false,
+            fix_only: None,
+            skip_fix: None,
+            json_schema: false,
+            verbose: self.verbose,
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct WorkspaceArgs {
+    /// Directory to scan: a single repository or a workspace of repositories
+    #[arg(default_value = ".")]
+    pub path: PathBuf,
+
+    /// Force a profile instead of auto-detecting it
+    #[arg(short = 'p', long)]
+    pub profile: Option<String>,
+
+    /// Path to a .lintlint.toml configuration file
+    #[arg(short = 'c', long)]
+    pub config: Option<PathBuf>,
+
+    /// Output format
+    #[arg(short = 'f', long, value_enum, default_value = "human")]
+    pub format: WorkspaceFormat,
+
+    /// Number of worker threads (default: logical CPU count)
+    #[arg(short = 'j', long)]
+    pub jobs: Option<usize>,
+
+    /// Print the resolved configuration and profile assignments to stderr
+    #[arg(short = 'v', long)]
+    pub verbose: bool,
+}
+
+impl WorkspaceArgs {
+    /// Audit options for the workspace report.
+    pub fn as_scan(&self) -> ScanArgs {
+        ScanArgs {
+            path: self.path.clone(),
+            profile: self.profile.clone(),
+            config: self.config.clone(),
+            format: OutputFormat::Human,
+            fail_on: FailOn::Error,
+            jobs: self.jobs,
+            baseline: None,
+            since: None,
+            dirty_only: false,
+            only: None,
+            skip: None,
+            strict: false,
+            fix: false,
+            dry_run: false,
+            fix_only: None,
+            skip_fix: None,
+            json_schema: false,
             verbose: self.verbose,
         }
     }
@@ -163,6 +245,12 @@ pub enum ProfileCommand {
         /// Profile name to describe
         name: Option<String>,
 
+        /// Path to a .lintlint.toml configuration file
+        #[arg(short = 'c', long)]
+        config: Option<PathBuf>,
+    },
+    /// Validate profile definitions and inheritance chains
+    Validate {
         /// Path to a .lintlint.toml configuration file
         #[arg(short = 'c', long)]
         config: Option<PathBuf>,

@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://lintlint.dev/schema/report-v1.json",
+  "title": "lintlint workspace report",
+  "description": "Stable machine-readable output of `lintlint scan --format json` (schema_version 1).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tool",
+    "version",
+    "target",
+    "elapsed_ms",
+    "summary",
+    "projects"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this schema. Incremented on breaking changes."
+    },
+    "tool": { "const": "lintlint" },
+    "version": { "type": "string" },
+    "config_source": { "type": "string" },
+    "target": { "type": "string" },
+    "elapsed_ms": { "type": "number" },
+    "baseline": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "suppressed": { "type": "integer" },
+        "resolved": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["path", "suppressed", "resolved"]
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "projects_passed",
+        "projects_warn",
+        "projects_failed",
+        "projects_skipped",
+        "violations_error",
+        "violations_warn",
+        "violations_info",
+        "violations_suppressed",
+        "baseline_suppressed",
+        "baseline_resolved",
+        "checks_run",
+        "fixes_planned",
+        "fixes_applied"
+      ],
+      "properties": {
+        "projects_passed": { "type": "integer" },
+        "projects_warn": { "type": "integer" },
+        "projects_failed": { "type": "integer" },
+        "projects_skipped": { "type": "integer" },
+        "violations_error": { "type": "integer" },
+        "violations_warn": { "type": "integer" },
+        "violations_info": { "type": "integer" },
+        "violations_suppressed": { "type": "integer" },
+        "baseline_suppressed": { "type": "integer" },
+        "baseline_resolved": { "type": "integer" },
+        "checks_run": { "type": "integer" },
+        "fixes_planned": { "type": "integer" },
+        "fixes_applied": { "type": "integer" }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["root", "status", "checks_run"],
+        "properties": {
+          "root": { "type": "string", "description": "Absolute project path." },
+          "profile": { "type": "string" },
+          "description": { "type": "string" },
+          "parent": { "type": "string", "description": "Enclosing project root for monorepo sub-projects." },
+          "status": { "enum": ["pass", "warn", "fail", "skipped"] },
+          "checks_run": { "type": "integer" },
+          "suppressed": { "type": "integer" },
+          "detail": { "type": "string" },
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["check", "severity", "message"],
+              "properties": {
+                "check": { "type": "string", "description": "Stable rule id, e.g. forbidden_tools." },
+                "severity": { "enum": ["info", "warn", "error"] },
+                "message": { "type": "string" },
+                "file": { "type": "string", "description": "Path relative to the project root." },
+                "line": { "type": "integer", "minimum": 1 },
+                "hint": { "type": "string", "description": "Suggested remediation for coding agents." }
+              }
+            }
+          },
+          "fixes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["project", "action", "risk", "target", "description", "applied"],
+              "properties": {
+                "project": { "type": "string" },
+                "action": { "enum": ["hooks", "gitignore", "templates"] },
+                "risk": { "enum": ["safe", "interactive", "destructive"] },
+                "target": { "type": "string" },
+                "description": { "type": "string" },
+                "applied": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
