@@ -1,0 +1,7 @@
+[profiles.prek]
+detect_all = ["prek.toml"]
+
+[profiles.prek.checks]
+require_git = true
+require_prek = true
+required_tools = ["cargo fmt"]

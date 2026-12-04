@@ -66,8 +66,8 @@ lintlint profile list python_rs
 | `--fail-on <SEVERITY>` | Exit 1 threshold: `error` (default), `warn`, `info` |
 | `-j, --jobs <N>` | Worker threads for project analysis (default: logical CPUs) |
 | `--baseline <PATH>` | Compare findings with a baseline: known violations are suppressed and resolved ones reported |
-| `--since <GIT_REF>` | Only audit projects with changes since a git ref (branch, tag, `HEAD~N`) |
-| `--dirty-only` | Only audit projects with uncommitted or untracked changes (`--changed-only` is an alias) |
+| `--since <GIT_REF>` | Only audit projects with changes since a git ref (branch, tag, remote ref, `HEAD~N`/`HEAD^`, SHA); an unresolvable ref exits 2 |
+| `--dirty-only` | Only audit projects with uncommitted, staged or untracked changes (`--changed-only` is an alias) |
 | `--only <CHECKS>` | Run only these categories: `hooks`, `ci`, `tokens`, `hygiene`, `deps`, `parity` |
 | `--skip <CHECKS>` | Skip these categories |
 | `--strict` | Treat warnings as errors |
@@ -178,7 +178,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `required_tools` | error | Token appears in a scanned configuration file |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
 | `required_files` | warn | File exists relative to the project root |
-| `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files |
+| `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
 | `ci.required_steps` | error | Step appears in a GitHub `run`/`name`/`uses`, a GitLab job script or a CircleCI `run` step; a step that only survives in GitHub comments is reported as such |
@@ -206,8 +206,9 @@ forbid_continue_on_error = true          # failures cannot be ignored
 
 Tokens are matched case-insensitively on word boundaries, so `black` does not
 match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
-`pyproject.toml`, `Cargo.toml`, `.pre-commit-config.yaml`, `ruff.toml`,
-`tox.ini`, `Makefile`, every `.github/workflows/*.yml` and a few more.
+`pyproject.toml`, `Cargo.toml`, `prek.toml`, `package.json`,
+`.pre-commit-config.yaml`, `ruff.toml`, `tox.ini`, `Makefile`, every
+`.github/workflows/*.yml` and a few more.
 
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins and ties are resolved by name. A profile
@@ -243,7 +244,10 @@ baseline.
 
 `--dirty-only` and `--since <REF>` filter projects before analysis. Both read
 `.git` metadata directly: the index stat data for the working tree and, for
-`--since`, commit/tree/blob objects (loose or packed, including deltas).
+`--since`, commit/tree/blob objects (loose or packed, including deltas). Staged
+work counts, because the index blobs are compared with the `HEAD` tree.
+`--since` resolves branches, tags, remote refs such as `origin/main`, `HEAD~N`,
+`HEAD^` and full SHAs, and exits 2 when no scanned repository knows the ref.
 
 ## Rule IDs
 
@@ -452,12 +456,19 @@ monorepo are discovered too, and their report records the enclosing project
 
 * `--fix` from the specification is stage 2 and intentionally absent: the tool
   reports problems rather than mutating repositories.
-* `--dirty-only` compares the index stat data (modification time and size), as
-  git does; a content change that keeps both identical is not detected.
+* `--dirty-only` compares the index stat data (modification time and size) and
+  the index blobs with the `HEAD` tree, so staged work counts; a content change
+  that keeps both identical is not detected.
 * `--since` decodes loose and packed git objects itself, without running `git`
   and without executing project code. Repositories with a v4 index, partial
   clones or object alternates cannot be filtered: those projects are kept and a
-  note is printed with `--verbose`.
+  note is printed with `--verbose`. A ref that no repository can resolve at all
+  is a usage error (exit 2), and a ref that resolves but cannot be walked back
+  that far (`HEAD~5` in a two-commit repository) keeps the project.
+* A sub-project of a monorepo inherits the enclosing repository root and its
+  workspace lockfile (`Cargo.lock`, `uv.lock`), so a member crate is not asked
+  to run `git init` or to commit a second lockfile. CI, hook configuration and
+  `.gitignore` are still read from the sub-project's own directory.
 * The CI commit-message guard only inspects the commits introduced by each run;
   messages already merged are not rewritten, and purging them from history is a
   manual `filter-branch`/`filter-repo` step.

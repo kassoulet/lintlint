@@ -8,6 +8,8 @@ use crate::checks::ci_auditor::workflow_files;
 const CANDIDATES: &[&str] = &[
     "pyproject.toml",
     "Cargo.toml",
+    "prek.toml",
+    "package.json",
     "rust-toolchain.toml",
     "rustfmt.toml",
     ".pre-commit-config.yaml",

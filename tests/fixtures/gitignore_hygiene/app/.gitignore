@@ -1,0 +1,6 @@
+# cargo new writes the anchored form
+/target
+.venv/
+__pycache__/
+*.py[cod]
+**/node_modules

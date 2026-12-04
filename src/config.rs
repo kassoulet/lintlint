@@ -307,11 +307,22 @@ pub fn resolve(explicit: Option<&Path>, target: &Path) -> Result<LoadedConfig> {
 }
 
 fn find_workspace_config(target: &Path) -> Option<PathBuf> {
+    // `scan` with no argument passes `""` or `.`, which has no parent; resolve
+    // it against the current directory so the ancestor walk can start.
+    let target = if target.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        target
+    };
     let start = if target.is_dir() {
         target.to_path_buf()
     } else {
         target.parent()?.to_path_buf()
     };
+    let start = start
+        .canonicalize()
+        .or_else(|_| std::env::current_dir().map(|cwd| cwd.join(&start)))
+        .ok()?;
 
     let mut current = Some(start.as_path());
     let mut remaining = 5;

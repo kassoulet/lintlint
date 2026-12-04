@@ -1,9 +1,9 @@
 //! Repository hygiene: ignore entries and stray temporary files.
 
-use std::fs;
 use std::path::Path;
 
 use ignore::WalkBuilder;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 use crate::config::Settings;
 use crate::report::{Severity, Violation};
@@ -16,37 +16,39 @@ const MAX_STRAYS: usize = 20;
 pub fn check(root: &Path, settings: &Settings) -> Vec<Violation> {
     let mut violations = Vec::new();
 
-    let mut expected: Vec<(&str, &str)> = Vec::new();
+    // Sample paths, not patterns: the entry counts when the sample is ignored,
+    // so `/target`, `*.py[cod]` and `**/node_modules` all satisfy the check.
+    let mut expected: Vec<(&str, &str, &str)> = Vec::new();
     if root.join("pyproject.toml").is_file() {
-        expected.push((".venv", "python virtualenv"));
-        expected.push(("__pycache__", "python bytecode cache"));
-        expected.push(("*.pyc", "compiled python modules"));
+        expected.push((".venv/x", ".venv", "python virtualenv"));
+        expected.push(("__pycache__/x.pyc", "__pycache__", "python bytecode cache"));
+        expected.push(("x.pyc", "*.pyc", "compiled python modules"));
     }
     if root.join("Cargo.toml").is_file() {
-        expected.push(("target", "rust build output"));
+        expected.push(("target/debug/x", "target", "rust build output"));
     }
     if root.join("package.json").is_file() {
-        expected.push(("node_modules", "node dependencies"));
+        expected.push((
+            "node_modules/x/index.js",
+            "node_modules",
+            "node dependencies",
+        ));
     }
 
-    match fs::read_to_string(root.join(".gitignore")) {
-        Ok(contents) => {
-            let entries: Vec<&str> = contents
-                .lines()
-                .map(|line| line.trim().trim_end_matches('/'))
-                .filter(|line| !line.is_empty())
-                .collect();
-            for (entry, reason) in expected {
-                if !entries.contains(&entry) {
-                    violations.push(Violation::new(
-                        "hygiene",
-                        Severity::Warn,
-                        format!(".gitignore is missing entry \"{entry}\" ({reason})"),
-                    ));
+    match gitignore_matcher(root) {
+        Some(matcher) => {
+            for (sample, entry, reason) in expected {
+                if ignored_by(&matcher, sample) {
+                    continue;
                 }
+                violations.push(Violation::new(
+                    "hygiene",
+                    Severity::Warn,
+                    format!(".gitignore is missing entry \"{entry}\" ({reason})"),
+                ));
             }
         }
-        Err(_) => {
+        None => {
             violations.push(Violation::new(
                 "hygiene",
                 Severity::Warn,
@@ -68,6 +70,58 @@ pub fn check(root: &Path, settings: &Settings) -> Vec<Violation> {
     }
 
     violations
+}
+
+/// Matcher for the project's `.gitignore`, or `None` when there is none.
+pub fn gitignore_matcher(root: &Path) -> Option<Gitignore> {
+    let path = root.join(".gitignore");
+    if !path.is_file() {
+        return None;
+    }
+    let mut builder = GitignoreBuilder::new(root);
+    // `add` reports the error as `Some`, so a successful add returns `None`.
+    if builder.add(&path).is_some() {
+        return None;
+    }
+    builder.build().ok()
+}
+
+/// Whether a repository-relative path is ignored by the project's `.gitignore`.
+pub fn is_ignored(root: &Path, path: &str) -> bool {
+    let Some(matcher) = gitignore_matcher(root) else {
+        return false;
+    };
+    ignored_by(&matcher, path)
+}
+
+/// Whether `path` or any of its parent directories is ignored.
+///
+/// Parents are tested as directories, which is what makes directory-only
+/// patterns such as `target/` and `node_modules/` match their contents.
+fn ignored_by(matcher: &Gitignore, path: &str) -> bool {
+    let candidate = Path::new(path);
+    if matcher.matched(candidate, false).is_ignore() {
+        return true;
+    }
+    candidate
+        .ancestors()
+        .skip(1)
+        .take_while(|parent| !parent.as_os_str().is_empty())
+        .any(|parent| matcher.matched(parent, true).is_ignore())
+}
+
+/// A path that an ignore entry is expected to match, used to test whether the
+/// entry is already covered by `.gitignore` in some other form.
+pub fn entry_sample(entry: &str) -> String {
+    let trimmed = entry.trim().trim_start_matches('/');
+    let directory = trimmed.ends_with('/');
+    let base = trimmed.trim_end_matches('/').replace("**/", "");
+    let expanded = base.replace('*', "x");
+    if directory || !expanded.contains('.') {
+        format!("{expanded}/x")
+    } else {
+        expanded
+    }
 }
 
 fn find_strays(root: &Path, settings: &Settings) -> Vec<String> {
@@ -120,5 +174,45 @@ fn find_strays(root: &Path, settings: &Settings) -> Vec<String> {
             break;
         }
     }
+    // The walk order depends on the filesystem; sorting keeps reports and
+    // baseline keys stable between runs.
+    strays.sort();
     strays
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{entry_sample, is_ignored};
+
+    #[test]
+    fn anchored_directory_and_glob_entries_are_matched() {
+        let dir = std::env::temp_dir().join(format!("lintlint-ignore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".gitignore"),
+            "/target\n*.py[cod]\n**/node_modules\n",
+        )
+        .unwrap();
+
+        assert!(is_ignored(&dir, "target/debug/x"), "/target");
+        assert!(is_ignored(&dir, "x.pyc"), "*.py[cod]");
+        assert!(
+            is_ignored(&dir, "node_modules/x/index.js"),
+            "**/node_modules"
+        );
+        assert!(!is_ignored(&dir, "src/main.rs"));
+        assert!(!is_ignored(&dir, "targets/x"), "/target is anchored");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn entry_samples_exercise_the_pattern() {
+        assert_eq!(entry_sample("target/"), "target/x");
+        assert_eq!(entry_sample("/target"), "target/x");
+        assert_eq!(entry_sample(".venv/"), ".venv/x");
+        assert_eq!(entry_sample("*.pyc"), "x.pyc");
+        assert_eq!(entry_sample("**/node_modules"), "node_modules/x");
+    }
 }

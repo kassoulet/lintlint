@@ -1,0 +1,7 @@
+[profiles.workspace]
+detect_all = ["Cargo.toml"]
+
+[profiles.workspace.checks]
+require_git = true
+require_lockfile = true
+require_installed_hooks = ["pre-commit"]

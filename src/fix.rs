@@ -271,16 +271,15 @@ fn shim(hook: &str) -> String {
 }
 
 fn missing_entries(root: &Path, entries: &[String]) -> Vec<String> {
-    let existing: BTreeSet<String> = fs::read_to_string(root.join(".gitignore"))
-        .unwrap_or_default()
-        .lines()
-        .map(|line| line.trim().to_string())
-        .collect();
-    let mut missing = Vec::new();
+    // Test each entry as a path, so an existing `/target`, `*.rs.bk` or
+    // `**/build` covers an equivalent entry instead of being appended twice.
+    let mut missing: Vec<String> = Vec::new();
     for entry in entries {
-        if !existing.contains(entry) && !missing.contains(entry) {
-            missing.push(entry.clone());
+        let sample = crate::checks::hygiene::entry_sample(entry);
+        if crate::checks::hygiene::is_ignored(root, &sample) || missing.contains(entry) {
+            continue;
         }
+        missing.push(entry.clone());
     }
     missing
 }

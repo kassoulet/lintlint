@@ -1,0 +1,5 @@
+[project]
+name = "parity"
+
+[tool.ruff]
+line-length = 100

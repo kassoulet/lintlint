@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::report::{Severity, Violation};
 
 pub fn check_git_present(root: &Path) -> Vec<Violation> {
-    if root.join(".git").exists() {
+    if git_common_dir(root).is_some() {
         Vec::new()
     } else {
         vec![Violation::new(
@@ -142,26 +142,12 @@ pub fn hooks_dir(root: &Path) -> Option<PathBuf> {
 }
 
 /// The git directory shared by all worktrees.
+///
+/// `.git` is looked up at `root` and then in its ancestors, so a crate inside a
+/// Cargo workspace (or any sub-project of a monorepo) resolves the hooks of the
+/// repository that contains it.
 pub fn git_common_dir(root: &Path) -> Option<PathBuf> {
-    let git_path = root.join(".git");
-    let git_dir = if git_path.is_dir() {
-        git_path
-    } else if git_path.is_file() {
-        let contents = fs::read_to_string(&git_path).ok()?;
-        let target = contents.lines().find_map(|line| {
-            line.trim()
-                .strip_prefix("gitdir:")
-                .map(|value| value.trim().to_string())
-        })?;
-        let path = PathBuf::from(target);
-        if path.is_absolute() {
-            path
-        } else {
-            root.join(path)
-        }
-    } else {
-        return None;
-    };
+    let git_dir = find_git_dir(root)?;
 
     let common = if git_dir.join("commondir").is_file() {
         let contents = fs::read_to_string(git_dir.join("commondir")).ok()?;
@@ -176,6 +162,32 @@ pub fn git_common_dir(root: &Path) -> Option<PathBuf> {
     };
 
     Some(common.canonicalize().unwrap_or(common))
+}
+
+/// The `.git` directory of `root` or of the nearest ancestor holding one.
+fn find_git_dir(root: &Path) -> Option<PathBuf> {
+    for directory in root.ancestors().take(8) {
+        let git_path = directory.join(".git");
+        if git_path.is_dir() {
+            return Some(git_path);
+        }
+        if !git_path.is_file() {
+            continue;
+        }
+        let contents = fs::read_to_string(&git_path).ok()?;
+        let target = contents.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix("gitdir:")
+                .map(|value| value.trim().to_string())
+        })?;
+        let path = PathBuf::from(target);
+        return Some(if path.is_absolute() {
+            path
+        } else {
+            directory.join(path)
+        });
+    }
+    None
 }
 
 fn read_core_hooks_path(config: &Path) -> Option<String> {

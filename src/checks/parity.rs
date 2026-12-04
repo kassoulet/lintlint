@@ -97,6 +97,10 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
     // A CI run that invokes Maven or Gradle also runs the plugins declared in
     // the build file, so those declarations count as part of the CI toolchain.
     let mut ci_tools = detect(&commands.join("\n"));
+    // CI that runs the hook manager already runs every configured hook.
+    if ci_runs_hook_manager(&commands) {
+        ci_tools.extend(hooks.tools.iter().copied());
+    }
     if let Some(configuration) = build_configuration(root) {
         if commands.iter().any(|command| invokes_build_tool(command)) {
             ci_tools.extend(detect_loose(&configuration));
@@ -268,7 +272,7 @@ fn hook_config(root: &Path) -> Option<HookConfig> {
     walk_toml(&document, &mut commands, &mut stages);
     Some(HookConfig {
         path: source,
-        tools: detect(&commands.join("\n")),
+        tools: detect_hook_tools(&commands),
         stages,
     })
 }
@@ -301,9 +305,54 @@ fn parse_hook_yaml(path: &str, document: &Value) -> HookConfig {
 
     HookConfig {
         path: path.to_string(),
-        tools: detect(&commands.join("\n")),
+        tools: detect_hook_tools(&commands),
         stages,
     }
+}
+
+/// Tools configured by the hooks, including ids whose name differs from the
+/// command they run (`ruff-format` runs ruff, `cargo-fmt` runs cargo fmt).
+fn detect_hook_tools(commands: &[String]) -> BTreeSet<&'static str> {
+    let mut tools = detect(&commands.join("\n"));
+    for command in commands {
+        if let Some(tool) = tool_for_hook_id(command.trim()) {
+            tools.insert(tool);
+        }
+    }
+    tools
+}
+
+const HOOK_ID_ALIASES: &[(&str, &str)] = &[
+    ("ruff-format", "ruff"),
+    ("ruff-check", "ruff"),
+    ("rustfmt", "cargo fmt"),
+    ("cargo-fmt", "cargo fmt"),
+    ("cargo-clippy", "cargo clippy"),
+    ("fmt", "cargo fmt"),
+    ("clippy", "cargo clippy"),
+];
+
+fn tool_for_hook_id(id: &str) -> Option<&'static str> {
+    HOOK_ID_ALIASES
+        .iter()
+        .find(|(hook, _)| hook.eq_ignore_ascii_case(id))
+        .map(|(_, tool)| *tool)
+}
+
+/// Whether CI runs the hook manager itself, which covers every hook.
+fn ci_runs_hook_manager(commands: &[String]) -> bool {
+    commands.iter().any(|command| {
+        let lowered = command.to_ascii_lowercase();
+        [
+            "prek run",
+            "pre-commit run",
+            "prek-action",
+            "pre-commit/action",
+            "pre-commit-ci",
+        ]
+        .iter()
+        .any(|needle| lowered.contains(needle))
+    })
 }
 
 fn walk_toml(value: &toml::Value, commands: &mut Vec<String>, stages: &mut BTreeSet<String>) {

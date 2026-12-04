@@ -1,0 +1,5 @@
+[profiles.prek]
+detect_all = ["prek.toml"]
+
+[profiles.prek.checks]
+require_prek = true

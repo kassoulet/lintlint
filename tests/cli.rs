@@ -1477,3 +1477,109 @@ fn json_schema_is_available() {
         Some(1)
     );
 }
+
+#[test]
+fn relative_scan_uses_the_config_from_an_ancestor() {
+    const CONFIG: &str = r#"
+[profiles.nested]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let app = dir.path().join("app");
+    write(
+        &app.join("Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n",
+    );
+
+    // `scan` with no argument from a sub-directory: the ancestor config must
+    // still be found instead of falling back to the built-in profiles.
+    let output = run(&["scan", "--format", "json"], &app);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["profile"], "nested");
+}
+
+#[test]
+fn dirty_only_counts_staged_changes() {
+    if !git_available() {
+        eprintln!("git is not available, skipping staged change test");
+        return;
+    }
+
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("staged");
+    write(
+        &repo.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    write(&repo.join("src/lib.rs"), "pub fn version() -> u8 { 1 }\n");
+    git(&["init", "-q"], &repo);
+    git(&["add", "."], &repo);
+    git(&["commit", "-qm", "one"], &repo);
+
+    // Staged but not committed: the working tree matches the index stat data,
+    // so only the index/HEAD tree comparison can see it.
+    write(&repo.join("src/lib.rs"), "pub fn version() -> u8 { 2 }\n");
+    git(&["add", "."], &repo);
+
+    let output = run(
+        &["scan", ".", "--dirty-only", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(root_names(&report), vec!["staged"]);
+}
+
+#[test]
+fn since_reads_packed_remote_refs_and_rejects_unknown_refs() {
+    if !git_available() {
+        eprintln!("git is not available, skipping --since ref test");
+        return;
+    }
+
+    const CONFIG: &str = r#"
+[profiles.crate]
+detect_all = ["Cargo.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("repo");
+    write(
+        &repo.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    write(&repo.join("src/lib.rs"), "pub fn version() -> u8 { 1 }\n");
+    git(&["init", "-q"], &repo);
+    git(&["add", "."], &repo);
+    git(&["commit", "-qm", "one"], &repo);
+    write(&repo.join("src/lib.rs"), "pub fn version() -> u8 { 2 }\n");
+    git(&["commit", "-qam", "two"], &repo);
+
+    // A clone keeps origin/main only in packed-refs.
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD~1"], &repo);
+    git(&["pack-refs", "--all", "--prune"], &repo);
+
+    let output = run(
+        &["scan", ".", "--since", "origin/main", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(root_names(&report), vec!["repo"]);
+
+    let output = run(
+        &["scan", ".", "--since", "does-not-exist", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("cannot resolve git ref"),
+        "stderr: {stderr}"
+    );
+}

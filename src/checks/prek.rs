@@ -232,6 +232,12 @@ fn validate_table(prek: &toml::Value, source: &str) -> Vec<Violation> {
     violations
 }
 
+/// Whether an installed hook invokes `token`.
+///
+/// The stock `*.sample` hooks are skipped: git ships them with every fresh
+/// repository and their text mentions `pre-commit` in prose. Remaining hooks
+/// are searched for command invocations rather than bare mentions, so a
+/// `--hook-type=pre-commit` argument or an `echo` does not count.
 fn installed_hooks_mention(root: &Path, token: &str) -> bool {
     let Some(directory) = git_hook::hooks_dir(root) else {
         return false;
@@ -241,17 +247,61 @@ fn installed_hooks_mention(root: &Path, token: &str) -> bool {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
+        if !path.is_file() || path.extension().is_some_and(|ext| ext == "sample") {
             continue;
         }
         let Ok(contents) = fs::read_to_string(&path) else {
             continue;
         };
-        if contents.lines().any(|line| line_matches(line, token)) {
+        if contents.lines().any(|line| runs_hook_manager(line, token)) {
             return true;
         }
     }
     false
+}
+
+/// Whether a shell line runs `token` as a command.
+///
+/// Only command positions count: the first word of a segment (after `exec`,
+/// `command`, `sudo` or `nohup`) and the module of `python -m <module>`, which
+/// is how pre-commit installs itself. Flags such as `--hook-stage pre-commit`
+/// are arguments, not invocations.
+fn runs_hook_manager(line: &str, token: &str) -> bool {
+    if line.trim_start().starts_with('#') {
+        return false;
+    }
+    let wanted = token.replace('_', "-");
+    for segment in line.split([';', '&', '|', '(', ')']) {
+        let words: Vec<&str> = segment.split_whitespace().collect();
+        let mut index = 0;
+        if words
+            .first()
+            .is_some_and(|word| matches!(*word, "exec" | "command" | "sudo" | "nohup"))
+        {
+            index = 1;
+        }
+        let Some(first) = words.get(index) else {
+            continue;
+        };
+        if command_word_matches(first, &wanted) {
+            return true;
+        }
+        if words.get(index + 1) == Some(&"-m") {
+            if let Some(module) = words.get(index + 2) {
+                if command_word_matches(module, &wanted) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn command_word_matches(word: &str, wanted: &str) -> bool {
+    let word = word
+        .trim_matches(|character: char| matches!(character, '"' | '\''))
+        .replace('_', "-");
+    word == wanted || word.ends_with(&format!("/{wanted}"))
 }
 
 fn ci_mentions(root: &Path, token: &str) -> bool {

@@ -1,0 +1,2 @@
+[profiles.hygiene]
+detect_all = ["Cargo.toml"]

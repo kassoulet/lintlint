@@ -1,0 +1,5 @@
+[profiles.parity]
+detect_all = ["pyproject.toml"]
+
+[profiles.parity.checks]
+check_ci_hook_parity = true

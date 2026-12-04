@@ -42,6 +42,25 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+fn write(path: &Path, contents: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, contents).unwrap();
+}
+
+/// Install a git hook (and its directory). Fixtures cannot ship `.git` trees:
+/// git refuses to track files below a nested `.git`, so they are built here.
+fn write_hook(root: &Path, hook: &str, contents: &str) {
+    let path = root.join(".git").join("hooks").join(hook);
+    write(&path, contents);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 fn json(report: &Output) -> Value {
     serde_json::from_slice(&report.stdout).unwrap_or_else(|err| {
         panic!(
@@ -132,6 +151,130 @@ fn invalid_cycle_fixture_fails_validation() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("inheritance cycle"), "stderr: {stderr}");
+}
+
+fn checks_of(report: &Value) -> Vec<String> {
+    // A passing project omits the (empty) violations array.
+    report["projects"][0]["violations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|violation| violation["check"].as_str())
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn sample_hooks_do_not_make_a_prek_project_look_misconfigured() {
+    // A fresh `git init` ships *.sample hooks whose prose mentions
+    // "pre-commit"; they must not hide the real hook written by prek.
+    let dir = fixture("prek_first");
+    let app = dir.path().join("app");
+    write_hook(
+        &app,
+        "pre-commit",
+        "#!/bin/sh\nexec prek hook-impl --hook-type=pre-commit \"$@\"\n",
+    );
+    write(
+        &app.join(".git/hooks/pre-commit.sample"),
+        "#!/bin/sh\n#\n# An example hook script to verify what is about to be committed.\n# Rename this file to \"pre-commit\" to enable it.\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    let checks = checks_of(&report);
+    assert!(
+        !checks.iter().any(|check| check == "prek_runner"),
+        "checks: {checks:?}"
+    );
+    // `cargo fmt` is only declared in prek.toml, which is scanned too.
+    assert!(
+        !checks.iter().any(|check| check == "required_tools"),
+        "checks: {checks:?}"
+    );
+}
+
+#[test]
+fn a_pre_commit_hook_behind_prek_toml_is_still_reported() {
+    let dir = fixture("prek_mismatch");
+    write_hook(
+        &dir.path().join("app"),
+        "pre-commit",
+        "#!/bin/sh\nexec pre-commit run --all-files\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let checks = checks_of(&json(&output));
+    assert!(
+        checks.iter().any(|check| check == "prek_runner"),
+        "checks: {checks:?}"
+    );
+}
+
+#[test]
+fn workspace_member_inherits_the_repository_and_lockfile() {
+    let dir = fixture("workspace_crate");
+    write_hook(
+        dir.path(),
+        "pre-commit",
+        "#!/bin/sh\nexec prek run --hook-type=pre-commit\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2, "projects: {report}");
+    for project in projects {
+        let violations = project["violations"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let checks: Vec<&str> = violations
+            .iter()
+            .filter_map(|violation| violation["check"].as_str())
+            .collect();
+        assert!(!checks.contains(&"git"), "{project}");
+        assert!(!checks.contains(&"git_hook"), "{project}");
+        assert!(!checks.contains(&"lockfile"), "{project}");
+    }
+}
+
+#[test]
+fn anchored_and_glob_gitignore_entries_satisfy_hygiene() {
+    let dir = fixture("gitignore_hygiene");
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let checks = checks_of(&json(&output));
+    assert!(
+        !checks.iter().any(|check| check == "hygiene"),
+        "checks: {checks:?}"
+    );
+}
+
+#[test]
+fn ci_running_the_hook_manager_covers_every_hook() {
+    let dir = fixture("ci_precommit");
+    let output = run(
+        &["scan", ".", "--only", "parity", "--format", "json"],
+        dir.path(),
+    );
+    let checks = checks_of(&json(&output));
+    assert!(
+        !checks.iter().any(|check| check == "parity"),
+        "checks: {checks:?}"
+    );
 }
 
 #[allow(dead_code)]

@@ -73,13 +73,12 @@ fn check_lockfiles(root: &Path, profile: &Profile) -> Vec<Violation> {
             .collect()
     };
 
-    let ignored = gitignore_entries(root);
     let mut violations = Vec::new();
     for requirement in requirements {
         let existing = requirement
             .candidates
             .iter()
-            .find(|name| root.join(name.as_str()).is_file());
+            .find_map(|name| find_lockfile(root, name).map(|path| (name, path)));
 
         match existing {
             None => violations.push(
@@ -96,8 +95,9 @@ fn check_lockfiles(root: &Path, profile: &Profile) -> Vec<Violation> {
                     "generate a lockfile with the package manager in use and commit it",
                 ),
             ),
-            Some(name) => {
-                if is_gitignored(&ignored, name) {
+            Some((name, path)) => {
+                let holder = path.parent().unwrap_or(root);
+                if crate::checks::hygiene::is_ignored(holder, name) {
                     violations.push(
                         Violation::new(
                             "lockfile",
@@ -111,6 +111,37 @@ fn check_lockfiles(root: &Path, profile: &Profile) -> Vec<Violation> {
         }
     }
     violations
+}
+
+/// The lockfile for `root`: its own file, or the one at the enclosing workspace
+/// root. Cargo and uv keep a single lockfile for every workspace member.
+fn find_lockfile(root: &Path, name: &str) -> Option<PathBuf> {
+    let local = root.join(name);
+    if local.is_file() {
+        return Some(local);
+    }
+    for ancestor in root.ancestors().skip(1).take(7) {
+        let candidate = ancestor.join(name);
+        if candidate.is_file() && is_workspace_root(ancestor, name) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn is_workspace_root(directory: &Path, lockfile: &str) -> bool {
+    match lockfile {
+        "Cargo.lock" => read_toml(&directory.join("Cargo.toml"))
+            .is_some_and(|document| document.get("workspace").is_some()),
+        "uv.lock" => read_toml(&directory.join("pyproject.toml")).is_some_and(|document| {
+            document
+                .get("tool")
+                .and_then(|tool| tool.get("uv"))
+                .and_then(|uv| uv.get("workspace"))
+                .is_some()
+        }),
+        _ => false,
+    }
 }
 
 /// Lockfiles implied by the manifests present at `root`.
@@ -179,25 +210,6 @@ fn node_declares_dependencies(root: &Path) -> bool {
                 .map(|dependencies| !dependencies.is_empty())
                 .unwrap_or(false)
         })
-}
-
-fn gitignore_entries(root: &Path) -> Vec<String> {
-    fs::read_to_string(root.join(".gitignore"))
-        .map(|contents| {
-            contents
-                .lines()
-                .map(|line| line.trim().to_string())
-                .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('!'))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn is_gitignored(entries: &[String], name: &str) -> bool {
-    entries.iter().any(|entry| {
-        let entry = entry.trim_start_matches('/');
-        entry == name || glob_match(entry, name)
-    })
 }
 
 // ---------------------------------------------------------------------------

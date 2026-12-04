@@ -34,6 +34,7 @@ pub fn filter(
 ) -> Result<Selection> {
     let mut selected = Vec::new();
     let mut notes = Vec::new();
+    let mut known = 0usize;
 
     for project in projects {
         let Some(repo) = Repo::find(&project.root) else {
@@ -59,17 +60,40 @@ pub fn filter(
         if keep {
             if let Some(reference) = since {
                 match repo.changed_since(&project.root, reference, settings) {
-                    Some(true) => {}
-                    Some(false) => keep = false,
-                    None => notes.push(format!(
-                        "{}: cannot evaluate changes since {reference}, kept",
-                        project.root.display()
-                    )),
+                    Some(true) => {
+                        known += 1;
+                    }
+                    Some(false) => {
+                        known += 1;
+                        keep = false;
+                    }
+                    None => {
+                        // A ref that resolves but cannot be walked far enough
+                        // (HEAD~5 in a two-commit repository) is not an error.
+                        if repo.ref_known(reference) {
+                            known += 1;
+                        }
+                        notes.push(format!(
+                            "{}: cannot evaluate changes since {reference}, kept",
+                            project.root.display()
+                        ));
+                    }
                 }
             }
         }
         if keep {
             selected.push(project);
+        }
+    }
+
+    // A ref that no repository knows would silently audit everything; treat it
+    // as a usage error instead.
+    if let Some(reference) = since {
+        if known == 0 {
+            return Err(format!(
+                "cannot resolve git ref \"{reference}\" in any scanned repository (use a branch, tag, remote ref, HEAD~N or a full commit SHA)"
+            )
+            .into());
         }
     }
 
@@ -159,10 +183,55 @@ impl Repo {
             }
         }
 
+        if untracked(project, settings)
+            .iter()
+            .any(|path| !tracked.contains(&key(&prefix, path)))
+        {
+            return Some(true);
+        }
+
+        // A staged change matches the index, so it is invisible above: compare
+        // the index blobs with the HEAD tree instead.
+        self.staged(&entries, &prefix)
+    }
+
+    /// Whether the index under `prefix` differs from the `HEAD` tree.
+    fn staged(&self, entries: &[IndexEntry], prefix: &str) -> Option<bool> {
+        let head = fs::read_to_string(self.git_dir.join("HEAD")).ok()?;
+        let head = head.trim();
+        let head_sha = match head.strip_prefix("ref:") {
+            Some(reference) => self.read_ref(reference.trim()),
+            None if is_sha(head) => Some(head.to_ascii_lowercase()),
+            None => None,
+        };
+        let Some(sha) = head_sha else {
+            // No commit yet: everything in the index is a staged addition.
+            return Some(entries.iter().any(|entry| under(&entry.path, prefix)));
+        };
+
+        let mut store = Store::open(&self.common);
+        let (kind, body) = store.object(&sha)?;
+        if kind != "commit" {
+            return None;
+        }
+        let tree = commit_tree(&body)?;
+        let mut files: HashMap<String, String> = HashMap::new();
+        store.walk_tree(&tree, "", &mut files)?;
+
+        let tracked: HashSet<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+        for entry in entries {
+            if !under(&entry.path, prefix) {
+                continue;
+            }
+            if files.get(&entry.path) != Some(&entry.sha) {
+                return Some(true);
+            }
+        }
+
         Some(
-            untracked(project, settings)
-                .iter()
-                .any(|path| !tracked.contains(&key(&prefix, path))),
+            files
+                .keys()
+                .any(|path| under(path, prefix) && !tracked.contains(path.as_str())),
         )
     }
 
@@ -200,18 +269,22 @@ impl Repo {
         )
     }
 
+    /// Whether the base ref of `reference` exists in this repository.
+    fn ref_known(&self, reference: &str) -> bool {
+        let (base, _) = split_revision(reference.trim());
+        let mut store = Store::open(&self.common);
+        self.peel(&mut store, base).is_some()
+    }
+
     fn resolve(&self, store: &mut Store, reference: &str) -> Option<String> {
         let reference = reference.trim();
         if reference.is_empty() {
             return None;
         }
-        let (base, depth) = match reference.rsplit_once('~') {
-            Some((base, suffix)) => (base, suffix.parse::<usize>().ok()?),
-            None => (reference, 0),
-        };
+        let (base, steps) = split_revision(reference);
 
         let mut sha = self.peel(store, base)?;
-        for _ in 0..depth {
+        for _ in 0..steps {
             let (kind, body) = store.object(&sha)?;
             if kind != "commit" {
                 return None;
@@ -270,8 +343,11 @@ impl Repo {
             };
             let reference = reference.trim();
             if reference == name
+                || reference == format!("refs/{name}")
                 || reference == format!("refs/heads/{name}")
                 || reference == format!("refs/tags/{name}")
+                // Clones keep `origin/main` only in packed-refs.
+                || reference == format!("refs/remotes/{name}")
             {
                 return Some(sha.to_ascii_lowercase());
             }
@@ -353,6 +429,7 @@ struct IndexEntry {
     path: String,
     mtime: u64,
     size: u32,
+    sha: String,
 }
 
 fn read_index(path: &Path) -> Option<Vec<IndexEntry>> {
@@ -373,6 +450,7 @@ fn read_index(path: &Path) -> Option<Vec<IndexEntry>> {
         let entry = data.get(position..position + 62)?;
         let mtime = u32::from_be_bytes(entry[8..12].try_into().ok()?);
         let size = u32::from_be_bytes(entry[36..40].try_into().ok()?);
+        let sha = hex(entry.get(40..60)?);
         let flags = u16::from_be_bytes(entry[60..62].try_into().ok()?);
 
         let mut name_start = position + 62;
@@ -385,6 +463,7 @@ fn read_index(path: &Path) -> Option<Vec<IndexEntry>> {
             path,
             mtime: u64::from(mtime),
             size,
+            sha,
         });
 
         // Entries are NUL-padded so that their length is a multiple of eight.
@@ -392,6 +471,21 @@ fn read_index(path: &Path) -> Option<Vec<IndexEntry>> {
         position = start + length.div_ceil(8) * 8;
     }
     Some(entries)
+}
+
+/// Split `HEAD~2` or `main^` into the base ref and the number of first-parent
+/// steps to walk. Both markers mean "walk to the parent".
+fn split_revision(reference: &str) -> (&str, usize) {
+    let Some(index) = reference.find(['~', '^']) else {
+        return (reference, 0);
+    };
+    let steps = reference[index + 1..].trim();
+    let count = if steps.is_empty() {
+        1
+    } else {
+        steps.parse().unwrap_or(1)
+    };
+    (&reference[..index], count)
 }
 
 /// Index/tree key of a project-relative path.
