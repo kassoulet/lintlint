@@ -803,3 +803,59 @@ fn prek_configuration_and_runner_are_checked() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
 }
+
+const GITLAB_CONFIG: &str = r#"
+[profiles.gitlab]
+detect_all = ["pyproject.toml"]
+
+[profiles.gitlab.checks]
+require_ci = true
+check_ci_hook_parity = true
+
+[profiles.gitlab.ci]
+required_steps = ["pytest"]
+"#;
+
+#[test]
+fn gitlab_ci_feeds_presence_steps_and_parity() {
+    let dir = workspace_with(GITLAB_CONFIG);
+    let repo = dir.path().join("service");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"service\"\n",
+    );
+    write(
+        &repo.join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: local\n    hooks:\n      - id: ruff\n        entry: ruff check\n",
+    );
+    write(
+        &repo.join(".gitlab-ci.yml"),
+        "stages: [lint]\n\nlint:\n  stage: lint\n  before_script:\n    - uv sync\n  script:\n    - ruff check .\n    - pytest\n",
+    );
+
+    let ci = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&ci.stdout);
+    assert_eq!(ci.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        !stdout.contains("Missing CI configuration"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Missing required CI step"),
+        "stdout: {stdout}"
+    );
+
+    let parity = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&parity.stdout);
+    assert_eq!(parity.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains(
+            "Hook/CI parity: \"pytest\" runs in CI but is not configured in .pre-commit-config.yaml"
+        ),
+        "stdout: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Hook/CI parity: \"ruff\""),
+        "stdout: {stdout}"
+    );
+}

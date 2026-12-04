@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_yaml::Value;
 
-use crate::checks::ci_auditor::{get, job_steps, load_workflows};
+use crate::checks::ci_auditor::{get, gitlab_ci, gitlab_scripts, job_steps, load_workflows};
 use crate::checks::git_hook;
 use crate::checks::token_scanner::line_matches;
 use crate::report::{Severity, Violation};
@@ -77,7 +77,8 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
         return Vec::new();
     };
     let workflows = load_workflows(root);
-    if workflows.is_empty() {
+    let gitlab = gitlab_ci(root);
+    if workflows.is_empty() && gitlab.is_none() {
         return Vec::new();
     }
 
@@ -87,6 +88,9 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
             commands.extend(job_steps(document));
         }
     }
+    if let Some(document) = gitlab.as_ref().and_then(|gitlab| gitlab.doc.as_ref()) {
+        commands.extend(gitlab_scripts(document));
+    }
     let ci_tools = detect(&commands.join("\n"));
     if hooks.tools.is_empty() || ci_tools.is_empty() {
         return Vec::new();
@@ -95,6 +99,7 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
     let fallback = workflows
         .first()
         .map(|workflow| workflow.rel.clone())
+        .or_else(|| gitlab.as_ref().map(|gitlab| gitlab.rel.clone()))
         .unwrap_or_default();
 
     let mut violations = Vec::new();
@@ -107,7 +112,7 @@ pub fn check_parity(root: &Path) -> Vec<Violation> {
                     "parity",
                     Severity::Warn,
                     format!(
-                        "Hook/CI parity: \"{tool}\" is configured in {} but no CI workflow runs it",
+                        "Hook/CI parity: \"{tool}\" is configured in {} but no CI configuration runs it",
                         hooks.path
                     ),
                 )

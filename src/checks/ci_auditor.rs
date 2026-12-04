@@ -67,13 +67,79 @@ pub fn load_workflows(root: &Path) -> Vec<Workflow> {
         .collect()
 }
 
+/// A GitLab CI pipeline definition (`.gitlab-ci.yml`).
+///
+/// Only the job scripts are modelled: GitHub-specific checks (triggers,
+/// actions, runners, permissions) do not apply to GitLab pipelines.
+pub struct GitlabCi {
+    pub rel: String,
+    pub doc: Option<Value>,
+}
+
+pub fn gitlab_ci(root: &Path) -> Option<GitlabCi> {
+    let path = root.join(".gitlab-ci.yml");
+    if !path.is_file() {
+        return None;
+    }
+    let raw = fs::read_to_string(&path).unwrap_or_default();
+    Some(GitlabCi {
+        rel: ".gitlab-ci.yml".to_string(),
+        doc: serde_yaml::from_str::<Value>(&raw).ok(),
+    })
+}
+
+/// Every `script`, `before_script` and `after_script` command in a pipeline.
+pub fn gitlab_scripts(document: &Value) -> Vec<String> {
+    let mut scripts = Vec::new();
+    collect_scripts(document, &mut scripts);
+    scripts
+}
+
+fn collect_scripts(value: &Value, scripts: &mut Vec<String>) {
+    match value {
+        Value::Mapping(mapping) => {
+            for (key, value) in mapping {
+                if matches!(
+                    key.as_str(),
+                    Some("script" | "before_script" | "after_script")
+                ) {
+                    push_command(value, scripts);
+                    continue;
+                }
+                collect_scripts(value, scripts);
+            }
+        }
+        Value::Sequence(items) => {
+            for item in items {
+                collect_scripts(item, scripts);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn push_command(value: &Value, scripts: &mut Vec<String>) {
+    match value {
+        Value::String(text) => scripts.push(text.clone()),
+        Value::Sequence(items) => {
+            for item in items {
+                if let Value::String(text) = item {
+                    scripts.push(text.clone());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 pub fn check_ci_present(root: &Path) -> Vec<Violation> {
     let workflows = load_workflows(root);
-    if workflows.is_empty() {
+    let gitlab = gitlab_ci(root);
+    if workflows.is_empty() && gitlab.is_none() {
         return vec![Violation::new(
             "ci",
             Severity::Error,
-            "Missing CI configuration: no workflow files in .github/workflows/",
+            "Missing CI configuration: no workflow files in .github/workflows/ and no .gitlab-ci.yml",
         )];
     }
 
@@ -83,6 +149,14 @@ pub fn check_ci_present(root: &Path) -> Vec<Violation> {
             violations.push(
                 Violation::new("ci", Severity::Error, "Invalid YAML workflow file")
                     .with_file(workflow.rel.clone()),
+            );
+        }
+    }
+    if let Some(gitlab) = &gitlab {
+        if gitlab.doc.is_none() {
+            violations.push(
+                Violation::new("ci", Severity::Error, "Invalid YAML in .gitlab-ci.yml")
+                    .with_file(gitlab.rel.clone()),
             );
         }
     }
@@ -129,7 +203,8 @@ pub fn check_triggers(root: &Path, required: &[String]) -> Vec<Violation> {
 
 pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
     let workflows = load_workflows(root);
-    if workflows.is_empty() {
+    let gitlab = gitlab_ci(root);
+    if workflows.is_empty() && gitlab.is_none() {
         return Vec::new();
     }
 
@@ -139,10 +214,14 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
             steps.extend(job_steps(doc));
         }
     }
+    if let Some(document) = gitlab.as_ref().and_then(|gitlab| gitlab.doc.as_ref()) {
+        steps.extend(gitlab_scripts(document));
+    }
     let haystack = steps.join("\n").to_ascii_lowercase();
     let fallback = workflows
         .first()
         .map(|workflow| workflow.rel.clone())
+        .or_else(|| gitlab.as_ref().map(|gitlab| gitlab.rel.clone()))
         .unwrap_or_default();
 
     let mut violations = Vec::new();

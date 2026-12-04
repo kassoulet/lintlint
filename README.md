@@ -131,21 +131,21 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `require_pre_commit_config` | error | A hook configuration exists: `prek.toml`, `.pre-commit-config.yaml`/`.yml`, `[tool.prek]` or Cargo `metadata.prek` |
 | `require_prek` | error | Hook configuration exists and nothing runs `pre-commit` against a prek-only config |
 | `require_installed_hooks` | error / warn | Hook exists in the git hooks directory (honours worktrees and `core.hooksPath`), is executable, has a shebang and is not the stock sample |
-| `require_ci` | error | At least one `.github/workflows/*.yml` exists and parses |
+| `require_ci` | error | At least one `.github/workflows/*.yml` or `.gitlab-ci.yml` exists and parses |
 | `required_tools` | error | Token appears in a scanned configuration file |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
 | `required_files` | warn | File exists relative to the project root |
 | `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
-| `ci.required_steps` | error | Step appears in a workflow `run`/`name`/`uses`; a step that only survives in comments is reported as such |
+| `ci.required_steps` | error | Step appears in a workflow `run`/`name`/`uses` or a GitLab job script; a step that only survives in GitHub comments is reported as such |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
 | `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; an ignored lockfile is a warning |
 | `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
 | `forbid_wildcard_deps` | warn | `Cargo.toml` and `pyproject.toml` requirements are pinned: flags `*`, `>=0.0.0`, lower-bound-only specs and bare Python requirements |
 | `check_workspace_deps` | warn | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning a conflicting version |
 | `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
-| `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI |
+| `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions or GitLab CI) |
 | `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory |
 | action & runner hygiene | warn | GitHub Actions are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
@@ -252,7 +252,7 @@ src/
     ├── mod.rs            per-project orchestration and check filters
     ├── git_hook.rs       .git, hooks dir, worktrees, refs
     ├── token_scanner.rs  word-boundary token search
-    ├── ci_auditor.rs     workflow triggers, steps, branch filters
+    ├── ci_auditor.rs     GitHub/GitLab CI presence, steps, security, triggers
     ├── deps.rs           lockfiles, version constraints, workspace inheritance
     ├── parity.rs         hook/CI drift, action pinning, hook stages
     ├── prek.rs           prek/pre-commit configuration and runner checks
@@ -287,6 +287,9 @@ monorepo are discovered too, and their report records the enclosing project
 * CI security checks are static and workflow-level: `permissions` is read at
   workflow level, and `pull_request_target` is reported when a step or script
   reads `github.event.pull_request.head`.
+* GitLab CI support covers job `script`/`before_script`/`after_script` commands
+  for CI presence, required steps, hook/CI parity and prek runner detection.
+  Triggers, actions, runner labels and the security checks are GitHub-only.
 * prek configuration validation covers the TOML formats (`prek.toml`,
   `[tool.prek]`, Cargo `metadata.prek`); `.pre-commit-config.yaml` is read for
   parity and stages but not schema-validated.
