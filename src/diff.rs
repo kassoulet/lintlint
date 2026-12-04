@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -577,11 +577,17 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn inflate(data: &[u8]) -> Option<Vec<u8>> {
-    let mut decoder = ZlibDecoder::new(data);
+fn inflate(reader: impl Read) -> Option<Vec<u8>> {
+    let mut decoder = ZlibDecoder::new(reader);
     let mut out = Vec::new();
     decoder.read_to_end(&mut out).ok()?;
     Some(out)
+}
+
+fn read_byte(reader: &mut impl Read) -> Option<u8> {
+    let mut byte = [0u8; 1];
+    reader.read_exact(&mut byte).ok()?;
+    Some(byte[0])
 }
 
 fn commit_tree(body: &[u8]) -> Option<String> {
@@ -687,7 +693,7 @@ impl Store {
         if let Some(loose) = loose_object(&self.common, sha) {
             found = Some(loose);
         } else {
-            for pack in &self.packs {
+            for pack in &mut self.packs {
                 if pack.contains(sha) {
                     found = pack.read(sha);
                     break;
@@ -765,7 +771,7 @@ fn loose_object(common: &Path, sha: &str) -> Option<(String, Vec<u8>)> {
     }
     let path = common.join("objects").join(&sha[..2]).join(&sha[2..]);
     let raw = fs::read(path).ok()?;
-    let inflated = inflate(&raw)?;
+    let inflated = inflate(raw.as_slice())?;
 
     let null = inflated.iter().position(|byte| *byte == 0)?;
     let header = std::str::from_utf8(inflated.get(..null)?).ok()?;
@@ -780,7 +786,7 @@ fn loose_object(common: &Path, sha: &str) -> Option<(String, Vec<u8>)> {
 
 struct Pack {
     offsets: HashMap<String, u64>,
-    data: Vec<u8>,
+    file: fs::File,
 }
 
 impl Pack {
@@ -826,15 +832,15 @@ impl Pack {
             offsets.insert(sha, offset);
         }
 
-        let data = fs::read(index_path.with_extension("pack")).ok()?;
-        Some(Self { offsets, data })
+        let file = fs::File::open(index_path.with_extension("pack")).ok()?;
+        Some(Self { offsets, file })
     }
 
     fn contains(&self, sha: &str) -> bool {
         self.offsets.contains_key(sha)
     }
 
-    fn read(&self, sha: &str) -> Option<(String, Vec<u8>)> {
+    fn read(&mut self, sha: &str) -> Option<(String, Vec<u8>)> {
         let offset = *self.offsets.get(sha)?;
         let (kind, body) = self.read_at(offset, 0)?;
         let kind = match kind {
@@ -847,19 +853,18 @@ impl Pack {
         Some((kind.to_string(), body))
     }
 
-    fn read_at(&self, offset: u64, depth: usize) -> Option<(u8, Vec<u8>)> {
+    fn read_at(&mut self, offset: u64, depth: usize) -> Option<(u8, Vec<u8>)> {
         if depth > 32 {
             return None;
         }
-        let mut position = offset as usize;
-        let mut byte = *self.data.get(position)?;
-        position += 1;
+        let mut reader = self.file.try_clone().ok()?;
+        reader.seek(SeekFrom::Start(offset)).ok()?;
+        let mut byte = read_byte(&mut reader)?;
 
         let kind = (byte >> 4) & 0b111;
         let mut shift = 4;
         while byte & 0x80 != 0 {
-            byte = *self.data.get(position)?;
-            position += 1;
+            byte = read_byte(&mut reader)?;
             shift += 7;
             if shift > 63 {
                 return None;
@@ -868,26 +873,26 @@ impl Pack {
 
         match kind {
             1..=4 => {
-                let body = inflate(self.data.get(position..)?)?;
+                let body = inflate(&mut reader)?;
                 Some((kind, body))
             }
             6 => {
-                let mut byte = *self.data.get(position)?;
-                position += 1;
+                let mut byte = read_byte(&mut reader)?;
                 let mut distance = u64::from(byte & 0x7f);
                 while byte & 0x80 != 0 {
-                    byte = *self.data.get(position)?;
-                    position += 1;
+                    byte = read_byte(&mut reader)?;
                     distance = ((distance + 1) << 7) | u64::from(byte & 0x7f);
                 }
-                let delta = inflate(self.data.get(position..)?)?;
+                let delta = inflate(&mut reader)?;
                 let base_offset = offset.checked_sub(distance)?;
                 let (base_kind, base) = self.read_at(base_offset, depth + 1)?;
                 Some((base_kind, apply_delta(&base, &delta)?))
             }
             7 => {
-                let base_sha = hex(self.data.get(position..position + 20)?);
-                let delta = inflate(self.data.get(position + 20..)?)?;
+                let mut raw = [0u8; 20];
+                reader.read_exact(&mut raw).ok()?;
+                let base_sha = hex(&raw);
+                let delta = inflate(&mut reader)?;
                 let base_offset = *self.offsets.get(&base_sha)?;
                 let (base_kind, base) = self.read_at(base_offset, depth + 1)?;
                 Some((base_kind, apply_delta(&base, &delta)?))

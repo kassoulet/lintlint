@@ -384,6 +384,95 @@ fn hook_ci_parity_and_action_hygiene() {
 }
 
 #[test]
+fn sha_only_pins_reject_version_tags() {
+    const CONFIG: &str = r#"
+[profiles.secure]
+detect_all = ["pyproject.toml"]
+
+[profiles.secure.checks]
+require_sha_pins = true
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("secure");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"secure\"\n",
+    );
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "parity", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let actions: Vec<&Value> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|violation| violation["check"] == "ci_actions")
+        .collect();
+    assert_eq!(actions.len(), 1, "report: {report}");
+    assert!(
+        actions[0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("not pinned to a commit SHA")
+                && message.contains("actions/checkout@v4")),
+        "report: {report}"
+    );
+}
+
+#[test]
+fn ci_mode_skips_installed_hook_checks() {
+    const CONFIG: &str = r#"
+[profiles.ci]
+detect_all = ["pyproject.toml"]
+
+[profiles.ci.checks]
+require_git = true
+require_installed_hooks = ["pre-commit"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("service");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"service\"\n",
+    );
+    fs::create_dir_all(repo.join(".git/hooks")).unwrap();
+
+    let output = run(
+        &["scan", ".", "--only", "hooks", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        report["projects"][0]["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|violation| violation["check"] == "git_hook"),
+        "report: {report}"
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "hooks", "--ci", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
+    assert!(
+        report["projects"][0]["violations"]
+            .as_array()
+            .is_none_or(|violations| violations
+                .iter()
+                .all(|violation| violation["check"] != "git_hook")),
+        "report: {report}"
+    );
+}
+
+#[test]
 fn nested_projects_record_their_parent() {
     const CONFIG: &str = r#"
 [profiles.workspace]
@@ -1981,6 +2070,16 @@ detect_all = ["Cargo.toml"]
     // A clone keeps origin/main only in packed-refs.
     git(&["update-ref", "refs/remotes/origin/main", "HEAD~1"], &repo);
     git(&["pack-refs", "--all", "--prune"], &repo);
+    // Move the reachable objects into a pack as well, so this exercises the
+    // seek-based pack reader rather than only loose objects.
+    git(&["gc", "--aggressive", "--prune=now"], &repo);
+    assert!(
+        fs::read_dir(repo.join(".git/objects/pack"))
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.path().extension().is_some_and(|ext| ext == "pack")),
+        "git gc did not create a pack file"
+    );
 
     let output = run(
         &["scan", ".", "--since", "origin/main", "--format", "json"],

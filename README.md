@@ -70,6 +70,8 @@ lintlint profile list python_rs
 | `--dirty-only` | Only audit projects with uncommitted, staged or untracked changes (`--changed-only` is an alias) |
 | `--only <CHECKS>` | Run only these categories: `hooks`, `ci`, `tokens`, `hygiene`, `deps`, `parity` |
 | `--skip <CHECKS>` | Skip these categories |
+| `--report-stale-suppressions` | Report annotations that match nothing even during `--only`/`--skip` scans |
+| `--ci` | Skip machine-local checks, currently installed git hooks, that cannot pass in a CI checkout |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
 | `--dry-run` | Preview the planned fixes without writing anything |
@@ -142,6 +144,7 @@ require_lockfile = true              # lockfiles implied by the manifests must e
 forbid_wildcard_deps = true          # reject `*`, `>=0.0.0` and bare requirements
 check_workspace_deps = true          # cargo members must inherit workspace deps
 check_ci_hook_parity = true          # hooks and CI must run the same tools
+require_sha_pins = true              # actions must use a full 40-char commit SHA
 required_hook_stages = ["pre-commit", "pre-push"]
 require_suppression_reason = true    # lintlint-ignore annotations need a reason
 require_prek = true                  # prek must be the hook runner, not pre-commit
@@ -206,7 +209,7 @@ forbid_continue_on_error = true          # failures cannot be ignored
 | `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
 | `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions, GitLab CI or CircleCI; Maven/Gradle plugins count when CI runs the build tool) |
 | `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory; `pre-commit` counts as declared when `default_install_hook_types` is absent, because that is the stage both managers install by default |
-| action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged. `dtolnay/rust-toolchain` is exempt for its documented channel refs (`@stable`, `@beta`, `@nightly`, numeric versions), which select a toolchain rather than an action revision |
+| action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged. `dtolnay/rust-toolchain` is exempt for its documented channel refs (`@stable`, `@beta`, `@nightly`, numeric versions), which select a toolchain rather than an action revision. With `require_sha_pins`, only a full 40-character commit SHA is accepted, so even that documented channel exception is rejected |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
 | `ci_permissions` | warn | Workflows declare a least-privilege `permissions` block at workflow or job level (`require_permissions`) |
 | `ci_pull_request_target` | error | `pull_request_target` workflows never read the pull request head (`forbid_pull_request_target`) |
@@ -539,13 +542,14 @@ monorepo are discovered too, and their report records the enclosing project
   `cd`, `-p`/`--package`). A passing member says `CI inherited from <root>` so
   the credit is visible, but you should still verify that the workflow covers
   it; the alternative was a false "missing CI" on every monorepo sub-project.
-* `require_installed_hooks` is machine-local and always fails in a CI checkout,
-  where hooks are not installed. Use a profile without it in CI, or install the
-  hooks before scanning.
-* `--since` reads each pack file whole, though its decoded-object cache is
-  bounded to 16 MiB. Memory still grows with the pack files themselves; a large
-  monorepo pays the pack-reading cost once per repository, not once per
-  sub-project.
+* `require_installed_hooks` is machine-local and cannot pass in a CI checkout,
+  where hooks are not installed. Pass `--ci` to skip that check, use a profile
+  without it, or install the hooks before scanning.
+* `--since` seeks to individual objects inside pack files instead of loading
+  the packs whole, and its decoded-object cache is bounded to 16 MiB. Pack
+  indexes are still read for lookups, so metadata memory grows with the number
+  of objects; a large monorepo pays the pack-reading cost once per repository,
+  not once per sub-project.
 * The CI commit-message guard only inspects the commits introduced by each run;
   messages already merged are not rewritten, and purging them from history is a
   manual `filter-branch`/`filter-repo` step.
@@ -584,7 +588,7 @@ monorepo are discovered too, and their report records the enclosing project
 * `dtolnay/rust-toolchain@stable` and its channel/version refs are deliberately
   accepted as pins: the ref selects the toolchain, not the action code. That
   action can still change under the workflow, so treat it as a documented
-  exception rather than an immutable SHA pin.
+  exception; enabling `require_sha_pins` removes it.
 * Workspace drift compares Python/Rust/Node pins, lockfile format versions
   (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`,
   `Cargo.lock`), CI runtime pins (setup actions, local reusable workflows, local

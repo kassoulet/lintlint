@@ -34,14 +34,21 @@ pub struct Filter {
     only: Vec<Category>,
     skip: Vec<Category>,
     report_stale_suppressions: bool,
+    ci: bool,
 }
 
 impl Filter {
-    pub fn new(only: Vec<Category>, skip: Vec<Category>, report_stale_suppressions: bool) -> Self {
+    pub fn new(
+        only: Vec<Category>,
+        skip: Vec<Category>,
+        report_stale_suppressions: bool,
+        ci: bool,
+    ) -> Self {
         Self {
             only,
             skip,
             report_stale_suppressions,
+            ci,
         }
     }
 
@@ -59,6 +66,11 @@ impl Filter {
     /// for even though filtered scans make absence ambiguous.
     pub fn reports_stale_suppressions(&self) -> bool {
         self.is_unrestricted() || self.report_stale_suppressions
+    }
+
+    /// CI checkouts never have local git hooks installed.
+    pub fn skips_installed_hooks(&self) -> bool {
+        self.ci
     }
 }
 
@@ -102,9 +114,11 @@ pub fn analyze(
             checks_run += 1;
             violations.extend(git_hook::check_pre_commit_config(root));
         }
-        for hook in &checks.require_installed_hooks {
-            checks_run += 1;
-            violations.extend(git_hook::check_installed_hook(root, hook));
+        if !filter.skips_installed_hooks() {
+            for hook in &checks.require_installed_hooks {
+                checks_run += 1;
+                violations.extend(git_hook::check_installed_hook(root, hook));
+            }
         }
         checks_run += 1;
         violations.extend(prek::check(root, checks.require_prek));
@@ -244,7 +258,7 @@ pub fn analyze(
             violations.extend(toolchain::check(root));
         }
         checks_run += 1;
-        violations.extend(parity::check_actions(root));
+        violations.extend(parity::check_actions(root, checks.require_sha_pins));
     }
 
     if filter.allows(Category::Hygiene) {

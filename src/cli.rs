@@ -83,6 +83,10 @@ pub struct ScanArgs {
     #[arg(long)]
     pub report_stale_suppressions: bool,
 
+    /// Skip machine-local checks that cannot pass in a CI checkout
+    #[arg(long)]
+    pub ci: bool,
+
     /// Treat warnings as errors
     #[arg(long)]
     pub strict: bool,
@@ -173,6 +177,7 @@ impl BaselineArgs {
             only: None,
             skip: None,
             report_stale_suppressions: false,
+            ci: false,
             strict: false,
             fix: false,
             dry_run: false,
@@ -227,6 +232,7 @@ impl WorkspaceArgs {
             only: None,
             skip: None,
             report_stale_suppressions: false,
+            ci: false,
             strict: false,
             fix: false,
             dry_run: false,

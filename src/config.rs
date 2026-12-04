@@ -125,6 +125,9 @@ pub struct Checks {
     pub require_lockfile: bool,
     /// Compare the tools configured for hooks with the tools run in CI.
     pub check_ci_hook_parity: bool,
+    /// Require GitHub Actions and reusable workflows to be pinned to a full
+    /// commit SHA instead of accepting a version tag.
+    pub require_sha_pins: bool,
     /// Reject wildcard, unbounded or missing dependency version constraints.
     pub forbid_wildcard_deps: bool,
     /// Cargo workspace members must inherit dependencies instead of pinning a

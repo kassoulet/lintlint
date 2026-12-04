@@ -199,7 +199,7 @@ pub fn check_stages(root: &Path, required: &[String]) -> Vec<Violation> {
 }
 
 /// Flag workflow actions that are pinned to a moving ref and deprecated runners.
-pub fn check_actions(root: &Path) -> Vec<Violation> {
+pub fn check_actions(root: &Path, require_sha_pins: bool) -> Vec<Violation> {
     let mut violations = Vec::new();
 
     for workflow in load_workflows(root) {
@@ -236,12 +236,13 @@ pub fn check_actions(root: &Path) -> Vec<Violation> {
                 }
             }
 
-            if action_is_unpinned(&uses) {
+            if action_is_unpinned(&uses, require_sha_pins) {
                 violations.push(unpinned_violation(
                     &workflow.rel,
                     &uses,
                     "Third-party action",
                     line,
+                    require_sha_pins,
                 ));
             }
         }
@@ -249,12 +250,13 @@ pub fn check_actions(root: &Path) -> Vec<Violation> {
         // Reusable workflows (`jobs.<id>.uses`) are pinned the same way.
         for uses in reusable_workflow_refs(document) {
             let line = occurrences.line(&workflow.raw, &uses);
-            if action_is_unpinned(&uses) {
+            if action_is_unpinned(&uses, require_sha_pins) {
                 violations.push(unpinned_violation(
                     &workflow.rel,
                     &uses,
                     "Reusable workflow",
                     line,
+                    require_sha_pins,
                 ));
             }
         }
@@ -552,13 +554,20 @@ fn action_refs(document: &Value) -> Vec<String> {
 }
 
 /// A finding for a `uses:` reference that is not pinned to an immutable ref.
-fn unpinned_violation(rel: &str, uses: &str, label: &str, line: Option<usize>) -> Violation {
-    let violation = Violation::new(
-        "ci_actions",
-        Severity::Warn,
-        format!("{label} is not pinned: \"{uses}\" (use a version tag or a commit SHA)"),
-    )
-    .with_file(rel.to_string());
+fn unpinned_violation(
+    rel: &str,
+    uses: &str,
+    label: &str,
+    line: Option<usize>,
+    require_sha: bool,
+) -> Violation {
+    let message = if require_sha {
+        format!("{label} is not pinned to a commit SHA: \"{uses}\"")
+    } else {
+        format!("{label} is not pinned: \"{uses}\" (use a version tag or a commit SHA)")
+    };
+    let violation =
+        Violation::new("ci_actions", Severity::Warn, message).with_file(rel.to_string());
     match line {
         Some(line) => violation.with_file_line(rel.to_string(), line),
         None => violation,
@@ -612,7 +621,7 @@ fn action_major(uses: &str) -> Option<(&str, u64)> {
     Some((action, digits.parse().ok()?))
 }
 
-fn action_is_unpinned(uses: &str) -> bool {
+fn action_is_unpinned(uses: &str, require_sha: bool) -> bool {
     let uses = uses.trim();
     if uses.starts_with("./") || uses.starts_with("docker://") {
         return false;
@@ -621,6 +630,12 @@ fn action_is_unpinned(uses: &str) -> bool {
         return true;
     };
     let reference = reference.trim();
+    if require_sha {
+        return !(reference.len() == 40
+            && reference
+                .chars()
+                .all(|character| character.is_ascii_hexdigit()));
+    }
     // `dtolnay/rust-toolchain` takes the toolchain itself as its ref, so
     // `@stable` (its documented usage) is a pin rather than a moving branch.
     if action.trim().eq_ignore_ascii_case("dtolnay/rust-toolchain")
@@ -682,23 +697,37 @@ mod tests {
 
     #[test]
     fn pinned_actions() {
-        assert!(!action_is_unpinned("actions/checkout@v4"));
-        assert!(!action_is_unpinned("actions/checkout@4.1.7"));
-        assert!(!action_is_unpinned("actions/checkout@v4.1.7"));
+        assert!(!action_is_unpinned("actions/checkout@v4", false));
+        assert!(!action_is_unpinned("actions/checkout@4.1.7", false));
+        assert!(!action_is_unpinned("actions/checkout@v4.1.7", false));
         assert!(!action_is_unpinned(
-            "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
+            "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            false
         ));
-        assert!(!action_is_unpinned("./local-action"));
-        assert!(!action_is_unpinned("docker://alpine:3"));
-        assert!(action_is_unpinned("actions/checkout@main"));
-        assert!(action_is_unpinned("some/action"));
+        assert!(!action_is_unpinned("./local-action", false));
+        assert!(!action_is_unpinned("docker://alpine:3", false));
+        assert!(action_is_unpinned("actions/checkout@main", false));
+        assert!(action_is_unpinned("some/action", false));
         // The rust-toolchain action names the toolchain in its ref.
-        assert!(!action_is_unpinned("dtolnay/rust-toolchain@stable"));
-        assert!(!action_is_unpinned("dtolnay/rust-toolchain@nightly"));
-        assert!(!action_is_unpinned("dtolnay/rust-toolchain@1.80.0"));
-        assert!(action_is_unpinned("dtolnay/rust-toolchain@master"));
+        assert!(!action_is_unpinned("dtolnay/rust-toolchain@stable", false));
+        assert!(!action_is_unpinned("dtolnay/rust-toolchain@nightly", false));
+        assert!(!action_is_unpinned("dtolnay/rust-toolchain@1.80.0", false));
+        assert!(action_is_unpinned("dtolnay/rust-toolchain@master", false));
         // Other actions still need a version tag or a commit SHA.
-        assert!(action_is_unpinned("some/action@stable"));
+        assert!(action_is_unpinned("some/action@stable", false));
+    }
+
+    #[test]
+    fn sha_only_pins() {
+        assert!(!action_is_unpinned(
+            "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            true
+        ));
+        assert!(!action_is_unpinned("./local-action", true));
+        assert!(!action_is_unpinned("docker://alpine:3", true));
+        assert!(action_is_unpinned("actions/checkout@v4", true));
+        assert!(action_is_unpinned("actions/checkout@11bd719", true));
+        assert!(action_is_unpinned("dtolnay/rust-toolchain@stable", true));
     }
 
     #[test]
