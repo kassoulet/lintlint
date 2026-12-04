@@ -694,6 +694,35 @@ require_matrix_dimensions = ["os"]
 "#;
 
 #[test]
+fn pull_request_target_reports_each_untrusted_context_line() {
+    let dir = workspace_with(CI_SECURITY_CONFIG);
+    let repo = dir.path().join("unsafe");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"unsafe\"\n",
+    );
+    write(
+        &repo.join(".github/workflows/release.yml"),
+        "on:\n  pull_request_target:\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: ci\n  cancel-in-progress: true\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: echo \"${{ github.event.pull_request.title }}\"  # lintlint-ignore: ci_pull_request_target -- reviewed\n\n      - run: echo \"${{ github.event.issue.title }}\"\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "ci", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["suppressed"], 1, "report: {report}");
+    let findings: Vec<&Value> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|violation| violation["check"] == "ci_pull_request_target")
+        .collect();
+    assert_eq!(findings.len(), 1, "report: {report}");
+    assert_eq!(findings[0]["line"], 18, "report: {report}");
+}
+
+#[test]
 fn github_actions_security_checks() {
     let dir = workspace_with(CI_SECURITY_CONFIG);
     let repo = dir.path().join("unsafe");

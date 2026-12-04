@@ -516,7 +516,9 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
                 .iter()
                 .any(|trigger| trigger == "pull_request_target")
         {
-            if let Some(line) = untrusted_context(&workflow.raw) {
+            // Each untrusted context is its own finding, so annotating one
+            // line does not hide the others.
+            for line in untrusted_contexts(&workflow.raw) {
                 violations.push(
                     Violation::new(
                         "ci_pull_request_target",
@@ -785,14 +787,13 @@ fn permissions_are_broad(value: &Value) -> bool {
     }
 }
 
-fn untrusted_context(raw: &str) -> Option<usize> {
-    raw.lines()
-        .position(|line| {
-            UNTRUSTED_CONTEXTS
-                .iter()
-                .any(|context| line.contains(context))
-        })
-        .map(|index| index + 1)
+fn untrusted_contexts(raw: &str) -> impl Iterator<Item = usize> + '_ {
+    raw.lines().enumerate().filter_map(|(index, line)| {
+        UNTRUSTED_CONTEXTS
+            .iter()
+            .any(|context| line.contains(context))
+            .then_some(index + 1)
+    })
 }
 
 fn line_of(contents: &str, needle: &str) -> Option<usize> {
