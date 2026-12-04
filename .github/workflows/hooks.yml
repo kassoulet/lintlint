@@ -1,0 +1,43 @@
+name: Hooks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hooks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prek:
+    name: prek
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pushed commit messages are inspected below, so history is needed.
+          fetch-depth: 0
+
+      # Runs `prek run --show-diff-on-failure --all-files` with the committed
+      # `.pre-commit-config.yaml`, so machine-side hooks cannot be bypassed with
+      # `git commit --no-verify` or an uninstalled hook.
+      - uses: j178/prek-action@v3.1.0
+
+      # GitHub never runs the local commit-msg hook for pushed commits, so the
+      # same guard is applied to the messages introduced by this run.
+      - name: Reject co-author trailers in commit messages
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="origin/${{ github.base_ref }}..HEAD"
+          elif git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
+            range="${{ github.event.before }}..${{ github.sha }}"
+          else
+            # Force-push or new branch: the previous tip is not available.
+            range="HEAD"
+          fi
+          git log --format=%B "$range" > "$RUNNER_TEMP/messages.txt"
+          scripts/no-co-authors.sh "$RUNNER_TEMP/messages.txt"
