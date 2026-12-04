@@ -240,3 +240,184 @@ fn malformed_manifests_never_panic_and_keep_json_valid() {
         json(&output, seed);
     }
 }
+
+/// A small valid configuration used as the base for mutation testing.
+const BASE_CONFIG: &str = "[profiles.base]\nrequired_tools = [\"uv\"]\nforbidden_tools = [\"black\"]\n\n[profiles.child]\nextends = [\"base\"]\nrequired_tools = [\"ruff\"]\n\n[profiles.child.inheritance]\nrequired_tools_mode = \"extend\"\n";
+
+const MUTATION_ALPHABET: &[char] = &['[', ']', '=', '"', '\n', '#', '.', ',', ' ', 'é'];
+
+/// Delete, duplicate, insert or drop the tail of the source at random.
+fn mutate(rng: &mut Rng, source: &str) -> String {
+    let mut chars: Vec<char> = source.chars().collect();
+    for _ in 0..=rng.below(3) {
+        if chars.is_empty() {
+            break;
+        }
+        match rng.below(4) {
+            0 => {
+                chars.remove(rng.below(chars.len()));
+            }
+            1 => {
+                let index = rng.below(chars.len());
+                let ch = chars[index];
+                chars.insert(index, ch);
+            }
+            2 => {
+                let index = rng.below(chars.len() + 1);
+                chars.insert(index, MUTATION_ALPHABET[rng.below(MUTATION_ALPHABET.len())]);
+            }
+            _ => {
+                chars.truncate(rng.below(chars.len()));
+            }
+        }
+    }
+    chars.into_iter().collect()
+}
+
+fn graph_config(edges: &[Vec<usize>]) -> String {
+    let mut config = String::new();
+    for (name, targets) in edges.iter().enumerate() {
+        config.push_str(&format!("[profiles.p{name}]\n"));
+        if !targets.is_empty() {
+            let list: Vec<String> = targets
+                .iter()
+                .map(|target| format!("\"p{target}\""))
+                .collect();
+            config.push_str(&format!("extends = [{}]\n", list.join(", ")));
+        }
+        config.push('\n');
+    }
+    config
+}
+
+fn has_cycle(edges: &[Vec<usize>]) -> bool {
+    fn visit(node: usize, edges: &[Vec<usize>], state: &mut [u8]) -> bool {
+        if state[node] == 1 {
+            return true;
+        }
+        if state[node] == 2 {
+            return false;
+        }
+        state[node] = 1;
+        for &next in &edges[node] {
+            if visit(next, edges, state) {
+                return true;
+            }
+        }
+        state[node] = 2;
+        false
+    }
+
+    let mut state = vec![0u8; edges.len()];
+    (0..edges.len()).any(|node| visit(node, edges, &mut state))
+}
+
+#[test]
+fn inheritance_cycles_are_reported_exactly_when_the_graph_has_one() {
+    for seed in 0..30u64 {
+        let mut rng = Rng::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA5A5_5A5A_A5A5);
+        let count = 1 + rng.below(4);
+        let mut edges = Vec::with_capacity(count);
+        for _ in 0..count {
+            let mut targets = Vec::new();
+            for target in 0..count {
+                if rng.below(100) < 35 {
+                    targets.push(target);
+                }
+            }
+            edges.push(targets);
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let config = graph_config(&edges);
+        fs::write(dir.path().join(".lintlint.toml"), &config).unwrap();
+
+        let output = run(&["profile", "validate"], dir.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("panicked"), "seed {seed}: {stderr}");
+
+        if has_cycle(&edges) {
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "seed {seed}: a cyclic graph must be a configuration error: {stderr}\nconfig:\n{config}"
+            );
+            assert!(
+                stderr.contains("inheritance cycle"),
+                "seed {seed}: {stderr}\nconfig:\n{config}"
+            );
+        } else {
+            assert_ne!(
+                output.status.code(),
+                Some(2),
+                "seed {seed}: an acyclic graph must not be rejected: {stderr}\nconfig:\n{config}"
+            );
+            assert!(
+                !stderr.contains("inheritance cycle"),
+                "seed {seed}: {stderr}\nconfig:\n{config}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mutated_configs_fail_cleanly_instead_of_panicking() {
+    for seed in 0..40u64 {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rng = Rng::new(seed.wrapping_mul(0xD134_2543_DE82_EF95) ^ 0x5A5A_A5A5_5A5A_A5A5);
+        let config = mutate(&mut rng, BASE_CONFIG);
+        fs::write(dir.path().join(".lintlint.toml"), &config).unwrap();
+
+        let output = run(&["profile", "validate"], dir.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !stderr.contains("panicked"),
+            "seed {seed}: {stderr}\nconfig:\n{config}"
+        );
+        assert!(
+            matches!(output.status.code(), Some(0) | Some(1) | Some(2)),
+            "seed {seed}: unexpected exit {:?}, stderr: {stderr}\nconfig:\n{config}",
+            output.status.code()
+        );
+        if output.status.code() == Some(2) {
+            assert!(
+                stderr.starts_with("lintlint: "),
+                "seed {seed}: a configuration error must be reported cleanly: {stderr}\nconfig:\n{config}"
+            );
+        }
+    }
+}
+
+#[test]
+fn known_invalid_configs_are_rejected_with_a_diagnostic() {
+    let cases: &[(&str, &str)] = &[
+        ("empty file", ""),
+        ("profiles not a table", "profiles = 5\n"),
+        ("unclosed table", "[profiles.a\nextends = []\n"),
+        ("extends not a list", "[profiles.a]\nextends = 3\n"),
+        ("unknown field", "[profiles.a]\nbogus_key = 1\n"),
+        (
+            "unknown merge mode",
+            "[profiles.a]\n[profiles.a.inheritance]\nrequired_tools_mode = \"merge\"\n",
+        ),
+        ("unknown parent", "[profiles.a]\nextends = [\"ghost\"]\n"),
+        ("wrong setting type", "[settings]\nmax_depth = \"deep\"\n"),
+    ];
+
+    for (label, config) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(".lintlint.toml"), config).unwrap();
+
+        let output = run(&["profile", "validate"], dir.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{label}: expected a configuration error, stderr: {stderr}"
+        );
+        assert!(
+            stderr.starts_with("lintlint: ") && stderr.contains("configuration"),
+            "{label}: unhelpful diagnostic: {stderr}"
+        );
+    }
+}
