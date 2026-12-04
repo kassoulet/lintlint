@@ -169,9 +169,10 @@ pub fn analyze(
 
         for file in &checks.required_files {
             checks_run += 1;
-            // A `.gitignore` belongs to the repository root, and only there
-            // does the repository need one: nested projects and workspace
-            // members are covered by the nearest root's file.
+            // A `.gitignore` belongs to a git repository root. Do not ask
+            // exported trees or workspace members for one: the former is not
+            // under git, and the latter are covered by the nearest root's
+            // file.
             if file.trim() == ".gitignore" && !git_hook::is_repository_root(root) {
                 continue;
             }

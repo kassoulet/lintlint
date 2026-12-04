@@ -66,8 +66,9 @@ pub fn check(
             }
         }
         None => {
-            // Only the repository root needs a `.gitignore`; a nested project
-            // or workspace member is covered by the nearest root's file.
+            // Only a git repository root needs a `.gitignore`: a folder
+            // outside git has nothing to ignore, and a nested project or
+            // workspace member is covered by the nearest root's file.
             if !gitignore_required && super::git_hook::is_repository_root(root) {
                 violations.push(Violation::new(
                     "hygiene",

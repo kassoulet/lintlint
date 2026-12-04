@@ -158,28 +158,27 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
     Ok(())
 }
 
-/// Human output only: repeated `forbidden_tools` findings for the same tool,
-/// file and severity collapse into one line listing the remaining line numbers.
-/// The report model keeps a violation per line, so JSON, annotations and
-/// per-line suppressions stay exact.
+/// Human output only: repeated findings with the same check, severity, message,
+/// file and a concrete line collapse into one line listing the remaining line
+/// numbers. The report model keeps a violation per line, so JSON, annotations
+/// and per-line suppressions stay exact.
 fn grouped_violations(project: &ProjectReport) -> Vec<(&Violation, Vec<usize>)> {
     let mut groups: Vec<(&Violation, Vec<usize>)> = Vec::new();
     for violation in &project.violations {
-        if violation.check == "forbidden_tools" {
+        if let Some(line) = violation.line {
             if let Some((_, lines)) = groups.iter_mut().find(|(first, _)| {
-                first.severity == violation.severity
+                first.line.is_some()
+                    && first.check == violation.check
+                    && first.severity == violation.severity
                     && first.message == violation.message
                     && first.file == violation.file
             }) {
-                if let Some(line) = violation.line {
-                    if !lines.contains(&line) {
-                        lines.push(line);
-                    }
+                if !lines.contains(&line) {
+                    lines.push(line);
                 }
                 continue;
             }
-            let lines = violation.line.into_iter().collect();
-            groups.push((violation, lines));
+            groups.push((violation, vec![line]));
         } else {
             groups.push((violation, Vec::new()));
         }

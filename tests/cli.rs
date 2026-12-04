@@ -506,6 +506,73 @@ require_suppression_reason = true
 }
 
 #[test]
+fn file_level_findings_are_not_suppressed_inline() {
+    const CONFIG: &str = r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.toml_sections]
+"pyproject.toml" = ["tool.ruff"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(
+        &repo.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n# lintlint-ignore: toml_sections -- tracked\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        report["projects"][0]["suppressed"].is_null(),
+        "report: {report}"
+    );
+    let violations = report["projects"][0]["violations"].as_array().unwrap();
+    assert_eq!(violations.len(), 1, "report: {report}");
+    assert_eq!(violations[0]["check"], "toml_sections", "report: {report}");
+}
+
+#[test]
+fn a_missing_gitignore_is_not_reported_outside_a_repository() {
+    const CONFIG: &str = r#"
+[profiles.required]
+detect_all = ["pyproject.toml"]
+
+[profiles.required.checks]
+required_files = [".gitignore"]
+
+[profiles.hygiene]
+detect_all = ["pyproject.toml"]
+"#;
+    let dir = workspace_with(CONFIG);
+    let repo = dir.path().join("app");
+    write(&repo.join("pyproject.toml"), "[project]\nname = \"demo\"\n");
+
+    // Both the required-files check and the hygiene fallback stay quiet when
+    // the folder is not a git repository root.
+    for profile in ["required", "hygiene"] {
+        let output = run(
+            &["scan", ".", "--profile", profile, "--format", "json"],
+            dir.path(),
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        if let Some(violations) = report["projects"][0]["violations"].as_array() {
+            assert!(
+                violations.iter().all(|violation| {
+                    !violation["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains(".gitignore"))
+                }),
+                "report: {report}"
+            );
+        }
+    }
+}
+
+#[test]
 fn baseline_command_records_and_suppresses_findings() {
     let dir = workspace();
     let repo = dir.path().join("web-engine");
@@ -720,6 +787,20 @@ fn pull_request_target_reports_each_untrusted_context_line() {
         .collect();
     assert_eq!(findings.len(), 1, "report: {report}");
     assert_eq!(findings[0]["line"], 18, "report: {report}");
+
+    let output = run(&["scan", ".", "--only", "ci"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout
+            .matches("Workflow runs under `pull_request_target`")
+            .count(),
+        1,
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("(.github/workflows/release.yml:16) (+1 more on line 18)"),
+        "stdout: {stdout}"
+    );
 }
 
 #[test]

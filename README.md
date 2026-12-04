@@ -249,8 +249,8 @@ Rules are check ids (`forbidden_tools`, `hygiene`, ...) or `*`, comma separated.
 A `-- ` reason is required when the profile sets `require_suppression_reason`
 and optional otherwise. The annotation applies to the same line or the line
 below it. Suppressions only work on findings that
-carry a file location; file-less findings (a missing hook or tool) belong in a
-baseline.
+carry a specific line; file-level or file-less summaries (a missing hook,
+tool or CI step) belong in a baseline.
 
 `--dirty-only` and `--since <REF>` filter projects before analysis. Both read
 `.git` metadata directly: the index stat data for the working tree and, for
@@ -366,7 +366,8 @@ Violations: 3 error(s), 0 warning(s), 0 info
 Checks executed: 24
 ```
 
-Repeated `forbidden_tools` hits for the same tool and file are shown once in
+Repeated findings with the same rule, message, file and severity, such as
+forbidden tools, CI action references or untrusted contexts, are shown once in
 the human report, with the remaining line numbers appended; JSON still carries
 one finding per line so each can be suppressed or baselined separately.
 

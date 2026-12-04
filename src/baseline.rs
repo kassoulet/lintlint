@@ -244,9 +244,13 @@ fn covered(annotations: &[Annotation], violation: &Violation) -> bool {
                 .rules
                 .iter()
                 .any(|rule| rule == "*" || rule.eq_ignore_ascii_case(&violation.check))
+            // An annotation suppresses a finding at a concrete line. Findings
+            // without a line are file-level summaries, so an annotation
+            // anywhere in the file would hide every one of them; keep those
+            // for the baseline instead.
             && match violation.line {
                 Some(line) => annotation.line == line || annotation.line + 1 == line,
-                None => true,
+                None => false,
             }
     })
 }
