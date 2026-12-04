@@ -1,4 +1,4 @@
-name: Hooks
+name: CI
 
 on:
   push:
@@ -41,3 +41,21 @@ jobs:
           fi
           git log --format=%B "$range" > "$RUNNER_TEMP/messages.txt"
           scripts/no-co-authors.sh "$RUNNER_TEMP/messages.txt"
+
+  cargo:
+    name: cargo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain components
+        run: rustup component add rustfmt clippy
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Lints
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test
