@@ -1,0 +1,5 @@
+[project]
+name = "failing-project"
+
+[tool.black]
+line-length = 88

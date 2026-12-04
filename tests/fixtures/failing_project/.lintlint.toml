@@ -1,0 +1,10 @@
+[profiles.strict]
+description = "Project missing its license, security policy and hooks"
+detect_all = ["pyproject.toml"]
+
+[profiles.strict.checks]
+require_pre_commit_config = true
+require_ci = true
+required_tools = ["uv", "ruff"]
+forbidden_tools = ["black"]
+required_files = ["README.md", "LICENSE", "SECURITY.md", ".gitignore"]

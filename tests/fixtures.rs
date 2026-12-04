@@ -1215,3 +1215,82 @@ fn _fixture_path(name: &str) -> PathBuf {
         .join("fixtures")
         .join(name)
 }
+
+#[test]
+fn html_report_shows_a_passing_and_a_failing_project() {
+    let dir = fixture("html_report");
+
+    let output = run(&["scan", ".", "--html", "report.html"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+
+    let html = fs::read_to_string(dir.path().join("report.html")).unwrap();
+    assert_eq!(
+        html.matches("<details class=\"project\">").count(),
+        2,
+        "{html}"
+    );
+
+    let sections: Vec<&str> = html.split("<details class=\"project\">").collect();
+    let passing = sections
+        .iter()
+        .find(|section| section.contains("/passing</span>"))
+        .expect("passing project section");
+    assert!(
+        passing.contains("<span class=\"pill pass\">PASS</span>"),
+        "{passing}"
+    );
+    assert!(passing.contains(" checks passed"), "{passing}");
+    assert!(passing.contains("2 of 3 stars"), "{passing}");
+    assert!(passing.contains("Missing for ★★★ star tier"), "{passing}");
+    assert!(
+        passing.contains("Missing required file: SECURITY.md"),
+        "{passing}"
+    );
+
+    let failing = sections
+        .iter()
+        .find(|section| section.contains("/failing</span>"))
+        .expect("failing project section");
+    assert!(
+        failing.contains("<span class=\"pill fail\">FAIL</span>"),
+        "{failing}"
+    );
+    assert!(
+        failing.contains("Forbidden tool detected: &quot;black&quot;"),
+        "{failing}"
+    );
+    assert!(failing.contains("File missing: LICENSE"), "{failing}");
+    assert!(failing.contains("class=\"hint\""), "{failing}");
+}
+
+#[test]
+fn failing_project_fixture_reports_errors_with_hints() {
+    let dir = fixture("failing_project");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["status"], "fail");
+    assert_eq!(report["summary"]["projects_failed"], 1);
+    assert!(
+        report["summary"]["violations_error"].as_u64().unwrap() >= 3,
+        "{report}"
+    );
+
+    let violations = report["projects"][0]["violations"].as_array().unwrap();
+    let license = violations
+        .iter()
+        .find(|violation| violation["check"] == "license_compliance")
+        .expect("license violation");
+    assert_eq!(license["severity"], "error");
+    assert!(license["hint"].as_str().unwrap().contains("license"));
+    assert!(
+        violations
+            .iter()
+            .any(|violation| violation["check"] == "required_files"
+                && violation["message"].as_str().unwrap().contains("LICENSE")
+                && violation["hint"].is_string()),
+        "{report}"
+    );
+}
