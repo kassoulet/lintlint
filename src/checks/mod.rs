@@ -3,11 +3,17 @@
 pub mod ci_auditor;
 pub mod deps;
 pub mod git_hook;
+pub mod governance;
 pub mod hygiene;
+pub mod meson;
 pub mod parity;
 pub mod prek;
+pub mod python_build;
+pub mod security;
+pub mod supply_chain;
 pub mod token_scanner;
 pub mod toml_sections;
+pub mod toml_values;
 pub mod toolchain;
 
 use std::path::{Path, PathBuf};
@@ -144,25 +150,32 @@ pub fn analyze(
         }
         checks_run += 1;
         violations.extend(ci_auditor::check_workflow_structure(root));
-        if let Some(ci) = &profile.ci {
-            if !ci.required_workflow_triggers.is_empty() {
-                checks_run += 1;
-                violations.extend(ci_auditor::check_triggers(
-                    root,
-                    &ci.required_workflow_triggers,
-                ));
-            }
-            if !ci.required_steps.is_empty() {
-                checks_run += 1;
-                violations.extend(ci_auditor::check_steps(root, &ci.required_steps));
-            }
+        checks_run += 1;
+        violations.extend(meson::check_ninja(root));
+        checks_run += 1;
+        violations.extend(python_build::check_install_step(root));
+        let mut ci = profile.ci.clone().unwrap_or_default();
+        ci.forbid_pull_request_target |= checks.forbid_pull_request_target;
+        ci.forbid_untrusted_expressions |= checks.forbid_untrusted_expressions;
+        if !ci.required_workflow_triggers.is_empty() {
             checks_run += 1;
-            violations.extend(ci_auditor::check_branch_filters(root));
-            if ci.security_enabled() {
-                checks_run += 1;
-                violations.extend(ci_auditor::check_security(root, ci));
-            }
+            violations.extend(ci_auditor::check_triggers(
+                root,
+                &ci.required_workflow_triggers,
+            ));
         }
+        if !ci.required_steps.is_empty() {
+            checks_run += 1;
+            violations.extend(ci_auditor::check_steps(root, &ci.required_steps));
+        }
+        checks_run += 1;
+        violations.extend(ci_auditor::check_branch_filters(root));
+        if ci.security_enabled() {
+            checks_run += 1;
+            violations.extend(ci_auditor::check_security(root, &ci));
+        }
+        checks_run += 1;
+        violations.extend(governance::check_scorecard_ci(root, profile));
     }
 
     if filter.allows(Category::Tokens) {
@@ -245,11 +258,35 @@ pub fn analyze(
             checks_run += 1;
             violations.extend(toml_sections::check(root, file, sections));
         }
+
+        for (file, values) in &profile.toml_values {
+            checks_run += 1;
+            violations.extend(toml_values::check(root, file, values));
+        }
+
+        checks_run += 1;
+        violations.extend(python_build::check_build_backend(root));
+        checks_run += 1;
+        violations.extend(security::check_bandit_config(root, profile));
+        checks_run += 1;
+        violations.extend(security::check_gitleaks_config(root, profile));
     }
 
-    if filter.allows(Category::Deps) && deps::is_configured(profile) {
+    if filter.allows(Category::Deps) {
         checks_run += 1;
-        violations.extend(deps::check(root, profile));
+        violations.extend(meson::check_wraps(root));
+        if deps::is_configured(profile) {
+            checks_run += 1;
+            violations.extend(deps::check(root, profile));
+        }
+        checks_run += 1;
+        violations.extend(supply_chain::check_vulnerability_scanner(root, profile));
+        checks_run += 1;
+        violations.extend(supply_chain::check_sbom_generation(root, profile));
+        checks_run += 1;
+        violations.extend(supply_chain::check_dependabot_config(root, profile));
+        checks_run += 1;
+        violations.extend(supply_chain::check_cargo_deny(root, profile));
     }
 
     if filter.allows(Category::Parity) {
@@ -270,9 +307,26 @@ pub fn analyze(
             root,
             checks.require_sha_pins || filter.requires_sha_pins(),
         ));
+        checks_run += 1;
+        violations.extend(security::check_secret_scanner(root, profile));
     }
 
     if filter.allows(Category::Hygiene) {
+        checks_run += 1;
+        violations.extend(meson::check_build(root));
+        checks_run += 1;
+        violations.extend(security::check_secret_hygiene(root, settings));
+        checks_run += 1;
+        violations.extend(governance::check_license_compliance(root, profile));
+        checks_run += 1;
+        violations.extend(governance::check_readme_structure(root, profile));
+        checks_run += 1;
+        violations.extend(governance::check_security_policy(root, profile));
+        checks_run += 1;
+        violations.extend(governance::check_contributing_guide(root, profile));
+        checks_run += 1;
+        violations.extend(governance::check_changelog_format(root, profile));
+
         // `required_files` already reports a missing `.gitignore` with a
         // clearer message, so hygiene does not repeat it in that case.
         let gitignore_required = checks
@@ -287,6 +341,16 @@ pub fn analyze(
             gitignore_required,
             layout.workspace.as_deref(),
         ));
+    }
+
+    let stars = crate::stars::evaluate(root, profile);
+    if stars.is_some() {
+        checks_run += 1;
+    }
+    if let Some(report) = &stars {
+        if report.achieved < report.target {
+            violations.push(crate::stars::gate_violation(report));
+        }
     }
 
     sort(&mut violations);
@@ -358,6 +422,7 @@ pub fn analyze(
         checks_run,
         suppressed,
         detail,
+        stars,
         violations,
         fixes,
     }

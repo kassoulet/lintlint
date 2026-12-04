@@ -93,15 +93,47 @@ Resolution order, first match wins:
 1. `--config <PATH>`;
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
-4. the built-in profiles (`python-fast`, `python-slow`, `python-mypy`,
-   `python-legacy`, `python-rs`, `rust`, `node`, `generic`), see
+4. the built-in profiles (`security-base`, `supply-chain`, `repo-hygiene`,
+   `oss-enterprise`, `python-fast`, `python-slow`, `python-mypy`,
+   `python-legacy`, `python-rs`, `python-meson`, `meson-cpp`, `meson-rs`,
+   `rust`, `node`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
    require a `pyproject.toml` and forbid `setup.py`; `python-fast` is the uv +
    ruff + ty variant and the default Python match, `python-slow` is uv + black +
    pylint, `python-mypy` targets mypy, and `python-legacy` finds `setup.py`-only
-   projects and points them at `pyproject.toml`. Multi-word profile names use
-   hyphens; `_` is accepted as an alias, so `python-mypy` and `python_mypy`
-   resolve to the same profile and reports use the hyphenated spelling.
+   projects and points them at `pyproject.toml`. `python-meson` extends
+   `python-fast` for packages whose extensions are built with meson-python.
+   `meson-cpp` detects native Meson projects (a `meson.build` plus
+   `meson_options.txt`, `meson.options` or a `subprojects` directory), and
+   `meson-rs` extends it for Meson + Cargo hybrid projects. `security-base`
+   requires `gitleaks` and forbids `detect-secrets`; `python-fast` and
+   `python-rs` extend it and also require `bandit`, `bandit` configuration and
+   a gitleaks configuration. The Meson profiles require `gitleaks`, so a
+   project cannot silently skip security and secrets scanning. `supply-chain`
+   requires advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins;
+   `repo-hygiene` requires the license, README, security policy, contribution,
+   changelog and dependency-update files; `oss-enterprise` extends both for the
+   strictest baseline and declares progressive star tiers with a default target
+   of five. Multi-word profile names use hyphens; `_` is accepted as an
+   alias, so `python-mypy` and
+   `python_mypy` resolve to the same profile and reports use the hyphenated
+   spelling.
+
+Profiles can also declare `[profiles.<name>.stars.<N>]` blocks. A project earns
+N stars only when every criterion in levels 1 through N passes, so a missing
+4-star item caps an otherwise complete project at three stars. `default_star_target`
+turns the target into a `star_gate` error; the JSON report carries `stars` with
+the achieved level and every blocker, and human output groups the missing items
+by the tiers they unlock.
+
+```toml
+[profiles.example]
+default_star_target = 5
+
+[profiles.example.stars.4]
+required_files = ["LICENSE", "SECURITY.md"]
+require_sha_pins = true
+```
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
@@ -127,6 +159,33 @@ required_tools = ["uv"]
 forbidden_tools = ["autopep8"]
 required_files = ["README.md", ".gitignore"]
 forbidden_files = ["setup.py"]
+
+[profiles.security-base]
+required_tools = ["gitleaks"]
+forbidden_tools = ["detect-secrets"]
+
+[profiles.security-base.remediation]
+allow_gitignore_append = true
+gitignore_entries = [".gitleaks.toml-baseline", ".trufflehogignore"]
+
+[profiles.supply-chain]
+required_tools = ["cargo audit", "cargo deny", "gitleaks", "syft"]
+require_sha_pins = true
+
+[profiles.supply-chain.dependencies]
+lockfiles = ["Cargo.lock", "uv.lock", "package-lock.json"]
+advisory_tools = ["cargo audit", "cargo deny", "uv audit", "trivy", "grype"]
+
+[profiles.repo-hygiene]
+required_files = ["README.md", "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", ".github/dependabot.yml"]
+
+[profiles.oss-enterprise]
+extends = ["supply-chain", "repo-hygiene"]
+default_star_target = 5
+
+[profiles.oss-enterprise.stars.4]
+required_files = ["LICENSE", "SECURITY.md"]
+require_sha_pins = true
 
 [profiles.python-rs]
 extends = ["base"]                       # inherit rules from one or more profiles
@@ -175,6 +234,9 @@ allow_templates = false                 # opt in before --fix creates files
 "pyproject.toml" = ["tool.ruff", "tool.ty"]
 "Cargo.toml" = ["workspace | package"]   # `|` separates acceptable alternatives
 
+[profiles.python-rs.toml_values]
+"pyproject.toml" = { "build-system.build-backend" = "mesonpy" }  # scalar value, not just presence
+
 [profiles.python-rs.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["ruff check", "cargo clippy"]
@@ -213,6 +275,12 @@ categories run.
 | `require_prek` | bool | `false` | A hook configuration exists and `pre-commit` never runs against a prek-only configuration |
 | `check_toolchain_consistency` | bool | `false` | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
 
+`[profiles.<name>.toml_values]` is the stricter companion of `toml_sections`:
+every dotted key must exist **and** hold the expected string, so
+`"build-system.build-backend" = "mesonpy"` rejects a legacy setuptools
+backend. A value may list alternatives separated by `|`. The `toml_values`
+check reports a missing key, a non-string value or a different string.
+
 ## What is checked
 
 | Check | Severity | Behaviour |
@@ -226,8 +294,28 @@ categories run.
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
 | `required_files` | warn | File exists relative to the project root; `.gitignore` is only required at the repository root, since nested projects and workspace members share the root's file |
 | `forbidden_files` | error | File does not exist relative to the project root; the Python profiles use this to ban `setup.py` in favour of `pyproject.toml` |
-| `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack; entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count, and a workspace member also accepts entries from the workspace root's `.gitignore`; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
+| `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack, and Meson build output (`builddir`, `_build`, `.meson-subprojects`, `subprojects/packagecache`, plus `*.wheel`, `dist`, `build` and `*.egg-info` for a Meson Python package); entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count, and a workspace member also accepts entries from the workspace root's `.gitignore`; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
+| `toml_values` | error / warn | Required dotted TOML keys exist and hold the expected string; a missing file is a warning |
+| `meson_build` | error | `meson.build` has balanced strings and delimiters and declares `project(...)` on line 1 |
+| `meson_wrap` | warn / info | `subprojects/*.wrap` files parse as INI, every `[wrap-git]` pins a `revision`, and no source URL uses unencrypted HTTP; unknown sections are informational |
+| `ninja` | warn | A Meson project's CI invokes `meson`, `ninja` or `samu` |
+| `python_build_backend` | error / warn | `pyproject.toml` declares a modern PEP 517 backend (`mesonpy`, `hatchling.build`, `flit_core.buildapi`, `maturin`, `setuptools.build_meta` with `setuptools>=61.0`) and legacy `setup.py` packaging is flagged |
+| `python_install_step` | error | CI uses an isolated build/install (`uv pip install .`, `python -m build`, `meson setup && ninja`) instead of `python setup.py install`/`develop` |
+| `bandit_config` | error / warn | When Bandit is required, a configuration exists in `[tool.bandit]`, `.bandit` or `bandit.yaml` and defines a baseline/exclusion or severity threshold |
+| `secret_scanner` | error | A required secret scanner (`gitleaks` or `trufflehog`) is configured in hooks **and** runs in CI |
+| `gitleaks_config` | warn | `.gitleaks.toml` or `gitleaks.toml` exists when gitleaks is enforced, and default rules are not disabled globally (`useDefault = false` with no rules, or a wildcard allowlist) |
+| `secret_hygiene` | error | Sensitive files (`.env`, `.env.local`, `.env.production`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, `service-account.json`, secret baseline files) are covered by `.gitignore` in nested directories too, and a sensitive file staged in git is reported even when ignored; `.env.example` and `.env.template` are exempt |
+| `vulnerability_scanner` | error | A required advisory scanner (`cargo audit`, `cargo deny`, `uv audit`, `trivy`, `grype`) runs in CI or hooks; `aquasecurity/trivy-action` and `anchore/scan-action` count as their tool |
+| `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
+| `dependabot_config` | warn | `.github/dependabot.yml` or a Renovate config exists and Dependabot covers `cargo`, `pip` or `github-actions` |
+| `cargo_deny` | error / warn | When `cargo deny` is required and `Cargo.toml` exists, `deny.toml` or `.cargo/deny.toml` enforces license allowlists, duplicate crates and security advisories |
+| `license_compliance` | error | `LICENSE` or `LICENSES/` exists and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance |
+| `readme_structure` | warn | `README.md` has Installation, Usage and License or Contributing headings |
+| `security_policy` | error | `SECURITY.md` explains private vulnerability reporting and its disclosure channel |
+| `contributing_guide` | warn | `CONTRIBUTING.md` documents local setup and pull request guidance |
+| `changelog_format` | warn | `CHANGELOG.md` follows Keep a Changelog or Conventional Commits |
+| `scorecard_ci` | warn | `ossf/scorecard-action` runs on pushes to `main`/`master` |
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
 | `ci.required_steps` | error | Step appears as a whole-word command in a GitHub `run`/`uses`, a GitLab job script or a CircleCI `run` step, so a step merely *named* after the tool does not count; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too, including the commands behind standard remote hook ids (`ruff-check` → `ruff check`, `clippy` → `cargo clippy`) |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
@@ -250,13 +338,31 @@ categories run.
 | `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |
 | `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
+| `star_gate` | error | A profile with star tiers reaches its `default_star_target`; human output groups blockers by the tier they unlock |
+| `devcontainer_config` | error | `.devcontainer/devcontainer.json` or `.devcontainer.json` exists and parses as JSONC |
+| `ci_os_matrix` | warn | A single CI matrix covers Ubuntu, macOS and Windows `os` values |
 | inline suppressions | warn / error | `# lintlint-ignore: <rule> -- <reason>` hides a violation on the same line (including as a trailing comment) or the line below it; a missing reason is reported (error when `require_suppression_reason` is set) |
 
 Tokens are matched case-insensitively on word boundaries, so `black` does not
 match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
-`pyproject.toml`, `Cargo.toml`, `prek.toml`, `package.json`,
-`.pre-commit-config.yaml`, `ruff.toml`, `tox.ini`, `Makefile`, every
-`.github/workflows/*.yml` and a few more.
+`pyproject.toml`, `meson.build`, `meson_options.txt`, `meson.options`,
+`subprojects/*.wrap`, `.bandit`, `bandit.yaml`, `.gitleaks.toml`,
+`gitleaks.toml`, `.trufflehog.yaml`, `Cargo.toml`, `prek.toml`,
+`package.json`, `.pre-commit-config.yaml`, `ruff.toml`, `tox.ini`, `Makefile`,
+every `.github/workflows/*.yml` and a few more. Bandit, gitleaks, trufflehog
+and detect-secrets are recognized tool tokens; gitleaks hook ids such as
+`gitleaks-docker` count whether they run in hooks and CI. `cargo audit`,
+`cargo-audit`, `cargo deny`, `cargo-deny`, `uv audit`, `trivy`, `grype`,
+`syft`, `reuse` and `scorecard` are recognized supply-chain tokens.
+Supply-chain checks also read `deny.toml`/`.cargo/deny.toml`,
+`.github/dependabot.yml`, `renovate.json`, `LICENSE`/`LICENSES/`, `README.md`,
+`SECURITY.md`, `CONTRIBUTING.md` and `CHANGELOG.md` directly, and star tiers read
+`.devcontainer/devcontainer.json` or `.devcontainer.json`. Meson CI steps match `meson setup`,
+`meson compile`, `meson test`, `meson install`, `ninja -C` and `samu -C`;
+Python install steps match `uv build`, `uv pip install .`, `pip install .`,
+`python -m build` and `pipx install .` as whole-word commands. Actions such as
+`aquasecurity/trivy-action`, `anchore/scan-action`, `anchore/sbom-action`,
+`ossf/scorecard-action` and `fsfe/reuse-action` count as the tool they run.
 
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins. When marker scores tie, the profile
@@ -333,8 +439,16 @@ suppressions keep working across releases.
 | Area | Rule IDs |
 | --- | --- |
 | Repository and hooks | `git`, `pre_commit_config`, `git_hook`, `prek_config`, `prek_runner`, `hook_stage` |
-| Tools and files | `required_tools`, `forbidden_tools`, `required_files`, `forbidden_files`, `toml_sections`, `hygiene` |
+| Tools and files | `required_tools`, `forbidden_tools`, `required_files`, `forbidden_files`, `toml_sections`, `toml_values`, `hygiene` |
+| Security & SAST | `bandit_config`, `secret_scanner`, `gitleaks_config`, `secret_hygiene` |
+| Supply Chain | `vulnerability_scanner`, `sbom_generation`, `dependabot_config`, `cargo_deny` |
+| Governance & Hygiene | `license_compliance`, `readme_structure`, `security_policy`, `contributing_guide`, `changelog_format`, `scorecard_ci` |
+| Star Gating | `star_gate` |
+| Devcontainer | `devcontainer_config` |
+| OS Matrix | `ci_os_matrix` |
 | Dependencies | `lockfile`, `wildcard_deps`, `advisory`, `workspace_deps` |
+| Meson & Ninja | `meson_build`, `meson_wrap`, `ninja` |
+| Python build & install | `python_build_backend`, `python_install_step` |
 | CI | `ci`, `ci_workflow`, `ci_triggers`, `ci_steps`, `ci_branches`, `ci_matrix`, `ci_actions`, `ci_permissions`, `ci_concurrency`, `ci_timeout`, `ci_continue_on_error`, `ci_injection`, `ci_pull_request_target` |
 | Cross-checks | `parity`, `toolchain` |
 | Run metadata | `suppression`, `profile`, `diff`, `discovery` |
@@ -536,7 +650,14 @@ src/
     ├── parity.rs         hook/CI drift, action pinning, hook stages
     ├── prek.rs           prek/pre-commit configuration and runner checks
     ├── toml_sections.rs  required sections
+    ├── toml_values.rs    required scalar values
+    ├── meson.rs          meson.build validation, wraps, Ninja in CI
+    ├── python_build.rs   PEP 517 backend and legacy setup.py installs
+    ├── security.rs       Bandit, gitleaks and secret hygiene
+    ├── supply_chain.rs   advisory scans, SBOMs, updates and cargo deny
+    ├── governance.rs     licensing, docs and OpenSSF Scorecard
     ├── toolchain.rs      toolchain pins versus CI setup versions
+    ├── stars.rs          progressive star tiers and devcontainers
     └── hygiene.rs        ignore entries and stray files
 ```
 
@@ -547,6 +668,48 @@ monorepo are discovered too, and their report records the enclosing project
 `--jobs`.
 
 ## Limitations
+
+* Meson support is static: `meson.build` is checked for balanced strings and
+  delimiters and for `project()` on line 1, not parsed as the full Meson DSL.
+  Wrap validation reads local `subprojects/*.wrap` files only; remote
+  `project`/`remote` wraps are not fetched, and `revision` pinning checks for a
+  non-empty value rather than proving it is an immutable commit SHA.
+* `python_build_backend` audits only a `pyproject.toml` that declares
+  `[build-system]`, that sits next to a legacy `setup.py`, or that belongs to
+  a Meson project; a plain pyproject-only repository without packaging is not
+  asked for a build backend. The built-in Python and Meson profiles require
+  `bandit` and `gitleaks` in hooks and CI, but lintlint only checks that the
+  configuration references them; it never runs either scanner.
+* `secret_hygiene` walks nested directories, honouring each `.gitignore`.
+  A staged sensitive file is read from the git index even when ignored, but a
+  v4 index (path compression) or an unreadable index cannot be inspected,
+  so stage detection is best-effort for those repositories.
+* `gitleaks_config` recognises globally disabled rules (`extend.useDefault = false`
+  with no `[[rules]]`, or a wildcard allowlist path) but does not validate
+  individual rule syntax or run gitleaks. `secret_scanner` only matches
+  hook and CI text for `gitleaks` or `trufflehog`; it never executes a scan.
+* `bandit_config` accepts a `[tool.bandit]` table with any recognised
+  threshold key, or a non-empty `.bandit`/`bandit.yaml` file, without
+  validating the YAML body or every Bandit option.
+* `vulnerability_scanner`, `sbom_generation` and `scorecard_ci` inspect CI
+  and hook text statically: they do not run the scanners, verify the action
+  version, or restrict SBOM generation to release workflows. `scorecard_ci`
+  checks that the action appears on a push-to-main workflow, not that the job
+  succeeds.
+* `license_compliance` checks that a license file exists and that REUSE or an
+  SPDX header is declared somewhere; it does not inspect every source file.
+  `readme_structure` checks headings only, not their content.
+*   `cargo_deny` checks that the license, duplicate-crate and advisory policy
+  sections exist; it does not evaluate cargo-deny's full configuration model.
+  `dependabot_config` requires one supported Dependabot ecosystem, not every
+  manifest, and accepts a Renovate configuration by presence.
+* Star tiers are evaluated even when `--only`/`--skip` filters the ordinary
+  checks, because a rating is a property of the whole project. Star blockers
+  are reported in the `stars` section rather than as baselined violations; only
+  the aggregate `star_gate` finding can be suppressed.
+* `devcontainer_config` accepts JSONC line comments, not block comments.
+  `ci_os_matrix` requires one job whose matrix lists Ubuntu, macOS and Windows
+  values; separate single-OS jobs do not count as a multi-OS matrix.
 
 * `--fix` from the specification is stage 2 and intentionally absent: the tool
   reports problems rather than mutating repositories.

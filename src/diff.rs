@@ -486,6 +486,39 @@ struct IndexEntry {
     sha: String,
 }
 
+/// Files staged in the index under `root`, relative to `root`.
+///
+/// A repository may hold several projects; each project only sees its own
+/// staged paths. An unreadable or v4 index returns no paths, and callers
+/// handle the unknown as a limitation.
+pub(crate) fn staged_paths(root: &Path) -> Vec<String> {
+    let Some(repo) = Repo::find(root) else {
+        return Vec::new();
+    };
+    let Some(entries) = read_index(&repo.git_dir.join("index")) else {
+        return Vec::new();
+    };
+    let prefix = repo.prefix(root).unwrap_or_default();
+    let mut paths: Vec<String> = entries
+        .iter()
+        .filter(|entry| under(&entry.path, &prefix))
+        .map(|entry| {
+            if prefix.is_empty() {
+                entry.path.clone()
+            } else {
+                entry
+                    .path
+                    .strip_prefix(&format!("{prefix}/"))
+                    .unwrap_or(&entry.path)
+                    .to_string()
+            }
+        })
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
 fn read_index(path: &Path) -> Option<Vec<IndexEntry>> {
     let data = fs::read(path).ok()?;
     if data.len() < 12 || &data[0..4] != b"DIRC" {
