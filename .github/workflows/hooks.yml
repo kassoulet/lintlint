@@ -17,7 +17,7 @@ jobs:
     name: prek
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           # The pushed commit messages are inspected below, so history is needed.
           fetch-depth: 0
@@ -46,7 +46,7 @@ jobs:
     name: cargo
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       # Restores the cargo registry and `target/`, keyed on Cargo.lock and the
       # compiler version, so clippy and test reuse each other's artifacts.
