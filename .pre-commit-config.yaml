@@ -10,6 +10,13 @@ repos:
         types: [rust]
         pass_filenames: false
         stages: [pre-commit]
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --all-targets -- -D warnings
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [pre-commit]
       - id: no-co-authors
         name: no co-author trailers
         entry: scripts/no-co-authors.sh
