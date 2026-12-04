@@ -362,12 +362,13 @@ This repository guards its own commit messages and runs the same checks in CI.
 ### Install the commit-msg hook
 
 ```bash
-prek install --hook-type commit-msg        # or: pre-commit install --hook-type commit-msg
+prek install --hook-type pre-commit --hook-type commit-msg   # or: pre-commit install --hook-type pre-commit --hook-type commit-msg
 ```
 
-`.pre-commit-config.yaml` declares one local hook, `no-co-authors`, which runs
-`scripts/no-co-authors.sh` on the message file at the `commit-msg` stage. Any
-`Co-authored-by:` trailer is rejected, including the spaced `co-authored-by :`
+`.pre-commit-config.yaml` declares two local hooks. `cargo-fmt` runs
+`cargo fmt --check` on Rust files at the `pre-commit` stage, and `no-co-authors`
+runs `scripts/no-co-authors.sh` on the message file at the `commit-msg` stage.
+Any `Co-authored-by:` trailer is rejected, including the spaced `co-authored-by :`
 form and indented or lowercase variants, and the hook prints the offending line
 number. `Signed-off-by:` and ordinary prose are unaffected. The script is plain
 POSIX shell and can be called directly, which is what CI does:
@@ -393,7 +394,8 @@ requests:
 
 * `prek` runs `prek run --all-files --show-diff-on-failure` through
   `j178/prek-action`, so machine-side hooks cannot be bypassed with
-  `--no-verify`, an uninstalled hook or an edit made in the web UI.
+  `--no-verify`, an uninstalled hook or an edit made in the web UI. It runs the
+  `cargo-fmt` hook over every tracked Rust file.
 * That job also applies `scripts/no-co-authors.sh` to the commit messages
   introduced by the run: `origin/<base_ref>..HEAD` for pull requests,
   `before..sha` for pushes, and the whole history when a force push leaves the
