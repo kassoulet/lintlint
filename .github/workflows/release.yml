@@ -1,0 +1,39 @@
+name: Release
+
+# Only a `v*` tag publishes. The tag has to name the version in `Cargo.toml`,
+# which the job checks before it uploads anything.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # A publish cannot be undone, so finish the running one instead of
+  # cancelling it halfway through the upload.
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: crates.io
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The tag names the release, so a `v0.2.0` tag on a `0.1.0` tree would
+      # publish the wrong version; fail before uploading anything.
+      - name: Check the tag matches the crate version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          test "v$version" = "$GITHUB_REF_NAME"
+
+      # `--locked` publishes the dependency set the tests ran against, so the
+      # published crate is the one CI verified. The token belongs to the
+      # crates.io account that owns `lintlint`.
+      - name: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked

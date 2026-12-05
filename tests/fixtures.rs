@@ -909,7 +909,7 @@ fn scorecard_and_supply_chain_actions_stay_sha_pinned() {
     ];
 
     let mut pins = Vec::new();
-    for workflow in ["hooks.yml", "scorecard.yml"] {
+    for workflow in ["hooks.yml", "release.yml", "scorecard.yml"] {
         for (uses, comment) in uses_pins(&workflows.join(workflow)) {
             assert!(
                 is_sha_pinned(&uses),

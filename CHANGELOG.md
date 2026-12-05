@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `cargo install lintlint` installs the published crate, and a `release`
+  workflow publishes a `v*` tag to crates.io after checking the tag
+  matches the version in `Cargo.toml`.
 - The built-in `oss-enterprise` profile and the five-tier star ladder, which
   `scan .` evaluates for this repository's own `rust` profile as well.
 - `--enforce-stars <LEVEL>` turns the report-only star target into a

@@ -13,8 +13,17 @@ really runs the linters".
 ## Install
 
 ```bash
+# From crates.io
+cargo install lintlint
+
+# From a checkout, including unreleased changes
 cargo install --path .
 ```
+
+Releases are tagged `v<version>`, and a `v*` tag publishes the crate to
+[crates.io](https://crates.io/crates/lintlint) from
+`.github/workflows/release.yml`, after the job checks the tag matches
+`Cargo.toml`.
 
 ## Usage
 
@@ -694,6 +703,11 @@ requests:
 `.github/workflows/scorecard.yml` runs `ossf/scorecard-action` on `main`
 pushes and weekly, then uploads the SARIF results; it is the workflow the
 star ladder's `scorecard_ci` criterion reads.
+
+`.github/workflows/release.yml` runs on a `v*` tag only. It checks that
+the tag names the version in `Cargo.toml`, then runs `cargo publish
+--locked` with the repository's `CARGO_REGISTRY_TOKEN` secret, so a tag is
+what puts a version on crates.io and `cargo install lintlint` picks it up.
 
 Local equivalent of the CI checks:
 
