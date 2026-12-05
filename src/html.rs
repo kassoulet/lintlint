@@ -71,9 +71,11 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
 .tile.skip .count { color: var(--skip); }
 .meta { color: var(--muted); font-size: 0.88rem; }
 .filters {
+  position: sticky; top: 0.5rem; z-index: 2;
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;
   margin: 0 0 1rem; padding: 0.6rem 0.75rem;
   border: 1px solid var(--line); border-radius: 0.5rem; background: var(--card);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
   font-size: 0.88rem;
 }
 .filters input[type="search"] {
@@ -85,15 +87,24 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
   padding: 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: 0.35rem;
   background: var(--bg); color: var(--fg); font: inherit;
 }
-.filters label { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--muted); }
-#filter-count { margin-left: auto; }
+.filters label {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.25rem 0.45rem; border: 1px solid transparent; border-radius: 0.35rem;
+  color: var(--muted); white-space: nowrap;
+}
+.filters label:hover { border-color: var(--line); color: var(--fg); }
+#filter-count {
+  margin-left: auto; padding-left: 0.6rem; white-space: nowrap;
+  border-left: 1px solid var(--line); color: var(--muted);
+}
 .logo {
   position: fixed; left: 0.2rem; top: 50%; transform: translateY(-50%);
-  writing-mode: vertical-rl; rotate: 180deg; z-index: -1;
-  font-size: clamp(1.6rem, 5vw, 4rem); font-weight: 800;
-  letter-spacing: 0.12em; text-transform: uppercase; color: var(--line);
-  user-select: none; pointer-events: none;
+  writing-mode: vertical-rl; z-index: -1;
+  font-size: clamp(1.1rem, 2vw, 1.9rem); font-weight: 800;
+  letter-spacing: 0.24em; text-transform: uppercase; color: var(--line);
+  user-select: none; pointer-events: none; opacity: 0.8;
 }
+@media (max-width: 1080px) { .logo { display: none; } }
 .tagline { margin: 0.15rem 0 0.4rem; color: var(--muted); font-size: 0.95rem; }
 .projects { display: flex; flex-direction: column; gap: 0.6rem; }
 details.project {

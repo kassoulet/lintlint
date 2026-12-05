@@ -10,10 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The `repo` profile treats a folder with `.git` as the repository root and
-  checks its `.gitignore`, CI workflow and `README.md`; crates and packages
-  inside it keep their own stack profile without the repository-level
+  checks its license, `.gitignore`, CI workflow and `README.md`; crates and
+  packages inside it keep their own stack profile without the repository-level
   requirements. The built-in star ladder only rates repository roots, and
   `repo` is listed with the other built-in profiles.
+- `require_license` declares a license without the full repo-governance
+  baseline: each `LICENSE-*` file is recognised, so a repository under
+  several licenses (`LICENSE-MIT`, `LICENSE-APACHE`) passes, and SPDX headers
+  or a REUSE dep5 file stay required only by `repo-hygiene`/`sealed`.
 - Each check's findings are listed inline in the HTML **Checks** panel, so the
   table explains every non-pass row without scrolling to the findings table.
 - The HTML report has a filter box that hides projects by status or profile.

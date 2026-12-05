@@ -250,6 +250,11 @@ pub struct StarTier {
 #[serde(default, deny_unknown_fields)]
 pub struct Checks {
     pub require_git: bool,
+    /// The project declares a license: a `LICENSE`-style file or a
+    /// `LICENSES/` directory. Unlike `required_files`, this only runs the
+    /// license checks, so a repository root can declare its license without
+    /// also requiring the full repo-governance documents.
+    pub require_license: bool,
     pub require_pre_commit_config: bool,
     /// Hook names that must be present and executable in the git hooks directory.
     pub require_installed_hooks: Vec<String>,

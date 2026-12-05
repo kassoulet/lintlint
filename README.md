@@ -13,8 +13,8 @@ really runs the linters".
 `.git` metadata and shell scripts).
 
 A folder that holds `.git` is a repository root: it owns the repository-level
-files (`README.md`, `.gitignore`, the CI workflows) and is checked against the
-`repo` profile. Crates and packages inside it are separate projects checked
+files (a license, `README.md`, `.gitignore`, the CI workflows) and is checked
+against the `repo` profile. Crates and packages inside it are separate projects checked
 against their stack profile, so a Rust crate below a repository is audited as
 `rust` without duplicating the root's CI requirements. A folder without `.git`
 is still a project when a stack marker matches it.
@@ -214,7 +214,7 @@ Resolution order, first match wins:
 | `security-base` | gitleaks only, and forbids `detect-secrets` |
 | `supply-chain` | advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins |
 | `repo-hygiene` | license, README, security policy, contribution, changelog and dependabot files, for a repository root |
-| `repo` | a folder with `.git` and its repository-level files: `.gitignore`, a CI workflow and `README.md` |
+| `repo` | a folder with `.git` and its repository-level files: a license, `.gitignore`, a CI workflow and `README.md` |
 | `sealed` | supply chain plus repo governance and its own star tiers, for the Sealed level; `gold-oss` is an alias |
 | `python-fast` | uv + ruff + ty, the default Python match |
 | `python-slow` | uv + black + pylint |

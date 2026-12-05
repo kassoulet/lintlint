@@ -530,6 +530,13 @@ fn enforces_repo_hygiene(profile: &Profile) -> bool {
     })
 }
 
+/// A profile that requires a license, either explicitly or through the full
+/// repo-governance documents. The license checks alone run for it, so a
+/// repository root declares its license without the other governance checks.
+fn requires_license(profile: &Profile) -> bool {
+    profile.checks.require_license || enforces_repo_hygiene(profile)
+}
+
 fn has_spdx_header(root: &Path) -> bool {
     let files = ConfigFiles::load(root);
     if files
@@ -566,7 +573,7 @@ pub fn check_license_present(root: &Path) -> Vec<Violation> {
 /// license gets its own file (`LICENSE-MIT`, `LICENSE-APACHE`), so no bare
 /// `LICENSE` is needed.
 pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation> {
-    if !enforces_repo_hygiene(profile) {
+    if !requires_license(profile) {
         return Vec::new();
     }
 
@@ -609,7 +616,13 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
     violations.extend(license_files_pattern_problems(root));
     violations.extend(check_license_declarations(root));
 
-    if root.join(".reuse/dep5").is_file() || has_spdx_header(root) {
+    // SPDX headers and a REUSE dep5 file are required by the full
+    // repo-governance baseline; a repository root only has to declare its
+    // license, and the check reports every declared license file it found.
+    if !enforces_repo_hygiene(profile)
+        || root.join(".reuse/dep5").is_file()
+        || has_spdx_header(root)
+    {
         return violations;
     }
 
