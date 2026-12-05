@@ -10,15 +10,40 @@ use crate::checks::token_scanner::ConfigFiles;
 use crate::config::Profile;
 use crate::report::{Severity, Violation};
 
-const LICENSE_FILES: &[&str] = &[
-    "LICENSE",
-    "LICENSE.md",
-    "LICENSE.txt",
-    "LICENCE",
-    "COPYING",
-    "COPYING.md",
-    "UNLICENSE",
-];
+/// Prefixes of the root entries that declare a license.
+///
+/// A project offered under several licenses ships one file per license
+/// (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`), so a suffixed name
+/// counts as well as the bare `LICENSE`.
+const LICENSE_PREFIXES: &[&str] = &["LICENSE", "LICENCE", "COPYING", "UNLICENSE"];
+
+/// The root's license declarations: a license file or a REUSE `LICENSES/`
+/// directory. A multi-licensed project declares each license in its own file,
+/// so any `LICENSE-*`- or `COPYING.*`-style entry counts.
+fn has_license(root: &Path) -> bool {
+    if root.join("LICENSES").is_dir() {
+        return true;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return false;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .any(|name| {
+            let name = name.to_ascii_uppercase();
+            LICENSE_PREFIXES.iter().any(|prefix| {
+                name.strip_prefix(prefix).is_some_and(|rest| {
+                    // `LICENSE-MIT` and `COPYING.LESSER` separate the
+                    // suffix, so a lookalike such as `LICENSING.md` does not
+                    // count as a license file.
+                    rest.is_empty()
+                        || !rest.starts_with(|character: char| character.is_ascii_alphanumeric())
+                })
+            })
+        })
+}
 
 fn enforces_repo_hygiene(profile: &Profile) -> bool {
     profile.checks.required_files.iter().any(|file| {
@@ -37,21 +62,36 @@ fn has_spdx_header(root: &Path) -> bool {
     {
         return true;
     }
-    LICENSE_FILES.iter().any(|name| {
-        fs::read_to_string(root.join(name))
-            .is_ok_and(|contents| contents.contains("SPDX-License-Identifier"))
-    })
+    let Ok(entries) = fs::read_dir(root) else {
+        return false;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            let upper = name.to_ascii_uppercase();
+            LICENSE_PREFIXES
+                .iter()
+                .any(|prefix| upper.starts_with(prefix))
+        })
+        .any(|name| {
+            fs::read_to_string(root.join(name))
+                .is_ok_and(|contents| contents.contains("SPDX-License-Identifier"))
+        })
 }
 
 /// A license is present and the tree follows REUSE or declares SPDX headers.
+///
+/// A project licensed under several licenses at once is supported: each
+/// license gets its own file (`LICENSE-MIT`, `LICENSE-APACHE`), so no bare
+/// `LICENSE` is needed.
 pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation> {
     if !enforces_repo_hygiene(profile) {
         return Vec::new();
     }
 
-    let has_license = LICENSE_FILES.iter().any(|name| root.join(name).is_file())
-        || root.join("LICENSES").is_dir();
-    if !has_license {
+    if !has_license(root) {
         return vec![
             Violation::new(
                 "license_compliance",
@@ -359,7 +399,7 @@ pub fn check_scorecard_ci(root: &Path, profile: &Profile) -> Vec<Violation> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_openssf_badge, check_scorecard_ci};
+    use super::{check_license_compliance, check_openssf_badge, check_scorecard_ci};
     use crate::config::Profile;
     use std::fs;
 
@@ -383,6 +423,41 @@ mod tests {
         )
         .unwrap();
         assert!(check_openssf_badge(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn multiple_licensed_projects_are_supported() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = Profile::default();
+        profile.checks.required_files = vec!["CONTRIBUTING.md".to_string()];
+
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("Missing license"));
+
+        // A project offered under two licenses ships one file per license and
+        // no bare `LICENSE`; it still counts as licensed once REUSE is
+        // declared.
+        fs::write(dir.path().join("LICENSE-MIT"), "MIT\n").unwrap();
+        fs::write(dir.path().join("LICENSE-APACHE"), "Apache-2.0\n").unwrap();
+        fs::create_dir_all(dir.path().join(".reuse")).unwrap();
+        fs::write(
+            dir.path().join(".reuse/dep5"),
+            "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n",
+        )
+        .unwrap();
+        assert!(
+            check_license_compliance(dir.path(), &profile).is_empty(),
+            "{violations:?}"
+        );
+
+        // A name that only starts with a license prefix is not a license.
+        fs::remove_file(dir.path().join("LICENSE-MIT")).unwrap();
+        fs::remove_file(dir.path().join("LICENSE-APACHE")).unwrap();
+        fs::write(dir.path().join("LICENSING.md"), "How we license\n").unwrap();
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("Missing license"));
     }
 
     #[test]

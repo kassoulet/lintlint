@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Multiple-licensed projects are supported: `license_compliance` accepts a
+  license file per license (`LICENSE-MIT`, `LICENSE-APACHE`,
+  `COPYING.LESSER`), so a project that offers a choice of licenses needs no
+  bare `LICENSE`. A name that only starts with a license prefix
+  (`LICENSING.md`) is still reported as a missing license.
 - `scan`, `baseline` and `workspace-report` accept `--max-depth <LEVEL>`, which
   overrides `settings.max_depth` for one run; `0` scans only the target folder
   instead of descending into nested projects.
@@ -97,7 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `require_job_timeouts`, `require_lockfiles`, `forbid_wildcard_dependencies`
   and `required_oss_files` are accepted as aliases of
   `require_timeout_minutes`, `require_lockfile`, `forbid_wildcard_deps` and
-  `required_files`.
+  `required_files`, in `[profiles.<name>.checks]` as well as in the star
+  tiers and `[profiles.<name>.ci]`, which also accepts
+  `require_ci_permissions` and `require_token_permissions` for
+  `require_permissions`.
 - The README documents each level with its `LL-*` rule IDs, which stay a
   documentation reference: findings, baselines and suppressions keep the short
   check names. Its star example declares the five-level ladder up to Sealed

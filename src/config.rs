@@ -246,10 +246,12 @@ pub struct Checks {
     /// Tool identifiers that must not appear in any configuration file.
     pub forbidden_tools: Vec<String>,
     /// Files that must exist relative to the project root.
+    #[serde(alias = "required_oss_files")]
     pub required_files: Vec<String>,
     /// Files that must not exist relative to the project root.
     pub forbidden_files: Vec<String>,
     /// Lockfiles implied by the manifests must exist and must not be ignored.
+    #[serde(alias = "require_lockfiles")]
     pub require_lockfile: bool,
     /// Compare the tools configured for hooks with the tools run in CI.
     pub check_ci_hook_parity: bool,
@@ -257,6 +259,7 @@ pub struct Checks {
     /// commit SHA instead of accepting a version tag.
     pub require_sha_pins: bool,
     /// Reject wildcard, unbounded or missing dependency version constraints.
+    #[serde(alias = "forbid_wildcard_dependencies")]
     pub forbid_wildcard_deps: bool,
     /// Cargo workspace members must inherit dependencies instead of pinning a
     /// conflicting version of their own.
@@ -288,6 +291,7 @@ pub struct CiChecks {
     /// Step command fragments that must appear in a workflow `run`, `name` or `uses`.
     pub required_steps: Vec<String>,
     /// Every workflow must declare a least-privilege `permissions` block.
+    #[serde(alias = "require_ci_permissions", alias = "require_token_permissions")]
     pub require_permissions: bool,
     /// Reject `pull_request_target` workflows that read the pull request head.
     pub forbid_pull_request_target: bool,
@@ -858,6 +862,31 @@ extends = ["my_profile"]
         assert!(config.profile("my_profile").is_some());
         assert!(config.profile("my-profile").is_some());
         assert_eq!(config.profiles["child"].extends, vec!["my-profile"]);
+    }
+
+    #[test]
+    fn checks_accept_the_legacy_spellings_of_their_keys() {
+        let config = parse_str(
+            r#"
+[profiles.legacy.checks]
+required_oss_files = ["LICENSE"]
+require_lockfiles = true
+forbid_wildcard_dependencies = true
+
+[profiles.legacy.ci]
+require_token_permissions = true
+require_job_timeouts = true
+"#,
+            "test",
+        )
+        .expect("legacy spellings");
+        let profile = &config.profiles["legacy"];
+        assert_eq!(profile.checks.required_files, vec!["LICENSE"]);
+        assert!(profile.checks.require_lockfile);
+        assert!(profile.checks.forbid_wildcard_deps);
+        let ci = profile.ci.as_ref().expect("ci section");
+        assert!(ci.require_permissions);
+        assert!(ci.require_timeout_minutes);
     }
 
     #[test]

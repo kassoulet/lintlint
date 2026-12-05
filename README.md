@@ -462,7 +462,7 @@ check reports a missing key, a non-string value or a different string.
 | `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
 | `dependabot_config` | warn | `.github/dependabot.yml` or a Renovate config exists and Dependabot covers `cargo`, `pip` or `github-actions` |
 | `cargo_deny` | error / warn | When `cargo deny` is required and `Cargo.toml` exists, `deny.toml` or `.cargo/deny.toml` enforces license allowlists, duplicate crates and security advisories |
-| `license_compliance` | error | `LICENSE` or `LICENSES/` exists and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance |
+| `license_compliance` | error | A `LICENSE`-style file or a `LICENSES/` directory exists, and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance; a multi-licensed project declares one file per license (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`) instead of a bare `LICENSE` |
 | `readme_structure` | warn | `README.md` has Installation, Usage and License or Contributing headings |
 | `security_policy` | error | `SECURITY.md` explains private vulnerability reporting and its disclosure channel |
 | `contributing_guide` | warn | `CONTRIBUTING.md` documents local setup and pull request guidance |
@@ -973,8 +973,10 @@ monorepo are discovered too, and their report records the enclosing project
   version, or restrict SBOM generation to release workflows. `scorecard_ci`
   checks that the action appears on a push-to-main workflow, not that the job
   succeeds.
-* `license_compliance` checks that a license file exists and that REUSE or an
-  SPDX header is declared somewhere; it does not inspect every source file.
+* `license_compliance` checks that a license is declared (a `LICENSE`-style
+  file, one per license for a multi-licensed project, or a `LICENSES/`
+  directory) and that REUSE or an SPDX header is declared somewhere; it does
+  not inspect every source file.
   `readme_structure` checks headings only, not their content.
 *   `cargo_deny` checks that the license, duplicate-crate and advisory policy
   sections exist; it does not evaluate cargo-deny's full configuration model.
