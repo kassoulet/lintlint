@@ -623,8 +623,13 @@ fn render_violations(project: &ProjectReport, html: &mut String) {
         "<table>\n<thead><tr><th>Severity</th><th>Check</th><th>Finding</th></tr></thead>\n<tbody>\n",
     );
     for violation in &project.violations {
+        let profile = violation
+            .profile
+            .as_deref()
+            .map(|profile| format!(" <span class=\"tag\">{}</span>", escape(profile)))
+            .unwrap_or_default();
         html.push_str(&format!(
-            "<tr><td><span class=\"sev {}\">{}</span></td><td><code>{}</code></td><td>{}{}</td></tr>\n",
+            "<tr><td><span class=\"sev {}\">{}</span></td><td><code>{}</code></td><td>{}{profile}{}</td></tr>\n",
             severity_class(violation.severity),
             severity_label(violation.severity),
             escape(&violation.check),
@@ -831,6 +836,17 @@ fn escape(value: &str) -> String {
 mod tests {
     use super::*;
     use crate::report::{CheckOutcome, StarReport};
+
+    #[test]
+    fn keeps_accented_paths_in_the_embedded_face() {
+        let report = render(&WorkspaceReport::new(
+            None,
+            "café/naïve".to_string(),
+            1.0,
+            vec![project(Status::Pass, "café/naïve")],
+        ));
+        assert!(report.contains("café/naïve"), "{report}");
+    }
 
     #[test]
     fn embeds_the_fonts_as_base64() {

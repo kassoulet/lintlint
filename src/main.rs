@@ -718,6 +718,18 @@ fn forced_profiles<'a>(config: &'a Config, names: &str) -> Vec<(String, &'a Prof
 }
 
 fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> ProjectReport {
+    // Every profile says which requirement it raised, so the merged report
+    // can list a shared finding once with the profiles that ask for it.
+    for (index, report) in reports.iter_mut().enumerate() {
+        let Some(name) = profiles.get(index) else {
+            continue;
+        };
+        for violation in &mut report.violations {
+            if violation.profile.is_none() {
+                violation.profile = Some(name.clone());
+            }
+        }
+    }
     let mut merged = reports.remove(0);
     merged.profile = Some(profiles.join(", "));
     for report in reports {
@@ -742,8 +754,12 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
         }
         left.findings = left.findings.max(right.findings);
         left.severity = left.severity.max(right.severity);
-        if right.details.len() > left.details.len() {
-            left.details = std::mem::take(&mut right.details);
+        // The same ladder blocker is listed by every profile, so its detail
+        // list is the union of the profiles, deduped like the blockers.
+        for detail in std::mem::take(&mut right.details) {
+            if !left.details.contains(&detail) {
+                left.details.push(detail);
+            }
         }
         true
     });
@@ -757,13 +773,30 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
             .then(left.file.cmp(&right.file))
             .then(left.line.cmp(&right.line))
     });
-    merged.violations.dedup_by(|left, right| {
-        left.check == right.check
-            && left.severity == right.severity
-            && left.message == right.message
-            && left.file == right.file
-            && left.line == right.line
-    });
+    let mut deduped: Vec<crate::report::Violation> = Vec::with_capacity(merged.violations.len());
+    for violation in merged.violations.drain(..) {
+        if let Some(last) = deduped.last_mut() {
+            if last.check == violation.check
+                && last.severity == violation.severity
+                && last.message == violation.message
+                && last.file == violation.file
+                && last.line == violation.line
+            {
+                if let Some(name) = violation.profile.as_deref() {
+                    let mut names: std::collections::BTreeSet<&str> = last
+                        .profile
+                        .as_deref()
+                        .map(|names| names.split(", ").collect())
+                        .unwrap_or_default();
+                    names.insert(name);
+                    last.profile = Some(names.into_iter().collect::<Vec<_>>().join(", "));
+                }
+                continue;
+            }
+        }
+        deduped.push(violation);
+    }
+    merged.violations = deduped;
     merged
         .fixes
         .sort_by(|left, right| left.description.cmp(&right.description));

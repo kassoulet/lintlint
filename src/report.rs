@@ -39,6 +39,10 @@ pub struct Violation {
     /// Suggested remediation, for coding agents and the JSON consumers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The profile that raised the finding; a finding required by several
+    /// profiles carries them together, like a star blocker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 impl Violation {
@@ -50,6 +54,7 @@ impl Violation {
             file: None,
             line: None,
             hint: None,
+            profile: None,
         }
     }
 

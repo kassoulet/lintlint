@@ -3580,6 +3580,21 @@ fn a_project_matching_several_profiles_lists_each_finding_once() {
         .count();
     assert_eq!(star_blockers, 1, "{stdout}");
     assert!(stdout.contains("(repo, rust, shell)"), "{stdout}");
+
+    run(&["scan", ".", "--html", "report.html"], dir.path());
+    let page = std::fs::read_to_string(dir.path().join("report.html")).unwrap();
+    assert_eq!(
+        page.matches("<td><code>license_compliance</code></td>")
+            .count(),
+        1,
+        "one finding row for the merged project"
+    );
+    let row = page
+        .split("<td><code>license_compliance</code></td>")
+        .nth(1)
+        .expect("license finding row");
+    let row = row.split("</tr>").next().unwrap();
+    assert!(row.contains("<span class=\"tag\">repo"), "{row}");
 }
 
 #[test]

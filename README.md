@@ -142,7 +142,10 @@ two-column grid with a vertical logo in its own top-left cell, beside the
 app name and version, and the tagline *Linting your linters.* in italics.
 A subset of Inter (SIL Open Font License) is embedded as base64 data URIs
 with a few symbol glyphs, so the typography is the same on every machine
-without fetching anything. A theme button switches light and dark colours
+without fetching anything. The subset carries Latin-1, Latin Extended-A/B
+and Latin Extended Additional, so accented paths and repository names keep
+the same face. A findings table row also names the profile that raised it
+and lists a shared finding once, like the star blockers. A theme button switches light and dark colours
 and remembers the choice; `auto` clears it so the report follows
 `prefers-color-scheme` again.
 

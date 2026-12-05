@@ -33,7 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same everywhere without a network request.
 - A project that matches several profiles lists each finding and star
   blocker once, labelled with every profile that requires it, instead of
-  repeating the same requirement for `repo`, `rust` and `shell`.
+  repeating the same requirement for `repo`, `rust` and `shell`. Each
+  finding row names the profiles that raised it, and the HTML checks panel
+  unions their detail lists.
+- The embedded font subset covers Latin-1, Latin Extended-A/B and Latin
+  Extended Additional, so accented paths and repository names keep the
+  embedded face instead of falling back to an installed one.
 - Star blockers name the tier they unlock ("Missing for Hardened tier ★★★")
   instead of a bare star tier.
 - `scripts/corpus.sh` clones a corpus of real repositories by stack and
