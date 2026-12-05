@@ -129,7 +129,7 @@ Resolution order, first match wins:
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
 4. the built-in profiles (`security-base`, `supply-chain`, `repo-hygiene`,
-   `oss-enterprise`, `python-fast`, `python-slow`, `python-mypy`,
+   `gold-oss`, `python-fast`, `python-slow`, `python-mypy`,
    `python-legacy`, `python-rs`, `python-meson`, `meson-cpp`, `meson-rs`,
    `rust`, `node`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
@@ -147,7 +147,7 @@ Resolution order, first match wins:
    project cannot silently skip security and secrets scanning. `supply-chain`
    requires advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins;
    `repo-hygiene` requires the license, README, security policy, contribution,
-   changelog and dependency-update files; `oss-enterprise` extends both for the
+   changelog and dependency-update files; `gold-oss` extends both for the
    strictest baseline and declares progressive star tiers that aim at the
    highest level, like the built-in ladder. Multi-word profile names use hyphens; `_` is accepted as an
    alias, so `python-mypy` and
@@ -220,12 +220,12 @@ baseline still matches. `level = 5` on a profile opts it into the ladder's
 levels up to that one, with the level as the target:
 
 ```toml
-[profiles.enterprise]
+[profiles.gold]
 level = 5
-extends = ["oss-enterprise"]
+extends = ["gold-oss"]
 ```
 
-`oss-enterprise` and this repository's own `rust` profile declare their own,
+`gold-oss` and this repository's own `rust` profile declare their own,
 stricter tiers, which replace the ladder in the projects they match.
 
 The ladder reports at its first level, so a report states what the next star
@@ -312,11 +312,11 @@ advisory_tools = ["cargo audit", "cargo deny", "uv audit", "trivy", "grype"]
 [profiles.repo-hygiene]
 required_files = ["README.md", "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", ".github/dependabot.yml"]
 
-[profiles.oss-enterprise]
+[profiles.gold]
 extends = ["supply-chain", "repo-hygiene"]
 default_star_target = 1                   # optional: lower the aim below the top
 
-[profiles.oss-enterprise.stars.4]
+[profiles.gold.stars.4]
 required_files = ["LICENSE", "SECURITY.md"]
 require_sha_pins = true
 

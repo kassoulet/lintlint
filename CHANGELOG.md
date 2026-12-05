@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The built-in `oss-enterprise` profile is now `gold-oss`, so the profile
+  name matches the Gold OSS tier it rates projects against.
 - The star ladder has five levels instead of six: the old Hygiene level is
   merged into Standard, and the rest move down one level. The tiers are now
   Minimal, Standard, Robust, Solid and Gold OSS, so the top level is named
