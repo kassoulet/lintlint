@@ -17,7 +17,7 @@ really runs the linters".
 cargo install lintlint
 
 # A prebuilt Linux binary, with the checksum next to it
-TAG=v0.1.0 TARGET=x86_64-unknown-linux-gnu
+TAG=v0.1.1 TARGET=x86_64-unknown-linux-gnu
 gh release download "$TAG" --pattern "lintlint-$TAG-$TARGET.tar.gz*"
 sha256sum -c "lintlint-$TAG-$TARGET.tar.gz.sha256"
 tar -xzf "lintlint-$TAG-$TARGET.tar.gz"

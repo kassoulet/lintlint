@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+
 ### Added
 
 - `cargo install lintlint` installs the published crate, and a `release`
@@ -67,12 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allowlist test and the history scan cannot drift onto two releases.
 - A unit test drives the Windows path normalization with Windows paths, so
   it runs on every platform instead of only on the Windows runner.
-
-### Fixed
-
 - A commented-out `# shellcheck disable=SC2086` line no longer counts as a
   configured hook tool during hook/CI parity.
 - Repeated findings with the same rule, message and file keep one entry per
   line, so an inline suppression covers only the line it annotates.
 
-[Unreleased]: https://github.com/lintlint/lintlint/commits/main
+[Unreleased]: https://github.com/lintlint/lintlint/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/lintlint/lintlint/releases/tag/v0.1.1
