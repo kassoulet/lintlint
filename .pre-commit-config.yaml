@@ -22,3 +22,12 @@ repos:
         entry: scripts/no-co-authors.sh
         language: script
         stages: [commit-msg]
+      # The `supply-chain` CI job runs the same scan on every push. It stays
+      # a manual hook because the `gitleaks` binary is not part of the Rust
+      # toolchain: `prek run --hook-stage manual gitleaks`.
+      - id: gitleaks
+        name: gitleaks
+        entry: gitleaks detect --no-git --redact
+        language: system
+        pass_filenames: false
+        stages: [manual]

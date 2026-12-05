@@ -326,5 +326,12 @@ fn summarize(projects: &[ProjectReport], baseline: Option<&BaselineReport>) -> S
 }
 
 pub fn display_path(path: &Path) -> String {
-    path.display().to_string()
+    let display = path.display().to_string();
+    // Reports, baselines and inline annotations use `/` on every platform so
+    // one written on Windows still matches the same tree on a Unix checkout.
+    if cfg!(windows) {
+        display.replace('\\', "/")
+    } else {
+        display
+    }
 }

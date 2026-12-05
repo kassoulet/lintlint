@@ -107,6 +107,9 @@ fn set_executable(path: &Path) {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
+    // Windows has no executable bit, so the helper has nothing to do there.
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 fn compliant_project(root: &Path) {
@@ -144,6 +147,14 @@ fn workspace_with(config: &str) -> TempDir {
     dir
 }
 
+/// The null device git can read as an empty configuration file. Git for
+/// Windows treats `/dev/null` as a repository-relative path, so the test
+/// helper names the Windows device instead.
+#[cfg(windows)]
+const NULL_DEVICE: &str = "NUL";
+#[cfg(not(windows))]
+const NULL_DEVICE: &str = "/dev/null";
+
 fn git_available() -> bool {
     Command::new("git")
         .arg("--version")
@@ -160,8 +171,8 @@ fn git(args: &[&str], cwd: &Path) {
         .env("GIT_AUTHOR_EMAIL", "lintlint@example.com")
         .env("GIT_COMMITTER_NAME", "lintlint")
         .env("GIT_COMMITTER_EMAIL", "lintlint@example.com")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", NULL_DEVICE)
+        .env("GIT_CONFIG_SYSTEM", NULL_DEVICE)
         .output()
         .expect("failed to run git");
     assert!(

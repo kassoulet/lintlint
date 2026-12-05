@@ -303,8 +303,5 @@ fn collect_refs(dir: &Path, prefix: &mut Vec<String>, branches: &mut Vec<String>
 }
 
 fn relative(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .display()
-        .to_string()
+    crate::report::display_path(path.strip_prefix(root).unwrap_or(path))
 }
