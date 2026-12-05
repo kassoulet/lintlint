@@ -107,6 +107,9 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The token is an environment secret, so the job only receives it when it
+    # names that environment. Without this the variable is present but empty.
+    environment: crates.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
