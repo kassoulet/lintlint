@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-05
 
 ### Added
 
@@ -43,47 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scan`, `baseline` and `workspace-report` accept `--max-depth <LEVEL>`, which
   overrides `settings.max_depth` for one run; `0` scans only the target folder
   instead of descending into nested projects.
-
-### Changed
-
-- The built-in `repo-hygiene` profile documents the PEP 639
-  `license-files` defaults (`LICEN[CS]E*`, `COPYING*`, `NOTICE*`,
-  `AUTHORS*`), so a project that copies them knows which to drop.
-- The README leads with the introduction and the level table, then install
-  and usage, so the five levels are readable before the configuration
-  reference. A built-in profile table gives each profile, `sealed`
-  included, a one-line summary.
-- Human ratings use text-presentation stars (`★★★★☆`), since an emoji
-  filled star is wider than an empty one and the row no longer lines up.
-- The built-in `oss-enterprise` profile is now `sealed`, so the profile
-  name matches the Sealed tier it rates projects against. `gold-oss` stays
-  an alias, so `--profile gold-oss` and `extends = ["gold-oss"]` still
-  resolve to `sealed`.
-- The star ladder has five levels instead of six: the old Hygiene level is
-  merged into the second tier, and the rest move down one level.
-  `--enforce-stars` accepts 1-5 and the reports show five glyphs.
-- The tiers are named after what they ask for: Base, Wired, Hardened,
-  Audited and Sealed, so the top level is Sealed.
-- Star ratings only count error-severity blockers. A warning, such as a
-  missing required file, is still listed for its tier but no longer lowers
-  the level or counts toward a failed `--enforce-stars` gate.
-- The built-in star ladder requires every CI job to declare a
-  `timeout-minutes` value but no longer caps it at 30 minutes;
-  `max_job_timeout_minutes` remains an opt-in tier field for projects that
-  want a ceiling.
-- The built-in star ladder requires an OSV scan and an OpenSSF badge at Sealed: `require_osv_scanner` and `require_openssf_badge` are enabled in the
-  embedded `star-ladder`. A README that links either an OpenSSF Best
-  Practices badge or the project's Scorecard badge satisfies the badge
-  criterion, so a repository that already publishes Scorecard results can
-  meet it without a second registration.
-- The `advisories` CI job installs osv-scanner 2.7.1 and scans `Cargo.lock`,
-  and the README shows the published OpenSSF Scorecard badge, so this
-  repository meets both criteria it now asks of others.
-
-## [0.2.0] - 2026-12-05
-
-### Added
-
 - A project that holds several stacks is audited by every profile it
   matches: a Python package that also ships a Node package reports
   `Profile: python-fast, node`. A more specific profile still supersedes
@@ -127,6 +86,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The built-in `repo-hygiene` profile documents the PEP 639
+  `license-files` defaults (`LICEN[CS]E*`, `COPYING*`, `NOTICE*`,
+  `AUTHORS*`), so a project that copies them knows which to drop.
+- The README leads with the introduction and the level table, then install
+  and usage, so the five levels are readable before the configuration
+  reference. A built-in profile table gives each profile, `sealed`
+  included, a one-line summary.
+- Human ratings use text-presentation stars (`★★★★☆`), since an emoji
+  filled star is wider than an empty one and the row no longer lines up.
+- The built-in `oss-enterprise` profile is now `sealed`, so the profile
+  name matches the Sealed tier it rates projects against. `gold-oss` stays
+  an alias, so `--profile gold-oss` and `extends = ["gold-oss"]` still
+  resolve to `sealed`.
+- The star ladder has five levels instead of six: the old Hygiene level is
+  merged into the second tier, and the rest move down one level.
+  `--enforce-stars` accepts 1-5 and the reports show five glyphs.
+- The tiers are named after what they ask for: Base, Wired, Hardened,
+  Audited and Sealed, so the top level is Sealed.
+- Star ratings only count error-severity blockers. A warning, such as a
+  missing required file, is still listed for its tier but no longer lowers
+  the level or counts toward a failed `--enforce-stars` gate.
+- The built-in star ladder requires every CI job to declare a
+  `timeout-minutes` value but no longer caps it at 30 minutes;
+  `max_job_timeout_minutes` remains an opt-in tier field for projects that
+  want a ceiling.
+- The built-in star ladder requires an OSV scan and an OpenSSF badge at Sealed: `require_osv_scanner` and `require_openssf_badge` are enabled in the
+  embedded `star-ladder`. A README that links either an OpenSSF Best
+  Practices badge or the project's Scorecard badge satisfies the badge
+  criterion, so a repository that already publishes Scorecard results can
+  meet it without a second registration.
+- The `advisories` CI job installs osv-scanner 2.7.1 and scans `Cargo.lock`,
+  and the README shows the published OpenSSF Scorecard badge, so this
+  repository meets both criteria it now asks of others.
 - Star glyphs show six levels, so a project at Sealed renders
   `⭐⭐⭐⭐⭐☆`, and they lead each HTML row so every project's rating lines
   up with the status pill below it.
