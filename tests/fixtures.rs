@@ -787,6 +787,135 @@ fn checks_of_project(report: &Value, name: &str) -> Vec<String> {
 }
 
 #[test]
+fn gitleaks_allowlist_suppresses_fixture_credentials() {
+    // The test runs the real scanner so the repository's own allowlist is
+    // exercised, not a copy of it. A developer without gitleaks still gets a
+    // green suite; CI installs gitleaks before `cargo test`.
+    let available = Command::new("gitleaks")
+        .arg("version")
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !available {
+        eprintln!("gitleaks is not installed; skipping the allowlist check");
+        return;
+    }
+
+    let dir = fixture("gitleaks_allowlist");
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join(".gitleaks.toml");
+    let output = Command::new("gitleaks")
+        .args(["detect", "--no-git", "--source", ".", "--config"])
+        .arg(&config)
+        .args([
+            "--report-format",
+            "json",
+            "--report-path",
+            "gitleaks-report.json",
+            "--exit-code",
+            "0",
+            "--redact",
+        ])
+        .current_dir(dir.path())
+        .output()
+        .expect("failed to run gitleaks");
+    assert!(
+        output.status.success(),
+        "gitleaks failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("gitleaks-report.json")).unwrap())
+            .unwrap();
+    let findings = report
+        .as_array()
+        .unwrap_or_else(|| panic!("report: {report}"));
+
+    // The fixture holds the same fake credential twice: once at the root and
+    // once under `tests/fixtures/`, which the allowlist covers. Only the
+    // root copy is reported, by the project's own rule.
+    assert_eq!(findings.len(), 1, "report: {report}");
+    assert_eq!(
+        findings[0]["RuleID"], "lintlint-hardcoded-token",
+        "report: {report}"
+    );
+    assert_eq!(findings[0]["File"], "leak.txt", "report: {report}");
+}
+
+/// `(uses, release comment)` for every step reference in a workflow.
+fn uses_pins(path: &Path) -> Vec<(String, Option<String>)> {
+    let contents = fs::read_to_string(path)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", path.display()));
+    let mut pins = Vec::new();
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        // A step can be `- uses: ...` on one line, or `- name: ...` with
+        // `uses:` on the next one.
+        let step = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+        let Some(step) = step.strip_prefix("uses:") else {
+            continue;
+        };
+        let (uses, comment) = match step.split_once('#') {
+            Some((uses, comment)) => (uses, Some(comment.trim().to_string())),
+            None => (step, None),
+        };
+        pins.push((uses.trim().to_string(), comment));
+    }
+    pins
+}
+
+fn is_sha_pinned(uses: &str) -> bool {
+    uses.rsplit_once('@').is_some_and(|(_, pin)| {
+        pin.len() == 40 && pin.chars().all(|character| character.is_ascii_hexdigit())
+    })
+}
+
+fn is_release_comment(comment: &str) -> bool {
+    let Some(version) = comment.strip_prefix('v') else {
+        return false;
+    };
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|part| part.parse::<u32>().is_ok())
+}
+
+#[test]
+fn scorecard_and_supply_chain_actions_stay_sha_pinned() {
+    let workflows = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".github")
+        .join("workflows");
+    let expected = [
+        "ossf/scorecard-action",
+        "github/codeql-action/upload-sarif",
+        "gitleaks/gitleaks-action",
+        "anchore/sbom-action",
+    ];
+
+    let mut pins = Vec::new();
+    for workflow in ["hooks.yml", "scorecard.yml"] {
+        for (uses, comment) in uses_pins(&workflows.join(workflow)) {
+            assert!(
+                is_sha_pinned(&uses),
+                "{workflow}: {uses} is not pinned to a full commit SHA"
+            );
+            let comment =
+                comment.unwrap_or_else(|| panic!("{workflow}: {uses} has no release comment"));
+            assert!(
+                is_release_comment(&comment),
+                "{workflow}: {uses} comment {comment:?} does not name a release"
+            );
+            pins.push(uses);
+        }
+    }
+
+    for action in expected {
+        assert!(
+            pins.iter()
+                .any(|uses| uses.starts_with(&format!("{action}@"))),
+            "missing {action} in {pins:?}"
+        );
+    }
+}
+
+#[test]
 fn commented_ci_steps_do_not_satisfy_a_required_step() {
     let dir = fixture("commented_ci_steps");
 

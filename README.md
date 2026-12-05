@@ -578,12 +578,23 @@ This repository guards its own commit messages and runs the same checks in CI.
 prek install --hook-type pre-commit --hook-type commit-msg   # or: pre-commit install --hook-type pre-commit --hook-type commit-msg
 ```
 
-`.pre-commit-config.yaml` declares four local hooks. `cargo-fmt` runs
+The `language: system` hooks run the tools already on `PATH`. Besides
+`cargo`, that means `actionlint` and `shellcheck`:
+
+```bash
+go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+sudo apt-get install shellcheck   # or: brew install shellcheck
+```
+
+`.pre-commit-config.yaml` declares six local hooks. `cargo-fmt` runs
 `cargo fmt --check` and `cargo-clippy` runs
 `cargo clippy --all-targets -- -D warnings` on Rust files at the `pre-commit`
 stage, and `no-co-authors` runs `scripts/no-co-authors.sh` on the message file
 at the `commit-msg` stage. The clippy hook compiles the crate, so a commit that
-touches Rust code waits for an incremental build. `gitleaks` runs
+touches Rust code waits for an incremental build. `actionlint` checks every
+workflow and `shellcheck` checks shell files, both at the `pre-commit` stage;
+`actionlint` finds the workflow directory itself, and `shellcheck` gets the
+shell files as filenames. `gitleaks` runs
 `gitleaks detect --no-git --redact` at the `manual` stage, because the
 `gitleaks` binary is not part of the Rust toolchain; it mirrors the
 `supply-chain` CI job locally and runs with
@@ -614,17 +625,21 @@ requests:
 
 * `prek` runs `prek run --all-files --show-diff-on-failure` through
   `j178/prek-action`, so machine-side hooks cannot be bypassed with
-  `--no-verify`, an uninstalled hook or an edit made in the web UI. It runs the
-  `cargo-fmt` and `cargo-clippy` hooks over every tracked Rust file.
+  `--no-verify`, an uninstalled hook or an edit made in the web UI. It installs
+  `actionlint` first, because the runner image ships `shellcheck` but not
+  `actionlint`, and then runs the `cargo-fmt`, `cargo-clippy`, `actionlint`
+  and `shellcheck` hooks over every tracked file.
 * That job also applies `scripts/no-co-authors.sh` to the commit messages
   introduced by the run: `origin/<base_ref>..HEAD` for pull requests,
   `before..sha` for pushes, and the whole history when a force push leaves the
   previous tip unavailable. GitHub never runs a `commit-msg` hook for pushed
   commits, so this step is what enforces the rule on the server.
-* `cargo` runs `cargo test`, then `cargo run -- scan . --fail-on warn`: the
-  repository audits itself with its own `.lintlint.toml`, which excludes the
-  fixture trees. Formatting and lints are not repeated here: the `prek` job
-  already runs them from the repository's own hook definitions.
+* `cargo` installs `gitleaks`, because the allowlist test runs the real
+  scanner rather than skipping it, then runs `cargo test` and
+  `cargo run -- scan . --fail-on warn`: the repository audits itself with its
+  own `.lintlint.toml`, which excludes the fixture trees. Formatting and lints
+  are not repeated here: the `prek` job already runs them from the
+  repository's own hook definitions.
 * `.lintlint.toml` also declares the five-tier star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
@@ -653,7 +668,7 @@ star ladder's `scorecard_ci` criterion reads.
 Local equivalent of the CI checks:
 
 ```bash
-prek run --all-files                  # cargo fmt --check and cargo clippy
+prek run --all-files                  # fmt, clippy, actionlint, shellcheck
 prek run --hook-stage manual gitleaks # the secret scan the CI job runs
 cargo test                            # Ubuntu, macOS and Windows in CI
 cargo run -- scan . --fail-on warn    # the repository audits itself
@@ -666,6 +681,10 @@ artifacts this project produces (a committed gitleaks baseline and a
 hardcoded token assignment) and allowlists `tests/fixtures/`, whose `.env`,
 private key and baseline are deliberately fake. gitleaks reads that file
 automatically, so the local hook and CI scan with the same rules.
+`tests/fixtures/gitleaks_allowlist/` holds the same fake credential twice,
+once at its root and once under `tests/fixtures/`; with gitleaks installed,
+`cargo test` proves the allowlist suppresses the second copy while the root
+copy is still reported.
 
 The `supply-chain` job runs `gitleaks/gitleaks-action` over the pushed
 history and writes an SPDX SBOM with `anchore/sbom-action` (`syft`).

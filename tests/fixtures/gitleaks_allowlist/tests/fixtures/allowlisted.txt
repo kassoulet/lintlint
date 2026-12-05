@@ -1,0 +1,2 @@
+aws_access_key_id = "AKIAZZ7Q4X5Y6Z7A8B9C"
+password = "not-a-real-password"
