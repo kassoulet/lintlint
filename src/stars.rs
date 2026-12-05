@@ -81,7 +81,7 @@ fn parsed_tiers(profile: &Profile) -> (BTreeMap<u8, StarTier>, Option<&'static P
 /// evaluation itself stays report-only so merely declaring a target never fails
 /// a scan.
 pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> Option<StarReport> {
-    evaluate_profiles(root, &[profile], enforced_target)
+    evaluate_named(root, &[(None, profile)], enforced_target)
 }
 
 /// Evaluate the ladders of every profile a project matches as one rating.
@@ -91,13 +91,26 @@ pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> 
 /// the union of each profile's.
 pub fn evaluate_profiles(
     root: &Path,
-    profiles: &[&Profile],
+    profiles: &[(&str, &Profile)],
     enforced_target: Option<u8>,
 ) -> Option<StarReport> {
+    let named: Vec<(Option<&str>, &Profile)> = profiles
+        .iter()
+        .map(|(name, profile)| (Some(*name), *profile))
+        .collect();
+    evaluate_named(root, &named, enforced_target)
+}
+
+fn evaluate_named(
+    root: &Path,
+    profiles: &[(Option<&str>, &Profile)],
+    enforced_target: Option<u8>,
+) -> Option<StarReport> {
+    let merged = profiles.len() > 1;
     let mut ladders: Vec<BTreeMap<u8, StarTier>> = Vec::new();
     let mut highest = 0;
     let mut default_target = 0;
-    for profile in profiles {
+    for (_, profile) in profiles {
         let (tiers, ladder) = parsed_tiers(profile);
         let Some(top) = tiers.keys().next_back().copied() else {
             continue;
@@ -121,10 +134,44 @@ pub fn evaluate_profiles(
     let mut blockers_by_level: BTreeMap<u8, Vec<StarBlocker>> = BTreeMap::new();
     for level in 1..=highest {
         let mut blockers = Vec::new();
-        for tiers in &ladders {
-            if let Some(tier) = tiers.get(&level) {
-                blockers.extend(tier_blockers(root, level, tier));
+        let mut passing = Vec::new();
+        let mut failing = Vec::new();
+        for (index, tiers) in ladders.iter().enumerate() {
+            let Some(tier) = tiers.get(&level) else {
+                continue;
+            };
+            let mut level_blockers = tier_blockers(root, level, tier);
+            if level_blockers.is_empty() {
+                passing.push(profiles[index].0.unwrap_or("profile"));
+            } else {
+                failing.push(profiles[index].0.unwrap_or("profile"));
             }
+            if merged {
+                if let Some(name) = profiles[index].0 {
+                    for blocker in &mut level_blockers {
+                        blocker.profile = Some(name.to_string());
+                    }
+                }
+            }
+            blockers.extend(level_blockers);
+        }
+        // One profile passes a level the other blocks: the merged ladder
+        // would hide one side, so the disagreement is reported as well.
+        if !passing.is_empty() && !failing.is_empty() {
+            blockers.push(StarBlocker {
+                star: level,
+                check: "star_ladder".to_string(),
+                severity: Severity::Warn,
+                message: format!(
+                    "Profiles disagree at level {level} ({}): {} passes it, {} blocks it",
+                    tier_name(level),
+                    passing.join(", "),
+                    failing.join(", ")
+                ),
+                profile: None,
+                file: None,
+                line: None,
+            });
         }
         // The same criterion can be required by two profiles; it blocks the
         // level once.
@@ -133,6 +180,7 @@ pub fn evaluate_profiles(
                 .cmp(&right.star)
                 .then(left.check.cmp(&right.check))
                 .then(left.message.cmp(&right.message))
+                .then(left.profile.cmp(&right.profile))
                 .then(left.file.cmp(&right.file))
                 .then(left.line.cmp(&right.line))
         });
@@ -140,6 +188,7 @@ pub fn evaluate_profiles(
             left.star == right.star
                 && left.check == right.check
                 && left.message == right.message
+                && left.profile == right.profile
                 && left.file == right.file
                 && left.line == right.line
         });
@@ -473,6 +522,7 @@ fn blocker_for(star: u8, violation: Violation) -> StarBlocker {
         check: violation.check,
         severity: violation.severity,
         message: violation.message,
+        profile: None,
         file: violation.file,
         line: violation.line,
     }

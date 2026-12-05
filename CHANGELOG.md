@@ -17,8 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the one whose markers it covers, so `pyproject.toml` plus `Cargo.toml`
   stays a single `python-rs` project. Their ladders combine into one
   rating: a level counts only when every profile passes it, the blockers
-  list each profile's missing criteria, and `--enforce-stars` reports a
-  single `star_gate`.
+  list each profile's missing criteria and name their profile, and
+  `--enforce-stars` reports a single `star_gate`. A profile that passes a
+  level another blocks adds a `star_ladder` warning naming both, so a
+  stale ladder is easy to spot.
 - The maturity ladder has a sixth level, `Enterprise`, for build provenance
   (`require_slsa_provenance`), secret scanning (`require_secret_scanning`) and
   frozen installs (`require_hermetic_builds`).

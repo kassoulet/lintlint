@@ -1378,9 +1378,8 @@ fn star_ladders_are_merged_across_profiles() {
     let stars = &project["stars"];
     assert_eq!(stars["achieved"], 1, "{stars}");
     assert_eq!(stars["target"], 2);
-    let messages: Vec<&str> = stars["blockers"]
-        .as_array()
-        .unwrap()
+    let blockers = stars["blockers"].as_array().unwrap();
+    let messages: Vec<&str> = blockers
         .iter()
         .map(|blocker| blocker["message"].as_str().unwrap())
         .collect();
@@ -1396,6 +1395,25 @@ fn star_ladders_are_merged_across_profiles() {
         "{messages:?}"
     );
 
+    // Every blocker names the profile it comes from.
+    let licence = blockers
+        .iter()
+        .find(|blocker| blocker["message"] == "Missing required file: LICENSE")
+        .expect("licence blocker");
+    assert_eq!(licence["profile"], "alpha", "{licence}");
+    let security = blockers
+        .iter()
+        .find(|blocker| blocker["message"] == "Missing required file: SECURITY.md")
+        .expect("security blocker");
+    assert_eq!(security["profile"], "beta", "{security}");
+
+    let human = run(&["scan", "."], dir.path());
+    let stdout = String::from_utf8_lossy(&human.stdout);
+    assert!(
+        stdout.contains("(alpha) Missing required file: LICENSE"),
+        "{stdout}"
+    );
+
     // One gate finding for the merged rating, not one per profile.
     let output = run(
         &["scan", ".", "--enforce-stars", "2", "--format", "json"],
@@ -1408,6 +1426,38 @@ fn star_ladders_are_merged_across_profiles() {
         .filter(|message| message.contains("Star target not met"))
         .count();
     assert_eq!(gates, 1, "{report}");
+}
+
+#[test]
+fn profiles_that_disagree_on_a_level_are_flagged() {
+    let dir = fixture("disagreeing_ladder");
+    write(&dir.path().join(".git/config"), "");
+
+    let report = json(&run(&["scan", ".", "--format", "json"], dir.path()));
+    let project = &report["projects"][0];
+    assert_eq!(project["profile"], "alpha, beta", "{project}");
+    assert_eq!(project["stars"]["achieved"], 0, "{project}");
+
+    let blockers = project["stars"]["blockers"].as_array().unwrap();
+    let conflict = blockers
+        .iter()
+        .find(|blocker| blocker["check"] == "star_ladder")
+        .expect("ladder conflict warning");
+    assert_eq!(conflict["severity"], "warn", "{conflict}");
+    let message = conflict["message"].as_str().unwrap();
+    assert!(message.contains("alpha"), "{message}");
+    assert!(message.contains("beta"), "{message}");
+    assert!(message.contains("level 1"), "{message}");
+
+    let licence = blockers
+        .iter()
+        .find(|blocker| blocker["message"] == "Missing required file: LICENSE")
+        .expect("licence blocker");
+    assert_eq!(licence["profile"], "alpha", "{licence}");
+
+    let human = run(&["scan", "."], dir.path());
+    let stdout = String::from_utf8_lossy(&human.stdout);
+    assert!(stdout.contains("Profiles disagree at level 1"), "{stdout}");
 }
 
 #[test]

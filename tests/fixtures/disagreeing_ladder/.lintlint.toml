@@ -1,0 +1,13 @@
+# `alpha` blocks level 1 while `beta` passes it, so the merged rating warns
+# that the two ladders disagree.
+[profiles.alpha]
+detect_all = ["README.md"]
+
+[profiles.alpha.stars.1]
+required_files = ["LICENSE"]
+
+[profiles.beta]
+detect_all = ["package.json"]
+
+[profiles.beta.stars.1]
+require_git = true

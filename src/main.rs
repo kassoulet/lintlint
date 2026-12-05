@@ -410,7 +410,10 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 // One rating for every stack: a level counts only when each
                 // profile passes it, so the merged ladder replaces the
                 // weakest single profile.
-                let profiles: Vec<&Profile> = matched.iter().map(|(_, profile)| *profile).collect();
+                let profiles: Vec<(&str, &Profile)> = matched
+                    .iter()
+                    .map(|(name, profile)| (name.as_str(), *profile))
+                    .collect();
                 report.stars =
                     stars::evaluate_profiles(&project.root, &profiles, filter.enforced_stars());
                 // The per-profile star gates are recomputed from the merged

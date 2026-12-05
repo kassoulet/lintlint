@@ -109,6 +109,9 @@ pub struct StarBlocker {
     pub check: String,
     pub severity: Severity,
     pub message: String,
+    /// Profile whose criterion this is, when several profiles are merged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,10 +120,14 @@ pub struct StarBlocker {
 
 impl StarBlocker {
     pub fn render(&self) -> String {
-        match (&self.file, self.line) {
+        let rendered = match (&self.file, self.line) {
             (Some(file), Some(line)) => format!("{} ({file}:{line})", self.message),
             (Some(file), None) => format!("{} ({file})", self.message),
             _ => self.message.clone(),
+        };
+        match &self.profile {
+            Some(profile) => format!("({profile}) {rendered}"),
+            None => rendered,
         }
     }
 }

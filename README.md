@@ -233,8 +233,11 @@ by a more specific match describes the same stack, so `pyproject.toml` plus
 `Cargo.toml` stays one `python-rs` project rather than `python-rs` and
 `rust`. Findings are merged and deduped, the largest check count is kept, and
 the ladders are combined: a level counts only when every matched profile
-passes it, so the blockers list each profile's missing criteria. `--profile`
-still forces one profile.
+passes it, so the blockers list each profile's missing criteria. Each blocker
+names the profile it comes from (`(python-fast) Missing required file:
+LICENSE`), and a profile that passes a level another blocks adds a
+`star_ladder` warning naming both, so a ladder that drifted out of step is
+easy to spot. `--profile` still forces one profile.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
