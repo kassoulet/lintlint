@@ -529,6 +529,11 @@ pub fn analyze(
             check: "star ladder".to_string(),
             findings: report.blockers.len(),
             severity: report.blockers.iter().map(|blocker| blocker.severity).max(),
+            details: report
+                .blockers
+                .iter()
+                .map(crate::report::StarBlocker::render)
+                .collect(),
         });
     }
     if let (Some(report), Some(_)) = (&stars, filter.enforced_stars()) {
@@ -625,6 +630,7 @@ fn record(
         check: check.into(),
         findings: findings.len(),
         severity: findings.iter().map(|violation| violation.severity).max(),
+        details: findings.iter().map(Violation::render).collect(),
     });
     violations.extend(findings);
 }

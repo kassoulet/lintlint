@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `repo` profile treats a folder with `.git` as the repository root and
+  checks its `.gitignore`, CI workflow and `README.md`; crates and packages
+  inside it keep their own stack profile without the repository-level
+  requirements. The built-in star ladder only rates repository roots, and
+  `repo` is listed with the other built-in profiles.
+- Each check's findings are listed inline in the HTML **Checks** panel, so the
+  table explains every non-pass row without scrolling to the findings table.
+- The HTML report has a filter box that hides projects by status or profile.
+- The HTML report sets the app name and version beside a rotated logo in the
+  left margin, with the tagline *Linting your linters.*
+- Star blockers name the tier they unlock ("Missing for Hardened tier ★★★")
+  instead of a bare star tier.
 - `scripts/corpus.sh` clones a corpus of real repositories by stack and
   audits them with `lintlint`, writing `lintlint-report.html` next to the
   clone; a repository already on disk is skipped and `--scan-only` audits
@@ -16,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/stack.sh` streams one language of `bigcode/the-stack-smol`,
   rebuilds a repository tree per row and audits the trees; the dataset is
   gated, so it reads `HF_TOKEN` and `--from` accepts a JSONL file that was
-  downloaded earlier. The subset samples individual files, so most rebuilt
+  downloaded earlier. The rebuilt trees are repositories, so the `repo`
+  profile audits their `.gitignore` and CI. The subset samples individual files, so most rebuilt
   trees hold one file and no project marker, and `scripts/corpus.sh` stays
   the project-level corpus.
 - Built-in profiles for the stacks the corpus skipped: `go`

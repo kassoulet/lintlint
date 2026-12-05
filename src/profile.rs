@@ -248,6 +248,12 @@ pub fn detect_matches<'a>(
 /// `outer` requires every marker `inner` requires, so both describe the same
 /// stack.
 fn covers(outer: &Profile, inner: &Profile) -> bool {
+    // A profile that declares only `detect_any` names a different stack, so
+    // it is never folded into another profile's match: `repo` owns `.git`
+    // and does not describe the shell scripts `shell` detects.
+    if inner.detect_all.is_empty() {
+        return false;
+    }
     let markers: BTreeSet<&str> = outer.detect_all.iter().map(String::as_str).collect();
     inner
         .detect_all

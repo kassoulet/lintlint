@@ -3,8 +3,8 @@
 //!
 //! Everything is rendered from the in-memory [`WorkspaceReport`], so the file
 //! describes the same run as the human and JSON output. There are no external
-//! assets and no scripts, so the file opens from disk and can be attached to a
-//! CI run.
+//! assets, and one inline script filters the project list, so the file opens
+//! from disk and can be attached to a CI run.
 
 use std::fs;
 use std::io;
@@ -70,6 +70,31 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
 .tile.fail .count { color: var(--fail); }
 .tile.skip .count { color: var(--skip); }
 .meta { color: var(--muted); font-size: 0.88rem; }
+.filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;
+  margin: 0 0 1rem; padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line); border-radius: 0.5rem; background: var(--card);
+  font-size: 0.88rem;
+}
+.filters input[type="search"] {
+  flex: 1 1 14rem; padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line); border-radius: 0.35rem;
+  background: var(--bg); color: var(--fg); font: inherit;
+}
+.filters select {
+  padding: 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: 0.35rem;
+  background: var(--bg); color: var(--fg); font: inherit;
+}
+.filters label { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--muted); }
+#filter-count { margin-left: auto; }
+.logo {
+  position: fixed; left: 0.2rem; top: 50%; transform: translateY(-50%);
+  writing-mode: vertical-rl; rotate: 180deg; z-index: -1;
+  font-size: clamp(1.6rem, 5vw, 4rem); font-weight: 800;
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--line);
+  user-select: none; pointer-events: none;
+}
+.tagline { margin: 0.15rem 0 0.4rem; color: var(--muted); font-size: 0.95rem; }
 .projects { display: flex; flex-direction: column; gap: 0.6rem; }
 details.project {
   border: 1px solid var(--line); border-radius: 0.5rem; background: var(--card);
@@ -124,6 +149,42 @@ details.checks table { font-size: 0.86rem; }
 footer { margin-top: 2rem; font-size: 0.82rem; }
 "#;
 
+/// One inline script: a project is hidden when its status, profile or path
+/// stops matching the filters, so a large workspace stays readable without
+/// paging through every project.
+const SCRIPT: &str = r#"<script>
+const projects = [...document.querySelectorAll("details.project")];
+const text = document.getElementById("filter-text");
+const profile = document.getElementById("filter-profile");
+const count = document.getElementById("filter-count");
+const statuses = [...document.querySelectorAll(".filter-status")];
+const names = [...new Set(projects.flatMap((project) => project.dataset.profile.split(", ").filter(Boolean)))].sort();
+for (const name of names) {
+  const option = document.createElement("option");
+  option.value = name;
+  option.textContent = name;
+  profile.append(option);
+}
+function apply() {
+  const needle = text.value.trim().toLowerCase();
+  const wanted = profile.value;
+  const allowed = new Set(statuses.filter((box) => box.checked).map((box) => box.value));
+  let shown = 0;
+  for (const project of projects) {
+    const path = project.dataset.path.toLowerCase();
+    const profiles = project.dataset.profile.toLowerCase();
+    const match = (!needle || path.includes(needle) || profiles.includes(needle))
+      && (!wanted || profiles.split(", ").includes(wanted))
+      && allowed.has(project.dataset.status);
+    project.hidden = !match;
+    if (match) shown += 1;
+  }
+  count.textContent = `${shown} of ${projects.length} shown`;
+}
+for (const control of [text, profile, ...statuses]) control.addEventListener("input", apply);
+apply();
+</script>"#;
+
 /// Write a standalone HTML report to `path`, creating missing directories.
 pub fn write(report: &WorkspaceReport, path: &Path) -> io::Result<()> {
     if let Some(parent) = path
@@ -146,9 +207,9 @@ pub fn render(report: &WorkspaceReport) -> String {
         escape(&report.target)
     ));
 
-    html.push_str("<header>\n");
+    html.push_str("<div class=\"logo\" aria-hidden=\"true\">lintlint</div>\n<header>\n");
     html.push_str(&format!(
-        "<h1>lintlint <span class=\"version\">v{}</span></h1>\n<p class=\"target\">{}</p>\n",
+        "<h1>lintlint <span class=\"version\">v{}</span></h1>\n<p class=\"tagline\">Linting your linters.</p>\n<p class=\"target\">{}</p>\n",
         escape(&report.version),
         escape(&report.target)
     ));
@@ -211,13 +272,32 @@ pub fn render(report: &WorkspaceReport) -> String {
             report.summary.fixes_planned, report.summary.fixes_applied
         ));
     }
-    html.push_str("</section>\n<section class=\"projects\">\n");
+    html.push_str("</section>\n<section class=\"filters\">\n");
+    html.push_str(
+        "<input type=\"search\" id=\"filter-text\" placeholder=\"Filter by path or profile\">\n",
+    );
+    for (class, label) in [
+        ("pass", "passed"),
+        ("warn", "warning"),
+        ("fail", "failed"),
+        ("skip", "skipped"),
+    ] {
+        html.push_str(&format!(
+            "<label><input type=\"checkbox\" class=\"filter-status\" value=\"{class}\" checked> {label}</label>\n"
+        ));
+    }
+    html.push_str(
+        "<select id=\"filter-profile\"><option value=\"\">Every profile</option></select>\n",
+    );
+    html.push_str("<span id=\"filter-count\" class=\"muted\"></span>\n</section>\n<section class=\"projects\">\n");
 
     for project in &report.projects {
         render_project(project, &mut html);
     }
 
-    html.push_str("</section>\n</main>\n");
+    html.push_str("</section>\n");
+    html.push_str(SCRIPT);
+    html.push_str("</main>\n");
     html.push_str(&format!(
         "<footer class=\"muted\">Generated by lintlint v{} on {}.</footer>\n</body>\n</html>\n",
         escape(&report.version),
@@ -263,7 +343,12 @@ fn stars_summary(report: &WorkspaceReport) -> Option<(String, String)> {
 
 fn render_project(project: &ProjectReport, html: &mut String) {
     let class = status_class(project.status);
-    html.push_str("<details class=\"project\">\n<summary>\n");
+    html.push_str(&format!(
+        "<details class=\"project\" data-status=\"{}\" data-profile=\"{}\" data-path=\"{}\">\n<summary>\n",
+        class,
+        escape(project.profile.as_deref().unwrap_or("")),
+        escape(&project.root)
+    ));
     // The rating leads the row, so every project's glyphs line up, including
     // a skipped project, which shows five empty stars.
     match &project.stars {
@@ -342,9 +427,10 @@ fn render_stars(project: &ProjectReport, html: &mut String) {
         if blockers.is_empty() {
             continue;
         }
+        let glyph = "★".repeat(usize::from(level));
         html.push_str(&format!(
-            "<div class=\"blockers\">\n<h4>Missing for {} star tier</h4>\n<ul>\n",
-            "★".repeat(usize::from(level))
+            "<div class=\"blockers\">\n<h4>Missing for {} tier {glyph}</h4>\n<ul>\n",
+            crate::stars::tier_name(level)
         ));
         for blocker in blockers {
             html.push_str(&format!(
@@ -388,10 +474,18 @@ fn render_checks(project: &ProjectReport, html: &mut String) {
             ),
         };
         html.push_str(&format!(
-            "<tr><td>{}</td><td><span class=\"sev {class}\">{}</span></td></tr>\n",
+            "<tr><td>{}</td><td><span class=\"sev {class}\">{}</span>",
             escape(&check.check),
             escape(&label)
         ));
+        if !check.details.is_empty() {
+            html.push_str("<ul class=\"hint\">\n");
+            for detail in &check.details {
+                html.push_str(&format!("<li>{}</li>\n", escape(detail)));
+            }
+            html.push_str("</ul>\n");
+        }
+        html.push_str("</td></tr>\n");
     }
     html.push_str("</tbody>\n</table>\n</details>\n");
 }
@@ -634,6 +728,30 @@ mod tests {
     }
 
     #[test]
+    fn filter_box_names_every_status_and_marks_its_projects() {
+        let mut clean = project(Status::Pass, "web");
+        clean.profile = Some("python-fast".to_string());
+        let report = WorkspaceReport::new(
+            None,
+            "/tmp/ws".to_string(),
+            1.0,
+            vec![clean, project(Status::Fail, "api")],
+        );
+        let html = render(&report);
+        assert!(html.contains("id=\"filter-text\""), "{html}");
+        assert!(
+            html.contains("class=\"filter-status\" value=\"fail\" checked"),
+            "{html}"
+        );
+        assert!(
+            html.contains("data-status=\"pass\" data-profile=\"python-fast\" data-path=\"web\""),
+            "{html}"
+        );
+        assert!(html.contains("id=\"filter-profile\""), "{html}");
+        assert!(html.contains("of \u{24}{projects.length} shown"), "{html}");
+    }
+
+    #[test]
     fn checks_panel_lists_every_check_and_its_result() {
         let mut clean = project(Status::Warn, "web");
         clean.checks = vec![
@@ -641,11 +759,13 @@ mod tests {
                 check: "git repository".to_string(),
                 findings: 0,
                 severity: None,
+                details: Vec::new(),
             },
             CheckOutcome {
                 check: "license compliance".to_string(),
                 findings: 1,
                 severity: Some(Severity::Warn),
+                details: vec!["License text in LICENSE is not recognised".to_string()],
             },
         ];
         let html = render(&WorkspaceReport::new(
@@ -664,7 +784,7 @@ mod tests {
         );
         assert!(
             html.contains(
-                "<td>license compliance</td><td><span class=\"sev warn\">1 finding(s) · warn</span></td>"
+                "<td>license compliance</td><td><span class=\"sev warn\">1 finding(s) · warn</span><ul class=\"hint\">"
             ),
             "{html}"
         );
@@ -786,7 +906,7 @@ mod tests {
         let report = WorkspaceReport::new(None, "/tmp/ws".to_string(), 4.0, vec![failing]);
         let html = render(&report);
         assert!(html.starts_with("<!DOCTYPE html>"));
-        assert!(html.contains("<details class=\"project\">"));
+        assert!(html.contains("<details class=\"project\" data-status=\"fail\""));
         assert!(html.contains("web&lt;script&gt;"));
         assert!(!html.contains("web<script>"));
         assert!(html.contains("Git hook missing"));

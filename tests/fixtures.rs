@@ -676,7 +676,12 @@ fn meson_cpp_fixture_passes_with_the_builtin_profile() {
 
     let report = json(&output);
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
-    assert_eq!(report["projects"][0]["profile"], "meson-cpp");
+    assert!(
+        report["projects"][0]["profile"]
+            .as_str()
+            .is_some_and(|profile| profile.split(", ").any(|part| part == "meson-cpp")),
+        "report: {report}"
+    );
     assert!(messages_of(&report).is_empty(), "report: {report}");
 }
 
@@ -729,7 +734,12 @@ fn python_meson_fixture_passes_with_the_builtin_profile() {
 
     let report = json(&output);
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
-    assert_eq!(report["projects"][0]["profile"], "python-meson");
+    assert!(
+        report["projects"][0]["profile"]
+            .as_str()
+            .is_some_and(|profile| profile.split(", ").any(|part| part == "python-meson")),
+        "report: {report}"
+    );
     assert!(messages_of(&report).is_empty(), "report: {report}");
 }
 
@@ -1092,8 +1102,8 @@ fn builtin_python_profiles_require_bandit_and_secrets_scanning() {
     for needle in [
         "Missing required tool: \"bandit\"",
         "Missing required tool: \"gitleaks\"",
-        "Missing required CI step: \"bandit\"",
-        "Missing required CI step: \"gitleaks\"",
+        "Missing bandit configuration",
+        "Missing gitleaks configuration",
     ] {
         assert!(
             messages.iter().any(|message| message.contains(needle)),
@@ -1996,12 +2006,12 @@ fn html_report_shows_a_passing_and_a_failing_project() {
 
     let html = fs::read_to_string(dir.path().join("report.html")).unwrap();
     assert_eq!(
-        html.matches("<details class=\"project\">").count(),
+        html.matches("<details class=\"project\"").count(),
         2,
         "{html}"
     );
 
-    let sections: Vec<&str> = html.split("<details class=\"project\">").collect();
+    let sections: Vec<&str> = html.split("<details class=\"project\"").collect();
     let passing = sections
         .iter()
         .find(|section| section.contains("/passing</span>"))
@@ -2012,7 +2022,10 @@ fn html_report_shows_a_passing_and_a_failing_project() {
     );
     assert!(passing.contains(" checks passed"), "{passing}");
     assert!(passing.contains("2 of 3 stars"), "{passing}");
-    assert!(passing.contains("Missing for ★★★ star tier"), "{passing}");
+    assert!(
+        passing.contains("Missing for Hardened tier ★★★"),
+        "{passing}"
+    );
     assert!(
         passing.contains("Missing required file: SECURITY.md"),
         "{passing}"
@@ -2199,7 +2212,12 @@ fn builtin_profiles_cover_the_corpus_stacks() {
             .iter()
             .filter_map(|project| project["profile"].as_str())
             .collect();
-        assert!(names.contains(&profile), "{fixture_name}: {names:?}");
+        assert!(
+            names
+                .iter()
+                .any(|name| name.split(", ").any(|part| part == profile)),
+            "{fixture_name}: {names:?}"
+        );
     }
 
     // A CI job that runs `shellcheck` is not a shell project on its own.
@@ -2213,5 +2231,8 @@ fn builtin_profiles_cover_the_corpus_stacks() {
         .iter()
         .filter_map(|project| project["profile"].as_str())
         .collect();
-    assert!(names.is_empty(), "shell_no_script_project: {names:?}");
+    assert!(
+        !names.iter().any(|name| name.contains("shell")),
+        "shell_no_script_project: {names:?}"
+    );
 }

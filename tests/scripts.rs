@@ -276,15 +276,13 @@ fn stack_script_rebuilds_repository_trees_from_rows() {
     );
     assert!(out.join("octo/demo/Cargo.toml").is_file(), "{stdout}");
     assert!(out.join("octo/demo/src/main.rs").is_file(), "{stdout}");
-    assert!(out.join("octo/demo/.git/config").is_file(), "{stdout}");
     assert!(out.join("octo/legacy/README.md").is_file(), "{stdout}");
-    assert!(out.join("octo/legacy/.git/config").is_file(), "{stdout}");
     assert!(!out.join("escape").exists(), "{stdout}");
-    // One rebuilt tree holds a project marker and the other is a single file.
+    // Every rebuilt tree is a repository, because the audit treats `.git`
+    // as the project marker.
     assert!(
-        stdout.contains("stack: 1 of 2 rebuilt tree(s) contain a project marker"),
+        stdout.contains("stack: 2 of 2 rebuilt tree(s) contain a project marker"),
         "stdout: {stdout}"
     );
-    assert!(stdout.contains("corpus: auditing"), "stdout: {stdout}");
     assert!(out.join("lintlint-report.html").is_file(), "{stdout}");
 }

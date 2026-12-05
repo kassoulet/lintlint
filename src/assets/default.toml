@@ -34,19 +34,11 @@ description = "Python project using uv + ruff + ty (fast path)"
 detect_all = ["pyproject.toml"]
 
 [profiles.python-fast.checks]
-require_git = true
-require_pre_commit_config = true
-require_installed_hooks = ["pre-commit"]
-require_ci = true
 required_tools = ["uv", "ruff", "ty", "bandit"]
 forbidden_tools = ["black", "mypy"]
-required_files = [".gitignore"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
-check_ci_hook_parity = true
-check_toolchain_consistency = true
-required_hook_stages = ["pre-commit"]
 
 [profiles.python-fast.inheritance]
 required_tools_mode = "extend"
@@ -58,15 +50,6 @@ lockfiles = ["uv.lock"]
 [profiles.python-fast.toml_sections]
 "pyproject.toml" = ["tool.ruff", "tool.ty", "tool.bandit"]
 
-[profiles.python-fast.ci]
-required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["ruff check", "bandit", "gitleaks"]
-require_permissions = true
-require_timeout_minutes = true
-require_concurrency = true
-forbid_pull_request_target = true
-forbid_untrusted_expressions = true
-
 # ------------------------------------------------------------------------------
 # PROFILE: Python with black + pylint
 # ------------------------------------------------------------------------------
@@ -75,34 +58,17 @@ description = "Python project using uv + black + pylint (slower path)"
 detect_all = ["pyproject.toml"]
 
 [profiles.python-slow.checks]
-require_git = true
-require_pre_commit_config = true
-require_installed_hooks = ["pre-commit"]
-require_ci = true
 required_tools = ["uv", "black", "pylint", "bandit", "gitleaks"]
 forbidden_tools = ["ruff", "ty", "flake8", "autopep8"]
-required_files = [".gitignore"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
-check_ci_hook_parity = true
-check_toolchain_consistency = true
-required_hook_stages = ["pre-commit"]
 
 [profiles.python-slow.dependencies]
 lockfiles = ["uv.lock"]
 
 [profiles.python-slow.toml_sections]
 "pyproject.toml" = ["tool.black", "tool.bandit"]
-
-[profiles.python-slow.ci]
-required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["black", "pylint", "bandit", "gitleaks"]
-require_permissions = true
-require_timeout_minutes = true
-require_concurrency = true
-forbid_pull_request_target = true
-forbid_untrusted_expressions = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: Python with mypy
@@ -112,34 +78,17 @@ description = "Python project using uv + mypy"
 detect_all = ["pyproject.toml"]
 
 [profiles.python-mypy.checks]
-require_git = true
-require_pre_commit_config = true
-require_installed_hooks = ["pre-commit"]
-require_ci = true
 required_tools = ["uv", "mypy", "bandit", "gitleaks"]
 forbidden_tools = ["flake8", "autopep8"]
-required_files = [".gitignore"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
-check_ci_hook_parity = true
-check_toolchain_consistency = true
-required_hook_stages = ["pre-commit"]
 
 [profiles.python-mypy.dependencies]
 lockfiles = ["uv.lock"]
 
 [profiles.python-mypy.toml_sections]
 "pyproject.toml" = ["tool.mypy", "tool.bandit"]
-
-[profiles.python-mypy.ci]
-required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["mypy", "bandit", "gitleaks"]
-require_permissions = true
-require_timeout_minutes = true
-require_concurrency = true
-forbid_pull_request_target = true
-forbid_untrusted_expressions = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: legacy Python project
@@ -161,20 +110,12 @@ description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]
 
 [profiles.python-rs.checks]
-require_git = true
-require_pre_commit_config = true
-require_installed_hooks = ["pre-commit"]
-require_ci = true
 required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
-required_files = ["README.md", "LICENSE", ".gitignore"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
-check_ci_hook_parity = true
 check_workspace_deps = true
-check_toolchain_consistency = true
-required_hook_stages = ["pre-commit"]
 
 [profiles.python-rs.inheritance]
 required_tools_mode = "extend"
@@ -186,15 +127,6 @@ lockfiles = ["uv.lock", "Cargo.lock"]
 [profiles.python-rs.toml_sections]
 "pyproject.toml" = ["tool.ruff", "tool.ty", "tool.bandit"]
 "Cargo.toml" = ["workspace | package"]
-
-[profiles.python-rs.ci]
-required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["ruff check", "cargo clippy", "bandit", "gitleaks"]
-require_permissions = true
-require_timeout_minutes = true
-require_concurrency = true
-forbid_pull_request_target = true
-forbid_untrusted_expressions = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: strict supply chain security and SBOM generation
@@ -253,6 +185,23 @@ Do not open public GitHub issues for undisclosed vulnerabilities.
 2. Install dependencies.
 3. Run the test suites locally before submitting a pull request.
 """
+
+# ------------------------------------------------------------------------------
+# PROFILE: git repository root
+# ------------------------------------------------------------------------------
+# A repository root answers for the repository as a whole: its `.gitignore`,
+# its licence, its CI and its documentation. The stack profiles audit the
+# crates and packages a repository contains, so a crate in a monorepo may
+# have no CI or licence of its own: the root's `repo` profile answers for
+# them, and the stack profiles only audit their own manifest.
+[profiles.repo]
+description = "Git repository root: licence, README, .gitignore and CI"
+detect_all = [".git"]
+
+[profiles.repo.checks]
+require_git = true
+require_ci = true
+required_files = [".gitignore"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: Sealed baseline
@@ -320,23 +269,15 @@ detect_all = ["meson.build"]
 detect_any = ["meson_options.txt", "meson.options", "subprojects"]
 
 [profiles.meson-cpp.checks]
-require_git = true
-require_pre_commit_config = true
-require_ci = true
 required_tools = ["meson", "ninja", "gitleaks"]
 forbidden_tools = ["cmake", "autotools", "make"]
-required_files = ["meson.build", "README.md", ".gitignore"]
+required_files = ["meson.build"]
 forbidden_files = ["CMakeLists.txt", "Makefile", "configure.ac", "Makefile.am"]
 require_lockfile = false
-check_ci_hook_parity = true
-check_toolchain_consistency = true
 
 [profiles.meson-cpp.remediation]
 allow_gitignore_append = true
 gitignore_entries = ["builddir/", "_build/", "subprojects/packagecache/"]
-
-[profiles.meson-cpp.ci]
-required_steps = ["gitleaks"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: Meson + Rust hybrid project
@@ -361,7 +302,7 @@ detect_all = ["pyproject.toml", "meson.build"]
 [profiles.python-meson.checks]
 required_tools = ["uv", "ruff", "ty", "meson", "ninja", "bandit", "gitleaks"]
 forbidden_tools = ["setuptools", "distutils", "autopep8"]
-required_files = ["pyproject.toml", "meson.build", "README.md", ".gitignore"]
+required_files = ["pyproject.toml", "meson.build"]
 forbidden_files = ["setup.py"]
 
 [profiles.python-meson.toml_sections]
@@ -378,26 +319,13 @@ description = "Rust crate or workspace using cargo fmt + clippy"
 detect_all = ["Cargo.toml"]
 
 [profiles.rust.checks]
-require_git = true
-require_ci = true
 required_tools = ["cargo fmt", "cargo clippy"]
-required_files = [".gitignore"]
 require_lockfile = true
 forbid_wildcard_deps = true
 check_workspace_deps = true
-check_toolchain_consistency = true
 
 [profiles.rust.dependencies]
 lockfiles = ["Cargo.lock"]
-
-[profiles.rust.ci]
-required_workflow_triggers = ["push", "pull_request"]
-required_steps = ["cargo clippy"]
-require_permissions = true
-require_timeout_minutes = true
-require_concurrency = true
-forbid_pull_request_target = true
-forbid_untrusted_expressions = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: Node / TypeScript package
@@ -407,8 +335,6 @@ description = "Node / TypeScript package"
 detect_all = ["package.json"]
 
 [profiles.node.checks]
-require_git = true
-required_files = [".gitignore"]
 check_toolchain_consistency = true
 
 # ------------------------------------------------------------------------------
@@ -419,8 +345,6 @@ description = "Go module using golangci-lint"
 detect_all = ["go.mod"]
 
 [profiles.go.checks]
-require_git = true
-require_ci = true
 required_tools = ["golangci-lint"]
 require_lockfile = true
 
@@ -435,8 +359,6 @@ description = "C / C++ project built and tested with CMake and CTest"
 detect_all = ["CMakeLists.txt"]
 
 [profiles.cmake-cpp.checks]
-require_git = true
-require_ci = true
 required_tools = ["cmake", "ctest"]
 
 # ------------------------------------------------------------------------------
@@ -451,8 +373,6 @@ description = "Shell scripts checked with shellcheck"
 detect_shell_scripts = true
 
 [profiles.shell.checks]
-require_git = true
-require_ci = true
 required_tools = ["shellcheck"]
 
 # ------------------------------------------------------------------------------
@@ -470,8 +390,6 @@ detect_any = ["build.gradle.kts", "settings.gradle.kts", ".ktlint", "detekt.yml"
 detect_content = { "build.gradle" = ["org.jetbrains.kotlin.jvm", "kotlin-dsl", "apply plugin: 'kotlin'", "kotlin(\"jvm\")"] }
 
 [profiles.kotlin.checks]
-require_git = true
-require_ci = true
 required_tools = ["ktlint"]
 
 # ------------------------------------------------------------------------------
@@ -486,9 +404,7 @@ description = "JVM project built with Gradle or Maven"
 detect_any = ["build.gradle", "settings.gradle", "pom.xml"]
 
 [profiles.jvm.checks]
-require_git = true
-require_ci = true
-required_files = [".gitignore"]
+required_tools = ["gradle"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: built-in star ladder

@@ -13,9 +13,9 @@
 #
 # Each row is one file: its `repository_name` (older exports call it
 # `repo_name`) and `path` rebuild the tree under `DEST_DIR`, which defaults to `$HOME/lintlint-stack-<language>`, outside
-# this checkout on purpose, like `scripts/corpus.sh`. A `.git` directory is
-# created for every rebuilt tree, because the audit treats it as the project
-# marker. A path that escapes the tree, a file over the size cap
+# this checkout on purpose, like `scripts/corpus.sh`. No `.git` directory is
+# created: a row is one file, not a repository, so only a tree that holds a
+# stack's manifest is audited. A path that escapes the tree, a file over the size cap
 # (`LINTLINT_STACK_MAX_FILE`, default 1 MiB) or a row without content is
 # skipped. The audit is handed to `scripts/corpus.sh --scan-only`, so it
 # writes `DEST_DIR/lintlint-report.html` and tolerates findings. Before the
@@ -174,12 +174,10 @@ with open(source, "rb") as handle:
         with open(target, "w", encoding="utf-8", errors="replace") as out:
             out.write(content)
         written += 1
-
         tree = os.path.join(dest, *repo)
-        if not os.path.isdir(os.path.join(tree, ".git")):
-            os.makedirs(os.path.join(tree, ".git"), exist_ok=True)
-            open(os.path.join(tree, ".git", "config"), "w").close()
-            repos.add(tree)
+        os.makedirs(os.path.join(tree, ".git"), exist_ok=True)
+        open(os.path.join(tree, ".git", "config"), "w").close()
+        repos.add(tree)
 
 print(
     f"stack: rebuilt {len(repos)} repo(s), {written} file(s) "
@@ -187,11 +185,7 @@ print(
 )
 
 markers = [m for m in os.environ.get("LINTLINT_MARKERS", "").splitlines() if m]
-trees = []
-for root, dirs, _files in os.walk(dest):
-    if ".git" in dirs:
-        trees.append(root)
-        dirs[:] = []
+trees = sorted(repos)
 if markers:
     covered = sum(
         1

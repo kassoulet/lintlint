@@ -742,6 +742,9 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
         }
         left.findings = left.findings.max(right.findings);
         left.severity = left.severity.max(right.severity);
+        if right.details.len() > left.details.len() {
+            left.details = std::mem::take(&mut right.details);
+        }
         true
     });
 

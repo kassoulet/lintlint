@@ -152,6 +152,9 @@ pub struct CheckOutcome {
     /// Highest severity among its findings, absent when it passed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub severity: Option<Severity>,
+    /// What it found, so the panel explains a non-pass row in place.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

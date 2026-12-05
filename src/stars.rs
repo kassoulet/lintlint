@@ -106,6 +106,11 @@ fn evaluate_named(
     profiles: &[(Option<&str>, &Profile)],
     enforced_target: Option<u8>,
 ) -> Option<StarReport> {
+    // The built-in ladder rates a repository, so a crate folder inside a
+    // repository is not rated against criteria only its root can meet.
+    if !root.join(".git").exists() && profiles.iter().all(|(_, profile)| profile.stars.is_empty()) {
+        return None;
+    }
     let merged = profiles.len() > 1;
     let mut ladders: Vec<BTreeMap<u8, StarTier>> = Vec::new();
     let mut highest = 0;

@@ -3578,7 +3578,12 @@ fn html_report_has_a_synthesis_and_expandable_details() {
 
     let html = fs::read_to_string(dir.path().join("out/report.html")).unwrap();
     assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
-    assert!(html.contains("<details class=\"project\">"), "{html}");
+    assert!(
+        html.contains("<details class=\"project\" data-status="),
+        "{html}"
+    );
+    assert!(html.contains("<div class=\"logo\""), "{html}");
+    assert!(html.contains("Linting your linters."), "{html}");
     assert!(html.contains("<summary>"), "{html}");
     assert!(html.contains("web-engine"), "{html}");
     assert!(html.contains("1 warning"), "{html}");

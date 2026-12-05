@@ -12,12 +12,19 @@ really runs the linters".
 `lintlint` never executes project code. It only inspects files (TOML, YAML, JSON,
 `.git` metadata and shell scripts).
 
+A folder that holds `.git` is a repository root: it owns the repository-level
+files (`README.md`, `.gitignore`, the CI workflows) and is checked against the
+`repo` profile. Crates and packages inside it are separate projects checked
+against their stack profile, so a Rust crate below a repository is audited as
+`rust` without duplicating the root's CI requirements. A folder without `.git`
+is still a project when a stack marker matches it.
+
 ## Levels
 
 Every project earns 1 to 5 stars, and each level requires everything below it,
 so a missing 4-star item caps an otherwise complete project at three stars. The
-built-in `star-ladder` profile rates every project against these levels, while
-`sealed` and this repository's own `rust` profile declare stricter tiers that
+built-in `star-ladder` profile rates every repository root against these levels,
+while `sealed` and this repository's own `rust` profile declare stricter tiers that
 replace the ladder in the projects they match. Only an error-severity blocker
 stops the ladder: a warning such as a missing required file is reported but
 tolerated, so a project can hold a level while the report still lists what
@@ -128,8 +135,11 @@ tooltip names the achieved tier and the target. A report with several projects a
 with an average and the count of projects per level. Each project has an
 expandable **Checks** panel listing every check that ran, the ones that
 passed marked `pass` and the others with their finding count and highest
-severity, so the checks behind a green project are as visible as the
-findings behind a red one.
+severity, with each non-pass check's findings listed inline under its row,
+so the table explains every row without scrolling to the findings. A filter
+box above the projects hides them by status or profile. The report sets the
+app name and version beside a rotated logo in the left margin, with the
+tagline *Linting your linters.*
 
 | Flag | Description |
 | --- | --- |
@@ -170,7 +180,7 @@ Resolution order, first match wins:
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
 4. the built-in profiles (`security-base`, `supply-chain`, `repo-hygiene`,
-   `sealed`, `python-fast`, `python-slow`, `python-mypy`,
+   `sealed`, `repo`, `python-fast`, `python-slow`, `python-mypy`,
    `python-legacy`, `python-rs`, `python-meson`, `meson-cpp`, `meson-rs`,
    `rust`, `node`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
@@ -203,7 +213,8 @@ Resolution order, first match wins:
 | --- | --- |
 | `security-base` | gitleaks only, and forbids `detect-secrets` |
 | `supply-chain` | advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins |
-| `repo-hygiene` | license, README, security policy, contribution, changelog and dependabot files |
+| `repo-hygiene` | license, README, security policy, contribution, changelog and dependabot files, for a repository root |
+| `repo` | a folder with `.git` and its repository-level files: `.gitignore`, a CI workflow and `README.md` |
 | `sealed` | supply chain plus repo governance and its own star tiers, for the Sealed level; `gold-oss` is an alias |
 | `python-fast` | uv + ruff + ty, the default Python match |
 | `python-slow` | uv + black + pylint |
