@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-05
+
+### Added
+
+- The HTML report prints the date it was generated next to the tool version.
+
+### Fixed
+
+- Every project is rated: a profile that declares no star tiers is evaluated
+  against the built-in `star-ladder` profile, so the star row, the JSON `stars`
+  section and the tier blockers appear instead of being dropped.
+
+### Changed
+
+- The README documents the five levels of the built-in star ladder and the
+  items each level requires.
+
 ## [0.1.3] - 2026-12-05
 
 ### Fixed
