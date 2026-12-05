@@ -78,6 +78,15 @@ lintlint profile list
 lintlint profile list python-rs
 ```
 
+`scan`, `baseline` and `workspace-report` accept one or more directories.
+Several targets are audited in one report: a project found through more than
+one of them (a workspace and one of its repositories, say) is reported once,
+the configuration is resolved from the first target, and baseline keys stay
+relative to the deepest directory containing every target.
+
+The HTML report shows each project's star rating on its collapsed row; the
+tooltip names the achieved tier and the target.
+
 | Flag | Description |
 | --- | --- |
 | `-p, --profile <NAME>` | Force a profile instead of auto-detecting it |
@@ -99,7 +108,7 @@ lintlint profile list python-rs
 | `--dry-run` | Preview the planned fixes without writing anything |
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
-| `--html <PATH>` | Write a self-contained HTML report: a short synthesis per project, with the findings in expandable details |
+| `--html <PATH>` | Write a self-contained HTML report: a short synthesis and star rating per project, with the findings in expandable details |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
