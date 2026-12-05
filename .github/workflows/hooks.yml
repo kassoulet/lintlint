@@ -107,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The star ladder's Robust tier requires a continuous advisory scan
+      # The star ladder's Hardened tier requires a continuous advisory scan
       # and a dependency policy, so this job runs the `cargo audit` and
       # `cargo deny` checks that rung asks for. Both releases are pinned to
       # the ones the rung was verified against; the advisory database is

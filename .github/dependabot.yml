@@ -1,4 +1,4 @@
-# Automated dependency updates. The star ladder's Robust tier pairs a
+# Automated dependency updates. The star ladder's Hardened tier pairs a
 # continuous `cargo audit` scan with updates for the two ecosystems this
 # repository pins: the crate dependencies in `Cargo.lock` and the actions
 # pinned to a commit SHA in `.github/workflows/`.

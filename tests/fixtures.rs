@@ -1245,8 +1245,8 @@ fn builtin_gold_oss_profile_extends_supply_and_governance() {
     );
     // No explicit target means the whole ladder is the aim.
     assert_eq!(report["projects"][0]["stars"]["target"], 5);
-    assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
-    assert_eq!(report["projects"][0]["stars"]["target_name"], "Gold OSS");
+    assert_eq!(report["projects"][0]["stars"]["name"], "Base");
+    assert_eq!(report["projects"][0]["stars"]["target_name"], "Sealed");
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
     assert!(
         messages_of(&report)
@@ -1308,7 +1308,7 @@ fn gold_oss_stars_gate_only_when_enforced() {
     let report = json(&output);
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
     assert_eq!(report["projects"][0]["stars"]["target"], 1);
-    assert_eq!(report["projects"][0]["stars"]["target_name"], "Minimal");
+    assert_eq!(report["projects"][0]["stars"]["target_name"], "Base");
 }
 
 #[test]
@@ -1327,7 +1327,7 @@ fn one_star_fixture_meets_its_target() {
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
     assert_eq!(report["projects"][0]["stars"]["achieved"], 1);
     assert_eq!(report["projects"][0]["stars"]["target"], 1);
-    assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
+    assert_eq!(report["projects"][0]["stars"]["name"], "Base");
     assert!(report["projects"][0]["stars"].get("blockers").is_none());
     assert!(messages_of(&report).is_empty(), "report: {report}");
 }
@@ -1576,15 +1576,15 @@ fn enterprise_fixture_reaches_the_fifth_level() {
     let stars = &report["projects"][0]["stars"];
     assert_eq!(stars["achieved"], 5, "report: {report}");
     assert_eq!(stars["target"], 5);
-    assert_eq!(stars["name"], "Gold OSS");
-    assert_eq!(stars["target_name"], "Gold OSS");
+    assert_eq!(stars["name"], "Sealed");
+    assert_eq!(stars["target_name"], "Sealed");
     assert!(stars.get("blockers").is_none(), "report: {report}");
 
     let output = run(&["scan", ".", "--profile", "ladder"], dir.path());
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 5 Star(s) (Gold OSS)"),
+        stdout.contains("Achieved: 5 Star(s) (Sealed)"),
         "stdout: {stdout}"
     );
     assert!(stdout.contains("★★★★★"), "stdout: {stdout}");
@@ -1612,7 +1612,7 @@ fn enterprise_gap_reports_each_new_criterion() {
     let report = json(&output);
     let stars = &report["projects"][0]["stars"];
     // The 45-minute job is a warning now, so the gap starts at the missing
-    // hook configuration in Standard.
+    // hook configuration in Wired.
     assert_eq!(stars["achieved"], 1, "report: {report}");
     assert_eq!(stars["target"], 5);
 
@@ -1687,11 +1687,11 @@ fn gold_oss_human_output_shows_the_star_gap() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 5 Star(s) (Gold OSS)"),
+        stdout.contains("Achieved: 1 Star(s) (Base) | Target: 5 Star(s) (Sealed)"),
         "stdout: {stdout}"
     );
     assert!(
-        stdout.contains("Missing for ★★ (Standard):"),
+        stdout.contains("Missing for ★★ (Wired):"),
         "stdout: {stdout}"
     );
 
@@ -1712,11 +1712,11 @@ fn gold_oss_human_output_shows_the_star_gap() {
     assert_eq!(output.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 3 Star(s) (Robust)"),
+        stdout.contains("Achieved: 1 Star(s) (Base) | Target: 3 Star(s) (Hardened)"),
         "stdout: {stdout}"
     );
     assert!(
-        stdout.contains("Missing for ★★ (Standard):"),
+        stdout.contains("Missing for ★★ (Wired):"),
         "stdout: {stdout}"
     );
     assert!(stdout.contains("[2-Star Check]"), "stdout: {stdout}");

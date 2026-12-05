@@ -3607,6 +3607,6 @@ required_files = ["LICENSE"]
 
     let html = fs::read_to_string(dir.path().join("report.html")).unwrap();
     assert!(html.contains("class=\"stars\""), "{html}");
-    assert!(html.contains("2 of 2 stars (Standard)"), "{html}");
+    assert!(html.contains("2 of 2 stars (Wired)"), "{html}");
     assert!(html.contains("★★☆☆☆"), "{html}");
 }

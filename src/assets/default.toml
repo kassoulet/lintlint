@@ -249,13 +249,13 @@ Do not open public GitHub issues for undisclosed vulnerabilities.
 """
 
 # ------------------------------------------------------------------------------
-# PROFILE: Gold OSS baseline
+# PROFILE: Sealed baseline
 # ------------------------------------------------------------------------------
 [profiles.gold-oss]
 extends = ["supply-chain", "repo-hygiene"]
-description = "Gold OSS baseline: supply chain safety + full repo governance"
+description = "Sealed baseline: supply chain safety + full repo governance"
 # With no explicit target the report aims at every defined level.
-# `default_star_target = 5` in a project's own config reports the Gold OSS gap.
+# `default_star_target = 5` in a project's own config reports the Sealed gap.
 
 [profiles.gold-oss.checks]
 require_pre_commit_config = true
@@ -442,7 +442,7 @@ required_files = [
 require_matrix_dimensions = ["os"]
 require_license_audit = true
 require_vulnerability_scan = true
-# One multi-ecosystem scan and a displayed OpenSSF badge, so Solid also
+# One multi-ecosystem scan and a displayed OpenSSF badge, so Audited also
 # points at the OSV database and at a public supply-chain signal.
 require_osv_scanner = true
 require_openssf_badge = true

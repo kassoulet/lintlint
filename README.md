@@ -190,18 +190,18 @@ and `--enforce-stars` compares against the error blockers alone.
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
 `[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at
-its highest level, so the report shows the gap to Gold OSS, and a project
+its highest level, so the report shows the gap to Sealed, and a project
 that already passes more levels reports the level it holds as its target. Each
 level requires everything below it, so a missing 4-star item caps an otherwise
 complete project at three stars.
 
 | Level | Tier | Items the level adds | Rule |
 | --- | --- | --- | --- |
-| 1 | Minimal | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
-| 2 | Standard | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
-| 3 | Robust | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
-| 4 | Solid | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
-| 5 | Gold OSS | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
+| 1 | Base | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
+| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
+| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
+| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
+| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
 
 Caching and frozen installs are read wherever the project runs them: workflow
 files, the local composite actions their `uses` reference, and every pipeline
@@ -209,7 +209,7 @@ lintlint can read (GitHub, GitLab, CircleCI). A remote action's internals are
 out of reach.
 
 The security checks map onto levels 3–5. The built-in ladder asks for the
-stack-native scanner, the OSV scan and an OpenSSF badge at Gold OSS; the
+stack-native scanner, the OSV scan and an OpenSSF badge at Sealed; the
 remaining criteria are opt-in tier fields, so a profile enables exactly what
 its CI provides. This repository turns them on in its own
 `[profiles.rust.stars.4]` and `.stars.5` blocks:
@@ -806,20 +806,20 @@ requests:
 * `advisories` installs `cargo-audit` and `cargo-deny` at pinned releases,
   then runs `cargo audit` and `cargo deny check licenses bans`: the
   continuous advisory scan and the dependency policy the star ladder's
-  Robust tier requires. `deny.toml` allows only permissive licenses, plus
+  Hardened tier requires. `deny.toml` allows only permissive licenses, plus
   `MPL-2.0` for the unmodified `colored` crate, and rejects a crate
   resolved at two versions except the Windows-only `windows-sys` and
   `windows-link` split that `clap` and `ignore` pin at different majors.
   `.github/dependabot.yml` is the other half: it moves the crate and action
   dependencies off a vulnerable release, which the scan alone cannot do.
   The job also builds `osv-scanner` 2.7.1 from source and scans `Cargo.lock`,
-  so the Gold OSS level's OSV criterion is covered by the same run. Only the
+  so the Sealed level's OSV criterion is covered by the same run. Only the
   shipped lockfile is scanned: the lockfiles under `tests/fixtures` are
   deliberately varied inputs for the fixture tests, so a vulnerable pin there
   would describe test data rather than a dependency this repository releases.
 * `.lintlint.toml` also declares its own star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`★★★★★`,
-  `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
+  `Sealed`). Stars never decide the exit code: a dropped tier lists the
   criteria that block it and the scan still passes unless `--enforce-stars`
   asks for that tier explicitly.   The ladder requires `SECURITY.md`,
   `CHANGELOG.md`, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, a
@@ -892,7 +892,7 @@ toolchain, so a commit does not depend on it.
 weekly, publishes the results and uploads the SARIF file to code scanning.
 `publish_results: true` needs `id-token: write`, which the job grants, and
 the repository setting that allows published results. The README shows the
-published Scorecard badge, which is the OpenSSF badge the Gold OSS level asks
+published Scorecard badge, which is the OpenSSF badge the Sealed level asks
 for; a Best Practices badge installed at
 `bestpractices.coreinfrastructure.org` also satisfies it.
 

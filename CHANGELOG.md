@@ -18,11 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Human ratings use text-presentation stars (`★★★★☆`), since an emoji
   filled star is wider than an empty one and the row no longer lines up.
 - The built-in `oss-enterprise` profile is now `gold-oss`, so the profile
-  name matches the Gold OSS tier it rates projects against.
+  name matches the top tier it rates projects against.
 - The star ladder has five levels instead of six: the old Hygiene level is
-  merged into Standard, and the rest move down one level. The tiers are now
-  Minimal, Standard, Robust, Solid and Gold OSS, so the top level is named
-  Gold OSS. `--enforce-stars` accepts 1-5 and the reports show five glyphs.
+  merged into the second tier, and the rest move down one level.
+  `--enforce-stars` accepts 1-5 and the reports show five glyphs.
+- The tiers are named after what they ask for: Base, Wired, Hardened,
+  Audited and Sealed, so the top level is Sealed.
 - Star ratings only count error-severity blockers. A warning, such as a
   missing required file, is still listed for its tier but no longer lowers
   the level or counts toward a failed `--enforce-stars` gate.
@@ -30,8 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `timeout-minutes` value but no longer caps it at 30 minutes;
   `max_job_timeout_minutes` remains an opt-in tier field for projects that
   want a ceiling.
-- The built-in star ladder requires an OSV scan and an OpenSSF badge at Gold
-  OSS: `require_osv_scanner` and `require_openssf_badge` are enabled in the
+- The built-in star ladder requires an OSV scan and an OpenSSF badge at Sealed: `require_osv_scanner` and `require_openssf_badge` are enabled in the
   embedded `star-ladder`. A README that links either an OpenSSF Best
   Practices badge or the project's Scorecard badge satisfies the badge
   criterion, so a repository that already publishes Scorecard results can
@@ -87,7 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Star glyphs show six levels, so a project at Gold OSS renders
+- Star glyphs show six levels, so a project at Sealed renders
   `⭐⭐⭐⭐⭐☆`, and they lead each HTML row so every project's rating lines
   up with the status pill below it.
 - The caching and frozen-install criteria read the local composite actions a
@@ -98,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `required_files`.
 - The README documents each level with its `LL-*` rule IDs, which stay a
   documentation reference: findings, baselines and suppressions keep the short
-  check names. Its star example declares the five-level ladder up to Gold OSS
+  check names. Its star example declares the five-level ladder up to Sealed
   with `default_star_target = 5`.
 
 ## [0.1.4] - 2026-12-05
@@ -118,7 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gold-oss` aims at the first star level by default like the built-in
   ladder, so its human report stays short; set `default_star_target = 5` in a
   project's own config or pass `--enforce-stars 5` to report the full gap to
-  Gold OSS. A profile's default target is never reported below the level a
+  Sealed. A profile's default target is never reported below the level a
   project already holds.
 - The README documents the five levels of the built-in star ladder and the
   items each level requires.
@@ -163,7 +163,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenSSF Scorecard, changelog, contribution, code of conduct and
   devcontainer checks, and a `ci_os_matrix` check for one job covering
   Ubuntu, macOS and Windows.
-- The `rust` ladder's Robust tier requires a continuous `cargo audit`
+- The `rust` ladder's Hardened tier requires a continuous `cargo audit`
   advisory scan and a `cargo deny` policy, and requires
   `.github/dependabot.yml` so a finding can actually be fixed; CI runs both
   pinned scanners in an `advisories` job.

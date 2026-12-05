@@ -19,7 +19,7 @@ use crate::checks::toolchain;
 use crate::config::{Checks, CiChecks, Dependencies, Profile, StarTier, builtin_ladder};
 use crate::report::{Severity, StarBlocker, StarReport, Violation};
 
-pub const TIER_NAMES: [&str; 5] = ["Minimal", "Standard", "Robust", "Solid", "Gold OSS"];
+pub const TIER_NAMES: [&str; 5] = ["Base", "Wired", "Hardened", "Audited", "Sealed"];
 
 pub fn tier_name(level: u8) -> &'static str {
     TIER_NAMES
