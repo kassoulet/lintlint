@@ -15,7 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matches: a Python package that also ships a Node package reports
   `Profile: python-fast, node`. A more specific profile still supersedes
   the one whose markers it covers, so `pyproject.toml` plus `Cargo.toml`
-  stays a single `python-rs` project.
+  stays a single `python-rs` project. Their ladders combine into one
+  rating: a level counts only when every profile passes it, the blockers
+  list each profile's missing criteria, and `--enforce-stars` reports a
+  single `star_gate`.
 - The maturity ladder has a sixth level, `Enterprise`, for build provenance
   (`require_slsa_provenance`), secret scanning (`require_secret_scanning`) and
   frozen installs (`require_hermetic_builds`).

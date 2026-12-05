@@ -1,0 +1,21 @@
+# Two stacks with their own ladders: the merged rating needs both to pass a
+# level, so each profile's missing item blocks that level.
+[profiles.alpha]
+detect_all = ["README.md"]
+default_star_target = 2
+
+[profiles.alpha.stars.1]
+require_git = true
+
+[profiles.alpha.stars.2]
+required_files = ["LICENSE"]
+
+[profiles.beta]
+detect_all = ["package.json"]
+default_star_target = 2
+
+[profiles.beta.stars.1]
+require_git = true
+
+[profiles.beta.stars.2]
+required_files = ["SECURITY.md"]

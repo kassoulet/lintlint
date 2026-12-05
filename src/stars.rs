@@ -81,23 +81,68 @@ fn parsed_tiers(profile: &Profile) -> (BTreeMap<u8, StarTier>, Option<&'static P
 /// evaluation itself stays report-only so merely declaring a target never fails
 /// a scan.
 pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> Option<StarReport> {
-    let (tiers, ladder) = parsed_tiers(profile);
-    let highest = *tiers.keys().next_back()?;
-    // `level` states the ambition outright; otherwise a profile without tiers
-    // takes it from the built-in ladder.
-    let default_target = profile
-        .level
-        .or(profile.default_star_target)
-        .or_else(|| ladder.and_then(|ladder| ladder.default_star_target))
-        .unwrap_or(highest)
-        .clamp(1, highest);
+    evaluate_profiles(root, &[profile], enforced_target)
+}
 
-    let mut blockers_by_level = BTreeMap::new();
+/// Evaluate the ladders of every profile a project matches as one rating.
+///
+/// A level counts only when every profile passes it, so a project that holds
+/// two stacks is only as mature as the strictest one, and the blockers are
+/// the union of each profile's.
+pub fn evaluate_profiles(
+    root: &Path,
+    profiles: &[&Profile],
+    enforced_target: Option<u8>,
+) -> Option<StarReport> {
+    let mut ladders: Vec<BTreeMap<u8, StarTier>> = Vec::new();
+    let mut highest = 0;
+    let mut default_target = 0;
+    for profile in profiles {
+        let (tiers, ladder) = parsed_tiers(profile);
+        let Some(top) = tiers.keys().next_back().copied() else {
+            continue;
+        };
+        // `level` states the ambition outright; otherwise a profile without
+        // tiers takes it from the built-in ladder.
+        let target = profile
+            .level
+            .or(profile.default_star_target)
+            .or_else(|| ladder.and_then(|ladder| ladder.default_star_target))
+            .unwrap_or(top)
+            .clamp(1, top);
+        highest = highest.max(top);
+        default_target = default_target.max(target);
+        ladders.push(tiers);
+    }
+    if ladders.is_empty() {
+        return None;
+    }
+
+    let mut blockers_by_level: BTreeMap<u8, Vec<StarBlocker>> = BTreeMap::new();
     for level in 1..=highest {
-        let blockers = tiers
-            .get(&level)
-            .map(|tier| tier_blockers(root, level, tier))
-            .unwrap_or_default();
+        let mut blockers = Vec::new();
+        for tiers in &ladders {
+            if let Some(tier) = tiers.get(&level) {
+                blockers.extend(tier_blockers(root, level, tier));
+            }
+        }
+        // The same criterion can be required by two profiles; it blocks the
+        // level once.
+        blockers.sort_by(|left, right| {
+            left.star
+                .cmp(&right.star)
+                .then(left.check.cmp(&right.check))
+                .then(left.message.cmp(&right.message))
+                .then(left.file.cmp(&right.file))
+                .then(left.line.cmp(&right.line))
+        });
+        blockers.dedup_by(|left, right| {
+            left.star == right.star
+                && left.check == right.check
+                && left.message == right.message
+                && left.file == right.file
+                && left.line == right.line
+        });
         blockers_by_level.insert(level, blockers);
     }
 
@@ -110,10 +155,11 @@ pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> 
         }
     }
 
-    // A profile's default target never sits below the level a project already
-    // holds, so a default of the first level reports `2 of 2` stars instead of
-    // a target below the rating. `--enforce-stars` keeps the level asked for,
-    // so the gate still compares against it.
+    // A default target never sits below the level a project already holds, so
+    // a default of the first level reports `2 of 2` stars instead of a target
+    // below the rating. `--enforce-stars` keeps the level asked for, so the
+    // gate still compares against it.
+    let default_target = default_target.clamp(1, highest);
     let target = enforced_target
         .unwrap_or_else(|| default_target.max(achieved))
         .clamp(1, highest);

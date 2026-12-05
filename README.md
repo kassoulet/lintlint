@@ -232,8 +232,9 @@ package is audited by `python-fast` and `node`, and the report names both
 by a more specific match describes the same stack, so `pyproject.toml` plus
 `Cargo.toml` stays one `python-rs` project rather than `python-rs` and
 `rust`. Findings are merged and deduped, the largest check count is kept, and
-the weakest rating wins, since a project is only as mature as the profile it
-satisfies least. `--profile` still forces one profile.
+the ladders are combined: a level counts only when every matched profile
+passes it, so the blockers list each profile's missing criteria. `--profile`
+still forces one profile.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`

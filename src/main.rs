@@ -406,7 +406,25 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                         )
                     })
                     .collect();
-                merge_reports(reports, &names)
+                let mut report = merge_reports(reports, &names);
+                // One rating for every stack: a level counts only when each
+                // profile passes it, so the merged ladder replaces the
+                // weakest single profile.
+                let profiles: Vec<&Profile> = matched.iter().map(|(_, profile)| *profile).collect();
+                report.stars =
+                    stars::evaluate_profiles(&project.root, &profiles, filter.enforced_stars());
+                // The per-profile star gates are recomputed from the merged
+                // rating below.
+                report
+                    .violations
+                    .retain(|violation| violation.check != "star_gate");
+                if let (Some(stars), Some(target)) = (&report.stars, filter.enforced_stars()) {
+                    if stars.achieved < target {
+                        report.violations.push(stars::gate_violation(stars));
+                        report.refresh_status();
+                    }
+                }
+                report
             })
             .collect()
     });
@@ -663,9 +681,9 @@ fn run_workspace_report(args: WorkspaceArgs) -> Result<u8> {
 
 /// Merge the reports of every profile a project matches.
 ///
-/// Findings are deduped because the global checks run for each profile, the
-/// largest check count is kept rather than doubled, and the weakest rating
-/// wins: a project is only as mature as the profile it satisfies least.
+/// Findings are deduped because the global checks run for each profile, and
+/// the largest check count is kept rather than doubled. The caller replaces
+/// the stars with the merged ladder of every profile.
 fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> ProjectReport {
     let mut merged = reports.remove(0);
     merged.profile = Some(profiles.join(", "));
@@ -674,14 +692,6 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
         merged.suppressed = merged.suppressed.max(report.suppressed);
         if report.sha_pin_mode == Some(ShaPinMode::FullSha) {
             merged.sha_pin_mode = Some(ShaPinMode::FullSha);
-        }
-        let weaker = match (&merged.stars, &report.stars) {
-            (Some(mine), Some(theirs)) => theirs.achieved < mine.achieved,
-            (None, Some(_)) => true,
-            _ => false,
-        };
-        if weaker {
-            merged.stars = report.stars.clone();
         }
         merged.violations.extend(report.violations);
         merged.fixes.extend(report.fixes);

@@ -1366,6 +1366,51 @@ fn a_project_with_two_stacks_runs_both_profiles() {
 }
 
 #[test]
+fn star_ladders_are_merged_across_profiles() {
+    let dir = fixture("merged_ladder");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    let project = &report["projects"][0];
+    assert_eq!(project["profile"], "alpha, beta", "{project}");
+
+    let stars = &project["stars"];
+    assert_eq!(stars["achieved"], 1, "{stars}");
+    assert_eq!(stars["target"], 2);
+    let messages: Vec<&str> = stars["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|blocker| blocker["message"].as_str().unwrap())
+        .collect();
+    // Each profile's second level blocks the merged level.
+    assert!(
+        messages.iter().any(|message| message.contains("LICENSE")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("SECURITY.md")),
+        "{messages:?}"
+    );
+
+    // One gate finding for the merged rating, not one per profile.
+    let output = run(
+        &["scan", ".", "--enforce-stars", "2", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    let gates = messages_of(&report)
+        .into_iter()
+        .filter(|message| message.contains("Star target not met"))
+        .count();
+    assert_eq!(gates, 1, "{report}");
+}
+
+#[test]
 fn a_project_with_one_combined_stack_uses_one_profile() {
     // `python-meson` covers `python-fast` and `meson-cpp`, so the project is
     // audited once instead of by three profiles.
