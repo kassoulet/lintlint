@@ -578,12 +578,16 @@ This repository guards its own commit messages and runs the same checks in CI.
 prek install --hook-type pre-commit --hook-type commit-msg   # or: pre-commit install --hook-type pre-commit --hook-type commit-msg
 ```
 
-`.pre-commit-config.yaml` declares three local hooks. `cargo-fmt` runs
+`.pre-commit-config.yaml` declares four local hooks. `cargo-fmt` runs
 `cargo fmt --check` and `cargo-clippy` runs
 `cargo clippy --all-targets -- -D warnings` on Rust files at the `pre-commit`
 stage, and `no-co-authors` runs `scripts/no-co-authors.sh` on the message file
 at the `commit-msg` stage. The clippy hook compiles the crate, so a commit that
-touches Rust code waits for an incremental build.
+touches Rust code waits for an incremental build. `gitleaks` runs
+`gitleaks detect --no-git --redact` at the `manual` stage, because the
+`gitleaks` binary is not part of the Rust toolchain; it mirrors the
+`supply-chain` CI job locally and runs with
+`prek run --hook-stage manual gitleaks`.
 Any `Co-authored-by:` trailer is rejected, including the spaced `co-authored-by :`
 form and indented or lowercase variants, and the hook prints the offending line
 number. `Signed-off-by:` and ordinary prose are unaffected. The script is plain
@@ -605,7 +609,7 @@ fixtures.
 
 ### CI
 
-`.github/workflows/hooks.yml` runs three jobs on `main` pushes and on pull
+`.github/workflows/hooks.yml` runs four jobs on `main` pushes and on pull
 requests:
 
 * `prek` runs `prek run --all-files --show-diff-on-failure` through
@@ -625,20 +629,34 @@ requests:
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
   criteria that block it and the scan still passes unless `--enforce-stars`
-  asks for that tier explicitly. The ladder requires `SECURITY.md` and
-  `CONTRIBUTING.md`, a `.devcontainer/devcontainer.json`, and a multi-OS CI
-  dimension; the repository ships all four.
-* `platform` runs `cargo fmt --check` on Ubuntu, macOS and Windows, which is
-  the multi-OS dimension the star ladder reads. rustfmt is
-  toolchain-independent and needs no compiled dependencies, so the matrix
-  stays cheap; compiling and testing remain in the `cargo` job.
+  asks for that tier explicitly. The ladder requires `SECURITY.md`,
+  `CHANGELOG.md`, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, a
+  `.devcontainer/devcontainer.json`, a multi-OS CI matrix, `gitleaks` and
+  `syft` references, and the Scorecard workflow; the repository ships all of
+  them.
+* `platform` builds and tests on Ubuntu, macOS and Windows with `cargo test`,
+  which is the multi-OS dimension the star ladder reads. `fail-fast: false`
+  keeps one platform's failure from hiding the others, and the job restores
+  the same cargo cache as the Linux build. Compiling and testing natively
+  catches code that only builds on Unix, where file permissions, path
+  separators and git hook discovery differ. The Linux `cargo` job still owns
+  the self-scan.
+* `supply-chain` scans the pushed history for secrets with
+  `gitleaks/gitleaks-action` and writes an SPDX SBOM with
+  `anchore/sbom-action`, which runs `syft`. Both actions are pinned to a full
+  commit SHA.
+
+`.github/workflows/scorecard.yml` runs `ossf/scorecard-action` on `main`
+pushes and weekly, then uploads the SARIF results; it is the workflow the
+star ladder's `scorecard_ci` criterion reads.
 
 Local equivalent of the CI checks:
 
 ```bash
-prek run --all-files   # cargo fmt --check and cargo clippy, from the hooks
-cargo test
-cargo run -- scan . --fail-on warn   # the repository audits itself
+prek run --all-files                  # cargo fmt --check and cargo clippy
+prek run --hook-stage manual gitleaks # the secret scan the CI job runs
+cargo test                            # Ubuntu, macOS and Windows in CI
+cargo run -- scan . --fail-on warn    # the repository audits itself
 ```
 
 ## Architecture

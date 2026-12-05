@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- The built-in `oss-enterprise` profile and the five-tier star ladder, which
+  `scan .` evaluates for this repository's own `rust` profile as well.
+- `--enforce-stars <LEVEL>` turns the report-only star target into a
+  `star_gate` error; without it a dropped tier only lists what blocks it.
+- OpenSSF Scorecard, changelog, contribution, code of conduct and
+  devcontainer checks, and a `ci_os_matrix` check for one job covering
+  Ubuntu, macOS and Windows.
+- `python-meson`, `meson-cpp` and `meson-rs` profiles for Meson projects,
+  with Meson build, wrap and Ninja-in-CI checks.
+- Python PEP 517 backend and legacy `setup.py install` checks, plus Bandit,
+  gitleaks configuration and secret hygiene checks.
+- `workspace-report` for toolchain pins, lockfiles, hook configurations and
+  CI action references across a workspace, including stale repositories.
+- `scan --html <PATH>` for a self-contained HTML report with a synthesis
+  per project.
+- `--require-sha-pins` per-scan override, `sha_pin_mode` in the JSON report,
+  the `--only` / `--skip` categories and `profile validate` diagnostics.
+- Baseline snapshots, inline `# lintlint-ignore` suppressions and
+  `--dirty-only` / `--since <REF>` change selection.
+
+### Changed
+
+- Comment lines never satisfy a requirement: CI steps, hook/CI parity,
+  Meson Ninja steps, `setup.py install` steps and untrusted-context scans
+  ignore commented-out commands.
+- The CI pipeline builds and tests on Ubuntu, macOS and Windows instead of
+  only checking formatting on the platform matrix.
+
+### Fixed
+
+- A commented-out `# shellcheck disable=SC2086` line no longer counts as a
+  configured hook tool during hook/CI parity.
+- Repeated findings with the same rule, message and file keep one entry per
+  line, so an inline suppression covers only the line it annotates.
+
+[Unreleased]: https://github.com/lintlint/lintlint/commits/main
