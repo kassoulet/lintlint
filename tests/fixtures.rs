@@ -2,6 +2,7 @@
 //! a temporary directory before it is scanned, so the repository itself is
 //! never mutated.
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -786,12 +787,20 @@ fn checks_of_project(report: &Value, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The scanner the allowlist test runs. `GITLEAKS` names an installed binary
+/// when it is not on `PATH`, which is how the platform matrix finds the copy
+/// it installs with `go install`.
+fn gitleaks() -> Command {
+    Command::new(env::var("GITLEAKS").unwrap_or_else(|_| "gitleaks".to_string()))
+}
+
 #[test]
 fn gitleaks_allowlist_suppresses_fixture_credentials() {
     // The test runs the real scanner so the repository's own allowlist is
     // exercised, not a copy of it. A developer without gitleaks still gets a
-    // green suite; CI installs gitleaks before `cargo test`.
-    let available = Command::new("gitleaks")
+    // green suite; the `cargo` and `platform` jobs install gitleaks before
+    // `cargo test`.
+    let available = gitleaks()
         .arg("version")
         .output()
         .is_ok_and(|output| output.status.success());
@@ -802,7 +811,7 @@ fn gitleaks_allowlist_suppresses_fixture_credentials() {
 
     let dir = fixture("gitleaks_allowlist");
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join(".gitleaks.toml");
-    let output = Command::new("gitleaks")
+    let output = gitleaks()
         .args(["detect", "--no-git", "--source", ".", "--config"])
         .arg(&config)
         .args([

@@ -669,8 +669,10 @@ requests:
   keeps one platform's failure from hiding the others, and the job restores
   the same cargo cache as the Linux build. Compiling and testing natively
   catches code that only builds on Unix, where file permissions, path
-  separators and git hook discovery differ. The Linux `cargo` job still owns
-  the self-scan.
+  separators and git hook discovery differ. It installs `gitleaks` as well,
+  so the allowlist test runs on every runner instead of skipping outside
+  Linux; `GITLEAKS` names the installed binary. The Linux `cargo` job still
+  owns the self-scan.
 * `supply-chain` scans the pushed history for secrets with
   `gitleaks/gitleaks-action` and writes an SPDX SBOM with
   `anchore/sbom-action`, which runs `syft`. Both actions are pinned to a full
@@ -699,7 +701,8 @@ automatically, so the local hook and CI scan with the same rules.
 `tests/fixtures/gitleaks_allowlist/` holds the same fake credential twice,
 once at its root and once under `tests/fixtures/`; with gitleaks installed,
 `cargo test` proves the allowlist suppresses the second copy while the root
-copy is still reported.
+copy is still reported. The `cargo` and `platform` jobs install gitleaks, so
+that proof runs on every CI platform instead of being skipped.
 
 The `supply-chain` job runs `gitleaks/gitleaks-action` over the pushed
 history and writes an SPDX SBOM with `anchore/sbom-action` (`syft`).

@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore commented-out commands.
 - The CI pipeline builds and tests on Ubuntu, macOS and Windows instead of
   only checking formatting on the platform matrix.
+- The `platform` job installs gitleaks, so the allowlist test runs on macOS
+  and Windows instead of skipping outside Linux.
 
 ### Fixed
 
