@@ -282,6 +282,27 @@ fn pyproject_license_file(root: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The PEP 639 `license-files` patterns `pyproject.toml` declares.
+fn pyproject_license_files(root: &Path) -> Vec<String> {
+    let Ok(contents) = fs::read_to_string(root.join("pyproject.toml")) else {
+        return Vec::new();
+    };
+    let Ok(document) = toml::from_str::<toml::Value>(&contents) else {
+        return Vec::new();
+    };
+    document
+        .get("project")
+        .and_then(|project| project.get("license-files"))
+        .and_then(|files| files.as_array())
+        .map(|files| {
+            files
+                .iter()
+                .filter_map(|file| file.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The license ids a PEP 639 `license-files` list declares.
 ///
 /// Each pattern is a glob matched against the project's license files, so
@@ -315,6 +336,43 @@ fn declared_license_files(root: &Path, patterns: &[String]) -> Vec<String> {
         }
     }
     ids
+}
+
+/// A PEP 639 `license-files` pattern that matches no license file is
+/// reported: the list names a file the project does not ship.
+fn license_files_pattern_problems(root: &Path) -> Vec<Violation> {
+    let patterns = pyproject_license_files(root);
+    if patterns.is_empty() {
+        return Vec::new();
+    }
+    let files = license_files(root);
+    let mut violations = Vec::new();
+    for pattern in patterns {
+        let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
+        // An invalid pattern is reported by the configuration checks.
+        if builder.add_line(None, &pattern).is_err() {
+            continue;
+        }
+        let Ok(matcher) = builder.build() else {
+            continue;
+        };
+        if files
+            .iter()
+            .any(|(_, path)| matcher.matched_path_or_any_parents(path, false).is_ignore())
+        {
+            continue;
+        }
+        violations.push(
+            Violation::new(
+                "license_compliance",
+                Severity::Warn,
+                format!("pyproject.toml license-files pattern {pattern} matches no license file"),
+            )
+            .with_file("pyproject.toml")
+            .with_hint("drop the pattern or ship the license file it names"),
+        );
+    }
+    violations
 }
 
 /// The license ids the license files declare, with the file name. A REUSE
@@ -522,6 +580,7 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
     }
 
     violations.extend(pyproject_license_file_problems(root));
+    violations.extend(license_files_pattern_problems(root));
     violations.extend(check_license_declarations(root));
 
     if root.join(".reuse/dep5").is_file() || has_spdx_header(root) {
@@ -929,6 +988,29 @@ mod tests {
         assert_eq!(violations.len(), 1, "{violations:?}");
         assert!(
             violations[0].message.contains("LICENSE-APACHE"),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn license_files_patterns_must_match_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = license_profile();
+        fs::create_dir_all(dir.path().join(".reuse")).unwrap();
+        fs::write(dir.path().join(".reuse/dep5"), "Format: cfr\n").unwrap();
+        fs::write(dir.path().join("LICENSE-MIT"), MIT_TEXT).unwrap();
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\nlicense-files = [\"LICENSE-MIT\", \"NOTICE*\"]\n",
+        )
+        .unwrap();
+
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0]
+                .message
+                .contains("NOTICE* matches no license file"),
             "{violations:?}"
         );
     }

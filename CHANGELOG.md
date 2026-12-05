@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declares. SPDX expressions such as `MIT OR Apache-2.0` are split, and
   ids are compared by family, so `BSD-3-Clause` matches the BSD text. A
   `license = { file = ... }` that is missing, unreadable or unrecognised
-  is reported instead of silently declaring nothing. The `license_mismatch`
+  is reported instead of silently declaring nothing, and a PEP 639
+  `license-files` pattern that matches no license file is reported too. The `license_mismatch`
   fixture covers both directions of a mismatch end to end.
 - `scan`, `baseline` and `workspace-report` accept `--max-depth <LEVEL>`, which
   overrides `settings.max_depth` for one run; `0` scans only the target folder
