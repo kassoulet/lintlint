@@ -183,25 +183,42 @@ fn evaluate_named(
             });
         }
         // The same criterion can be required by two profiles; it blocks the
-        // level once.
+        // level once, with every profile that requires it in one label, so a
+        // repository matching `repo`, `rust` and `shell` lists each finding
+        // once instead of three times.
         blockers.sort_by(|left, right| {
             left.star
                 .cmp(&right.star)
                 .then(left.check.cmp(&right.check))
                 .then(left.message.cmp(&right.message))
-                .then(left.profile.cmp(&right.profile))
                 .then(left.file.cmp(&right.file))
                 .then(left.line.cmp(&right.line))
+                .then(left.profile.cmp(&right.profile))
         });
-        blockers.dedup_by(|left, right| {
-            left.star == right.star
-                && left.check == right.check
-                && left.message == right.message
-                && left.profile == right.profile
-                && left.file == right.file
-                && left.line == right.line
-        });
-        blockers_by_level.insert(level, blockers);
+        let mut deduped: Vec<StarBlocker> = Vec::with_capacity(blockers.len());
+        for blocker in blockers {
+            if let Some(last) = deduped.last_mut() {
+                if last.star == blocker.star
+                    && last.check == blocker.check
+                    && last.message == blocker.message
+                    && last.file == blocker.file
+                    && last.line == blocker.line
+                {
+                    if let Some(name) = blocker.profile.as_deref() {
+                        let mut names: std::collections::BTreeSet<&str> = last
+                            .profile
+                            .as_deref()
+                            .map(|names| names.split(", ").collect())
+                            .unwrap_or_default();
+                        names.insert(name);
+                        last.profile = Some(names.into_iter().collect::<Vec<_>>().join(", "));
+                    }
+                    continue;
+                }
+            }
+            deduped.push(blocker);
+        }
+        blockers_by_level.insert(level, deduped);
     }
 
     let mut achieved = 0;

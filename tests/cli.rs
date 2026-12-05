@@ -3563,6 +3563,24 @@ detect_all = ["Cargo.toml"]
 }
 
 #[test]
+fn a_project_matching_several_profiles_lists_each_finding_once() {
+    let dir = workspace();
+    let root = dir.path().join("everything");
+    write(&root.join("Cargo.toml"), "[package]\nname = \"demo\"\n");
+    write(&root.join("script.sh"), "#!/bin/sh\necho hi\n");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+
+    let output = run(&["scan", "."], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let star_blockers = stdout
+        .lines()
+        .filter(|line| line.contains("[1-Star Check]") && line.contains("Missing license"))
+        .count();
+    assert_eq!(star_blockers, 1, "{stdout}");
+    assert!(stdout.contains("(repo, rust, shell)"), "{stdout}");
+}
+
+#[test]
 fn html_report_has_a_synthesis_and_expandable_details() {
     let dir = workspace();
     let repo = dir.path().join("web-engine");
@@ -3586,6 +3604,10 @@ fn html_report_has_a_synthesis_and_expandable_details() {
     assert!(html.contains("<div class=\"logo\""), "{html}");
     assert!(html.contains("Linting your linters."), "{html}");
     assert!(html.contains("id=\"theme-toggle\""), "{html}");
+    assert!(html.contains("id=\"theme-reset\""), "{html}");
+    assert!(html.contains("@font-face"), "{html}");
+    assert_eq!(html.matches("data:font/woff2;base64,").count(), 3, "{html}");
+    assert!(html.len() < 400_000, "report is {} bytes", html.len());
     assert!(html.contains("<summary>"), "{html}");
     assert!(html.contains("web-engine"), "{html}");
     assert!(html.contains("1 warning"), "{html}");

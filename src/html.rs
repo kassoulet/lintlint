@@ -13,6 +13,15 @@ use std::path::Path;
 use crate::report::{ProjectReport, Severity, StarBlocker, Status, Violation, WorkspaceReport};
 use crate::stars::text_glyph;
 
+/// A subset of Inter (SIL Open Font License 1.1) with the report's own
+/// characters, so the file looks the same on every machine instead of
+/// depending on a font the reader happens to have installed.
+const FONT_TEXT: &[u8] = include_bytes!("assets/inter-regular.woff2");
+const FONT_TEXT_BOLD: &[u8] = include_bytes!("assets/inter-semibold.woff2");
+/// The star, multiplication sign and theme glyphs, from DejaVu Sans (Bitstream
+/// Vera licence), which Inter does not carry.
+const FONT_SYMBOLS: &[u8] = include_bytes!("assets/symbols.woff2");
+
 const CSS: &str = r#":root {
   color-scheme: light;
   --bg: #ffffff;
@@ -55,16 +64,16 @@ const CSS: &str = r#":root {
 body {
   margin: 0 auto;
   max-width: 76rem;
-  padding: 2rem 1.25rem 4rem;
+  padding: 1.3rem 1.25rem 4rem;
   background: var(--bg);
   color: var(--fg);
-  font-family: "Inter var", Inter, "SF Pro Display", "SF Pro Text",
-    "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue",
-    ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-family: "lintlint text", "lintlint symbols", "Inter var", Inter,
+    "SF Pro Display", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+    Roboto, "Helvetica Neue", ui-sans-serif, system-ui, -apple-system, sans-serif;
   font-size: 15px; line-height: 1.55;
   font-variant-numeric: tabular-nums; text-rendering: optimizeLegibility;
 }
-h1 { margin: 0; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
+h1 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; }
 h2 { font-size: 1.1rem; margin: 0 0 0.9rem; }
 h4 { margin: 1.2rem 0 0.4rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 p { margin: 0.4rem 0; }
@@ -121,16 +130,16 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   border-left: 1px solid var(--line); color: var(--muted);
 }
 .logo {
-  writing-mode: vertical-rl; line-height: 1;
-  font-size: clamp(1.5rem, 3.5vw, 2.6rem); font-weight: 800;
+  writing-mode: vertical-rl; line-height: 1; align-self: start;
+  font-size: clamp(2rem, 4.6vw, 3.4rem); font-weight: 800;
   letter-spacing: 0.24em; text-transform: uppercase; color: var(--line);
   user-select: none; pointer-events: none; opacity: 0.85;
 }
-#theme-toggle {
+#theme-toggle, #theme-reset {
   padding: 0.3rem 0.55rem; border: 1px solid var(--line); border-radius: 0.35rem;
   background: var(--bg); color: var(--muted); font: inherit; cursor: pointer;
 }
-#theme-toggle:hover { color: var(--fg); border-color: var(--muted); }
+#theme-toggle:hover, #theme-reset:hover { color: var(--fg); border-color: var(--muted); }
 @media (max-width: 700px) {
   .masthead { grid-template-columns: minmax(0, 1fr); row-gap: 0.6rem; }
   .logo { font-size: 1.05rem; }
@@ -203,6 +212,7 @@ const profile = document.getElementById("filter-profile");
 const count = document.getElementById("filter-count");
 const statuses = [...document.querySelectorAll(".filter-status")];
 const toggle = document.getElementById("theme-toggle");
+const reset = document.getElementById("theme-reset");
 const root = document.documentElement;
 const stored = localStorage.getItem("lintlint-theme");
 if (stored === "light" || stored === "dark") root.dataset.theme = stored;
@@ -212,6 +222,10 @@ toggle.addEventListener("click", () => {
   const next = current === "dark" ? "light" : "dark";
   root.dataset.theme = next;
   localStorage.setItem("lintlint-theme", next);
+});
+reset.addEventListener("click", () => {
+  delete root.dataset.theme;
+  localStorage.removeItem("lintlint-theme");
 });
 const names = [...new Set(projects.flatMap((project) => project.dataset.profile.split(", ").filter(Boolean)))].sort();
 for (const name of names) {
@@ -240,6 +254,43 @@ for (const control of [text, profile, ...statuses]) control.addEventListener("in
 apply();
 </script>"#;
 
+/// Padded base64, for the embedded font faces, so the report stays one file.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let second = *chunk.get(1).unwrap_or(&0);
+        let third = *chunk.get(2).unwrap_or(&0);
+        let value = (u32::from(chunk[0]) << 16) | (u32::from(second) << 8) | u32::from(third);
+        out.push(char::from(ALPHABET[(value >> 18) as usize & 63]));
+        out.push(char::from(ALPHABET[(value >> 12) as usize & 63]));
+        out.push(if chunk.len() > 1 {
+            char::from(ALPHABET[(value >> 6) as usize & 63])
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            char::from(ALPHABET[value as usize & 63])
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// The three embedded faces: regular and semibold text, and the symbols Inter
+/// does not carry (stars, `×` and the theme glyph).
+fn font_faces() -> String {
+    format!(
+        "@font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 400;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
+         @font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 600;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
+         @font-face {{ font-family: \"lintlint symbols\"; font-style: normal; font-weight: 400;\n  unicode-range: U+2605-2606, U+25D0, U+00D7;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}",
+        base64(FONT_TEXT),
+        base64(FONT_TEXT_BOLD),
+        base64(FONT_SYMBOLS)
+    )
+}
+
 /// Write a standalone HTML report to `path`, creating missing directories.
 pub fn write(report: &WorkspaceReport, path: &Path) -> io::Result<()> {
     if let Some(parent) = path
@@ -258,8 +309,9 @@ pub fn render(report: &WorkspaceReport) -> String {
     html.push_str("<meta charset=\"utf-8\">\n");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
     html.push_str(&format!(
-        "<title>lintlint report - {}</title>\n<style>\n{CSS}</style>\n</head>\n<body>\n",
-        escape(&report.target)
+        "<title>lintlint report - {}</title>\n<style>\n{}\n{CSS}</style>\n</head>\n<body>\n",
+        escape(&report.target),
+        font_faces()
     ));
 
     html.push_str("<header class=\"masthead\">\n<div class=\"brand\">");
@@ -335,6 +387,9 @@ pub fn render(report: &WorkspaceReport) -> String {
     );
     html.push_str(
         "<button id=\"theme-toggle\" type=\"button\" aria-label=\"Toggle light and dark colours\">◐ theme</button>\n",
+    );
+    html.push_str(
+        "<button id=\"theme-reset\" type=\"button\" title=\"Follow the system theme\">auto</button>\n",
     );
     for (class, label) in [
         ("pass", "passed"),
@@ -768,6 +823,22 @@ fn escape(value: &str) -> String {
 mod tests {
     use super::*;
     use crate::report::{CheckOutcome, StarReport};
+
+    #[test]
+    fn embeds_the_fonts_as_base64() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"M"), "TQ==");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        assert_eq!(base64(b"Man"), "TWFu");
+        // WOFF2 files start with the magic `wOF2`, so the base64 starts
+        // with `d09GMg`.
+        assert_eq!(
+            font_faces()
+                .matches("data:font/woff2;base64,d09GMg")
+                .count(),
+            3
+        );
+    }
 
     fn project(status: Status, root: &str) -> ProjectReport {
         ProjectReport {

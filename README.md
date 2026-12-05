@@ -139,9 +139,12 @@ severity, with each non-pass check's findings listed inline under its row,
 so the table explains every row without scrolling to the findings. A filter
 box above the projects hides them by status or profile. The header is a
 two-column grid with a vertical logo in its own top-left cell, beside the
-app name and version, a modern system font stack and the tagline *Linting
-your linters.* in italics. A theme button switches light and dark colours
-and remembers the choice.
+app name and version, and the tagline *Linting your linters.* in italics.
+A subset of Inter (SIL Open Font License) is embedded as base64 data URIs
+with a few symbol glyphs, so the typography is the same on every machine
+without fetching anything. A theme button switches light and dark colours
+and remembers the choice; `auto` clears it so the report follows
+`prefers-color-scheme` again.
 
 | Flag | Description |
 | --- | --- |
@@ -576,6 +579,10 @@ Python install steps match `uv build`, `uv pip install .`, `pip install .`,
 `python -m build` and `pipx install .` as whole-word commands. Actions such as
 `aquasecurity/trivy-action`, `anchore/scan-action`, `anchore/sbom-action`,
 `ossf/scorecard-action` and `fsfe/reuse-action` count as the tool they run.
+
+A project that matches several profiles is audited once: findings and star
+blockers from each profile are deduplicated, and a shared requirement shows
+the profiles that ask for it (`(repo, rust, shell)`), not one copy each.
 
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins. When marker scores tie, the profile
