@@ -200,6 +200,75 @@ fn compliant_project_passes() {
 }
 
 #[test]
+fn workspace_report_max_depth_zero_covers_only_the_target() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+
+    let output = run(
+        &[
+            "workspace-report",
+            ".",
+            "--max-depth",
+            "0",
+            "--profile",
+            "demo",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let digest: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(digest["summary"]["projects"].as_u64(), Some(1), "{digest}");
+    assert_eq!(digest["projects"][0]["root"], digest["target"], "{digest}");
+}
+
+#[test]
+fn baseline_max_depth_zero_covers_only_the_target() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+
+    let created = run(
+        &[
+            "baseline",
+            ".",
+            "--max-depth",
+            "0",
+            "--profile",
+            "demo",
+            "--output",
+            "baseline.json",
+        ],
+        dir.path(),
+    );
+    assert_eq!(
+        created.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("baseline.json")).unwrap())
+            .unwrap();
+    let projects: Vec<&str> = stored["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["project"].as_str().unwrap())
+        .collect();
+    assert!(!projects.is_empty(), "entries: {stored}");
+    assert!(
+        projects.iter().all(|project| project.is_empty()),
+        "entries: {stored}"
+    );
+}
+
+#[test]
 fn max_depth_zero_scans_only_the_target_folder() {
     let dir = workspace();
     compliant_project(&dir.path().join("alpha"));

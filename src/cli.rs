@@ -174,6 +174,11 @@ pub struct BaselineArgs {
     #[arg(short = 'j', long)]
     pub jobs: Option<usize>,
 
+    /// Traversal depth below each target: `0` scans only the target folder
+    /// (default: settings.max_depth)
+    #[arg(long, value_name = "LEVEL")]
+    pub max_depth: Option<usize>,
+
     /// Print the resolved configuration and profile assignments to stderr
     #[arg(short = 'v', long)]
     pub verbose: bool,
@@ -189,7 +194,7 @@ impl BaselineArgs {
             format: OutputFormat::Human,
             fail_on: FailOn::Error,
             jobs: self.jobs,
-            max_depth: None,
+            max_depth: self.max_depth,
             baseline: None,
             since: None,
             dirty_only: false,
@@ -233,6 +238,11 @@ pub struct WorkspaceArgs {
     #[arg(short = 'j', long)]
     pub jobs: Option<usize>,
 
+    /// Traversal depth below each target: `0` scans only the target folder
+    /// (default: settings.max_depth)
+    #[arg(long, value_name = "LEVEL")]
+    pub max_depth: Option<usize>,
+
     /// Print the resolved configuration and profile assignments to stderr
     #[arg(short = 'v', long)]
     pub verbose: bool,
@@ -248,7 +258,7 @@ impl WorkspaceArgs {
             format: OutputFormat::Human,
             fail_on: FailOn::Error,
             jobs: self.jobs,
-            max_depth: None,
+            max_depth: self.max_depth,
             baseline: None,
             since: None,
             dirty_only: false,

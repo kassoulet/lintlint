@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `scan --max-depth <LEVEL>` overrides `settings.max_depth` for one run, and
-  `0` scans only the target folder instead of descending into nested
-  projects.
+- `scan`, `baseline` and `workspace-report` accept `--max-depth <LEVEL>`, which
+  overrides `settings.max_depth` for one run; `0` scans only the target folder
+  instead of descending into nested projects.
 
 ### Changed
 

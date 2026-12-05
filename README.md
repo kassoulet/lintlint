@@ -86,6 +86,22 @@ one of them (a workspace and one of its repositories, say) is reported once,
 the configuration is resolved from the first target, and baseline keys stay
 relative to the deepest directory containing every target.
 
+To audit one repository inside a monorepo without its neighbours, point at
+that repository and pass `--max-depth 0`; `baseline` and `workspace-report`
+accept the same flag:
+
+```bash
+lintlint scan packages/api --max-depth 0
+lintlint baseline packages/api --max-depth 0 --output baseline.json
+lintlint workspace-report packages/api --max-depth 0 --format json
+```
+
+The target folder is audited as one project even when its root has no project
+marker, and the run does not discover the other projects below it. A higher
+depth stops after that many levels, so `1` also discovers the target's
+immediate child projects. `settings.max_depth = 0` in `.lintlint.toml` has
+the same effect; the flag overrides it.
+
 The HTML report shows the date it was generated next to the tool version, and
 each project's star rating leading its collapsed row so the ratings line up; the
 tooltip names the achieved tier and the target. A report with several projects also summarises the ratings
@@ -98,7 +114,7 @@ with an average and the count of projects per level.
 | `-f, --format <FORMAT>` | `human` (default), `json`, `junit`, `github` |
 | `--fail-on <SEVERITY>` | Exit 1 threshold: `error` (default), `warn`, `info` |
 | `-j, --jobs <N>` | Worker threads for project analysis (default: logical CPUs) |
-| `--max-depth <LEVEL>` | Traversal depth below each target; `0` scans only the target folder (default: `settings.max_depth`, 8) |
+| `--max-depth <LEVEL>` | Traversal depth below each target for `scan`, `baseline` and `workspace-report`; `0` scans only the target folder (default: `settings.max_depth`, 8) |
 | `--baseline <PATH>` | Compare findings with a baseline: known violations are suppressed and resolved ones reported |
 | `--since <GIT_REF>` | Only audit projects with changes since a git ref (branch, tag, remote ref, `HEAD~N`/`HEAD^`, short or full SHA); an unresolvable ref exits 2 |
 | `--dirty-only` | Only audit projects with uncommitted, staged or untracked changes (`--changed-only` is an alias) |
