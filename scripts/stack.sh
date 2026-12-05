@@ -18,7 +18,9 @@
 # marker. A path that escapes the tree, a file over the size cap
 # (`LINTLINT_STACK_MAX_FILE`, default 1 MiB) or a row without content is
 # skipped. The audit is handed to `scripts/corpus.sh --scan-only`, so it
-# writes `DEST_DIR/lintlint-report.html` and tolerates findings.
+# writes `DEST_DIR/lintlint-report.html` and tolerates findings. Before the
+# audit the script reports how many rebuilt trees contain a profile marker,
+# so a sample of single files is visible before the scan.
 #
 # The subset samples individual files rather than repositories: about four
 # rows in five come from a repository that appears once, so a rebuilt tree
@@ -61,6 +63,41 @@ done
 DEST_DIR="${dest:-${LINTLINT_STACK:-$HOME/lintlint-stack-$language}}"
 mkdir -p "$DEST_DIR"
 
+SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
+lint() {
+    if command -v "${LINTLINT:-lintlint}" >/dev/null 2>&1; then
+        "${LINTLINT:-lintlint}" "$@"
+    elif command -v cargo >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/Cargo.toml" ]; then
+        cargo run --quiet --manifest-path "$SCRIPT_DIR/Cargo.toml" -- "$@"
+    else
+        return 127
+    fi
+}
+
+# A project marker is a file a built-in profile detects. They are read from
+# the binary so this does not repeat the profile table, and the listing runs
+# in `DEST_DIR` so it reads the built-in profiles rather than this
+# repository's own `.lintlint.toml`.
+markers() {
+    ( cd "$DEST_DIR" && lint profile list ) 2>/dev/null | awk '
+        /^  detect: / {
+            line = $0
+            sub(/, ci steps.*/, "", line)
+            while (match(line, /\[[^]]*\]/)) {
+                print substr(line, RSTART + 1, RLENGTH - 2)
+                line = substr(line, RSTART + RLENGTH + 1)
+            }
+        }' | tr ',' '\n' | tr ' ' '\n' | sed '/^$/d; /^-$/d' | sort -u
+}
+
+marker_list=""
+if lint profile list >/dev/null 2>&1; then
+    marker_list="$(markers)"
+else
+    echo "stack: lintlint not found, skipping the marker report (set LINTLINT)" >&2
+fi
+
 source="$from"
 if [ -z "$source" ]; then
     if [ -z "${HF_TOKEN:-}" ]; then
@@ -87,7 +124,7 @@ else
     echo "stack: rebuilding $language from $source (limit: $limit rows)"
 fi
 
-python3 - "$DEST_DIR" "$limit" "$source" <<'PY'
+LINTLINT_MARKERS="$marker_list" python3 - "$DEST_DIR" "$limit" "$source" <<'PY'
 """Rebuilds a repository tree per `bigcode/the-stack-smol` row.
 
 Each row holds one file: `repository_name`, `path` and `content`, and older
@@ -148,6 +185,27 @@ print(
     f"stack: rebuilt {len(repos)} repo(s), {written} file(s) "
     f"from {min(rows, limit)} row(s), skipped {skipped}"
 )
+
+markers = [m for m in os.environ.get("LINTLINT_MARKERS", "").splitlines() if m]
+trees = []
+for root, dirs, _files in os.walk(dest):
+    if ".git" in dirs:
+        trees.append(root)
+        dirs[:] = []
+if markers:
+    covered = sum(
+        1
+        for tree in trees
+        if any(os.path.exists(os.path.join(tree, marker)) for marker in markers)
+    )
+    print(f"stack: {covered} of {len(trees)} rebuilt tree(s) contain a project marker")
+    if trees and not covered:
+        print(
+            "stack: no rebuilt tree is a project: the rows are single files, "
+            "so the audit will skip them; use scripts/corpus.sh for "
+            "repository-level audits",
+            file=sys.stderr,
+        )
 PY
 
 "$(dirname "$0")/corpus.sh" --scan-only "$DEST_DIR"

@@ -456,7 +456,8 @@ required_tools = ["shellcheck"]
 # ------------------------------------------------------------------------------
 # Kotlin projects built with the Groovy Gradle DSL share `build.gradle` with
 # plain JVM projects, so only the Kotlin DSL and the Kotlin linters' own
-# configuration files are detection markers.
+# configuration files are detection markers; the Groovy Gradle build is rated
+# as a `jvm` project.
 [profiles.kotlin]
 description = "Kotlin project using ktlint"
 detect_any = ["build.gradle.kts", "settings.gradle.kts", ".ktlint", "detekt.yml"]
@@ -465,6 +466,22 @@ detect_any = ["build.gradle.kts", "settings.gradle.kts", ".ktlint", "detekt.yml"
 require_git = true
 require_ci = true
 required_tools = ["ktlint"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: JVM project
+# ------------------------------------------------------------------------------
+# Detection reads file names only, so a Kotlin project built with the Groovy
+# Gradle DSL cannot be told apart from a Java Gradle project by its
+# `build.gradle`. It is still a JVM project, so `jvm` covers it; a Kotlin
+# build with its own DSL, ktlint or detekt is rated by `kotlin` instead.
+[profiles.jvm]
+description = "JVM project built with Gradle or Maven"
+detect_any = ["build.gradle", "settings.gradle", "pom.xml"]
+
+[profiles.jvm.checks]
+require_git = true
+require_ci = true
+required_files = [".gitignore"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: built-in star ladder

@@ -2173,6 +2173,7 @@ fn category_workspace_skips_ci_findings() {
 fn builtin_profiles_cover_the_corpus_stacks() {
     for (fixture_name, profile) in [
         ("go_project", "go"),
+        ("jvm_project", "jvm"),
         ("cmake_project", "cmake-cpp"),
         ("shell_project", "shell"),
         ("kotlin_project", "kotlin"),

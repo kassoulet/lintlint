@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Built-in profiles for the stacks the corpus skipped: `go`
   (`golangci-lint` with a `go.sum` lockfile), `cmake-cpp` (CMake and
   CTest), `shell` (shellcheck) and `kotlin` (ktlint).
+- `jvm` covers JVM projects built with Gradle or Maven, so a Kotlin
+  project that uses the Groovy Gradle DSL is rated as a JVM project; the
+  `kotlin` profile stays limited to the Kotlin DSL and Kotlin lint
+  configuration, so a plain JVM project is never rated as Kotlin.
+- `scripts/stack.sh` reports how many rebuilt trees hold a profile's
+  detection marker before the audit, so a single-file sample is obvious
+  instead of looking like a broken audit.
 
 ## [0.2.0] - 2026-12-05
 
