@@ -55,11 +55,14 @@ require_suppression_reason = true
 check_ci_hook_parity = true
 
 [profiles.rust.stars.4]
+required_files = ["LICENSE", "SECURITY.md"]
 require_sha_pins = true
 require_ci_permissions = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
 
 [profiles.rust.stars.5]
+required_files = ["CONTRIBUTING.md", ".devcontainer/devcontainer.json"]
 require_ci = true
 check_toolchain_consistency = true
+require_matrix_dimensions = ["os"]

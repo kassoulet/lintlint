@@ -1,0 +1,15 @@
+{
+  // The Rust toolchain, plus the GitHub CLI for pull requests and advisories.
+  "name": "lintlint",
+  "image": "mcr.microsoft.com/devcontainers/rust:1",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  // Builds the crate once so `cargo test` and the self-scan start warm.
+  "postCreateCommand": "cargo build --all-targets",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "tamasfe.even-better-toml"]
+    }
+  }
+}

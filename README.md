@@ -605,7 +605,7 @@ fixtures.
 
 ### CI
 
-`.github/workflows/hooks.yml` runs two jobs on `main` pushes and on pull
+`.github/workflows/hooks.yml` runs three jobs on `main` pushes and on pull
 requests:
 
 * `prek` runs `prek run --all-files --show-diff-on-failure` through
@@ -625,7 +625,13 @@ requests:
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
   criteria that block it and the scan still passes unless `--enforce-stars`
-  asks for that tier explicitly.
+  asks for that tier explicitly. The ladder requires `SECURITY.md` and
+  `CONTRIBUTING.md`, a `.devcontainer/devcontainer.json`, and a multi-OS CI
+  dimension; the repository ships all four.
+* `platform` runs `cargo fmt --check` on Ubuntu, macOS and Windows, which is
+  the multi-OS dimension the star ladder reads. rustfmt is
+  toolchain-independent and needs no compiled dependencies, so the matrix
+  stays cheap; compiling and testing remain in the `cargo` job.
 
 Local equivalent of the CI checks:
 

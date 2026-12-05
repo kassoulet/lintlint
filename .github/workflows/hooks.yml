@@ -71,3 +71,23 @@ jobs:
       # that stops holding here fails the build.
       - name: Self-scan
         run: cargo run --quiet -- scan . --fail-on warn
+
+  platform:
+    name: platform (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      # Every runner reports its own result, so one flaky platform does not
+      # hide the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # rustfmt is toolchain-independent and needs no compiled dependencies,
+      # so the matrix verifies formatting on every supported platform without
+      # a three-OS build. Compiling and testing stay in the `cargo` job.
+      - name: cargo fmt
+        shell: bash
+        run: cargo fmt --check
