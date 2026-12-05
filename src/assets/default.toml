@@ -251,13 +251,13 @@ Do not open public GitHub issues for undisclosed vulnerabilities.
 # ------------------------------------------------------------------------------
 # PROFILE: Sealed baseline
 # ------------------------------------------------------------------------------
-[profiles.gold-oss]
+[profiles.sealed]
 extends = ["supply-chain", "repo-hygiene"]
-description = "Sealed baseline: supply chain safety + full repo governance"
+description = "Sealed baseline: supply chain safety + full repo governance, rated against the Sealed tier"
 # With no explicit target the report aims at every defined level.
 # `default_star_target = 5` in a project's own config reports the Sealed gap.
 
-[profiles.gold-oss.checks]
+[profiles.sealed.checks]
 require_pre_commit_config = true
 require_prek = true
 check_ci_hook_parity = true
@@ -267,11 +267,11 @@ forbid_wildcard_deps = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
 
-[profiles.gold-oss.stars.1]
+[profiles.sealed.stars.1]
 require_git = true
 required_files = ["README.md", ".gitignore"]
 
-[profiles.gold-oss.stars.2]
+[profiles.sealed.stars.2]
 require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
 required_tools = ["uv", "ruff", "ty"]
@@ -281,13 +281,13 @@ check_ci_hook_parity = true
 require_suppression_reason = true
 advisory_tools = ["cargo audit", "uv audit"]
 
-[profiles.gold-oss.stars.3]
+[profiles.sealed.stars.3]
 required_files = ["LICENSE", "SECURITY.md", "CHANGELOG.md"]
 require_sha_pins = true
 forbid_wildcard_deps = true
 require_ci_permissions = true
 
-[profiles.gold-oss.stars.4]
+[profiles.sealed.stars.4]
 required_files = [
   "CONTRIBUTING.md",
   "CODE_OF_CONDUCT.md",
@@ -297,7 +297,7 @@ required_tools = ["gitleaks", "syft"]
 require_matrix_dimensions = ["os"]
 require_scorecard_ci = true
 
-[profiles.gold-oss.stars.5]
+[profiles.sealed.stars.5]
 require_slsa_provenance = true
 require_secret_scanning = true
 require_hermetic_builds = true

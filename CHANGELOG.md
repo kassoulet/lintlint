@@ -17,8 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Human ratings use text-presentation stars (`★★★★☆`), since an emoji
   filled star is wider than an empty one and the row no longer lines up.
-- The built-in `oss-enterprise` profile is now `gold-oss`, so the profile
-  name matches the top tier it rates projects against.
+- The built-in `oss-enterprise` profile is now `sealed`, so the profile
+  name matches the Sealed tier it rates projects against. `gold-oss` stays
+  an alias, so `--profile gold-oss` and `extends = ["gold-oss"]` still
+  resolve to `sealed`.
 - The star ladder has five levels instead of six: the old Hygiene level is
   merged into the second tier, and the rest move down one level.
   `--enforce-stars` accepts 1-5 and the reports show five glyphs.
@@ -115,7 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `gold-oss` aims at the first star level by default like the built-in
+- `sealed` aims at the first star level by default like the built-in
   ladder, so its human report stays short; set `default_star_target = 5` in a
   project's own config or pass `--enforce-stars 5` to report the full gap to
   Sealed. A profile's default target is never reported below the level a
@@ -156,7 +158,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attaches `lintlint-<tag>-<target>.tar.gz` archives with their `.sha256`
   files for x86_64 and aarch64 Linux to the GitHub release, then publishes
   the crate to crates.io.
-- The built-in `gold-oss` profile and the five-tier star ladder, which
+- The built-in `sealed` profile and the five-tier star ladder, which
   `scan .` evaluates for this repository's own `rust` profile as well.
 - `--enforce-stars <LEVEL>` turns the report-only star target into a
   `star_gate` error; without it a dropped tier only lists what blocks it.

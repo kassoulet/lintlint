@@ -91,10 +91,22 @@ pub struct Config {
     pub profiles: BTreeMap<String, Profile>,
 }
 
+/// Built-in profile that rates every project against the top tier.
+pub const SEALED_PROFILE: &str = "sealed";
+
+/// The top-tier profile's former name, which still resolves to `sealed` so an
+/// existing `--profile gold-oss` or `extends = ["gold-oss"]` keeps working.
+pub const LEGACY_GOLD_OSS_PROFILE: &str = "gold-oss";
+
 /// Profile names use hyphens as their canonical separator, and lookups accept
-/// either `-` or `_` through this normalization.
+/// either `-` or `_` through this normalization. The old `gold-oss` spelling
+/// of the top-tier profile normalizes to its rename, `sealed`.
 pub fn normalize_profile_name(name: &str) -> String {
-    name.replace('_', "-")
+    let canonical = name.replace('_', "-");
+    if canonical == LEGACY_GOLD_OSS_PROFILE {
+        return SEALED_PROFILE.to_string();
+    }
+    canonical
 }
 
 impl Config {
@@ -846,6 +858,34 @@ extends = ["my_profile"]
         assert!(config.profile("my_profile").is_some());
         assert!(config.profile("my-profile").is_some());
         assert_eq!(config.profiles["child"].extends, vec!["my-profile"]);
+    }
+
+    #[test]
+    fn legacy_gold_oss_normalizes_to_sealed() {
+        let config = parse_str(
+            r#"
+[profiles.gold-oss]
+
+[profiles.child]
+extends = ["gold-oss"]
+"#,
+            "test",
+        )
+        .unwrap();
+
+        assert!(config.profiles.contains_key("sealed"), "{config:?}");
+        assert!(config.profile("gold-oss").is_some());
+        assert!(config.profile("gold_oss").is_some());
+        assert_eq!(config.profile("gold-oss").unwrap().0, "sealed");
+        assert_eq!(config.profiles["child"].extends, vec!["sealed"]);
+    }
+
+    #[test]
+    fn builtin_top_tier_profile_is_sealed() {
+        let config = parse_str(BUILTIN_CONFIG, "builtin").unwrap();
+        let (name, profile) = config.profile(LEGACY_GOLD_OSS_PROFILE).expect("sealed");
+        assert_eq!(name, SEALED_PROFILE);
+        assert_eq!(profile.extends, vec!["supply-chain", "repo-hygiene"]);
     }
 
     #[test]

@@ -1219,7 +1219,7 @@ fn repo_hygiene_fix_recreates_required_templates() {
 }
 
 #[test]
-fn builtin_gold_oss_profile_extends_supply_and_governance() {
+fn builtin_sealed_profile_extends_supply_and_governance() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
 
@@ -1228,7 +1228,7 @@ fn builtin_gold_oss_profile_extends_supply_and_governance() {
             "scan",
             ".",
             "--profile",
-            "gold-oss",
+            "sealed",
             "--only",
             "hygiene",
             "--format",
@@ -1237,7 +1237,7 @@ fn builtin_gold_oss_profile_extends_supply_and_governance() {
         dir.path(),
     );
     let report = json(&output);
-    assert_eq!(report["projects"][0]["profile"], "gold-oss");
+    assert_eq!(report["projects"][0]["profile"], "sealed");
     assert_eq!(report["projects"][0]["sha_pin_mode"], "full-sha");
     assert_eq!(
         report["projects"][0]["stars"]["achieved"], 1,
@@ -1259,7 +1259,7 @@ fn builtin_gold_oss_profile_extends_supply_and_governance() {
 }
 
 #[test]
-fn gold_oss_stars_gate_only_when_enforced() {
+fn gold_oss_is_an_alias_of_the_sealed_profile() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
 
@@ -1269,6 +1269,31 @@ fn gold_oss_stars_gate_only_when_enforced() {
             ".",
             "--profile",
             "gold-oss",
+            "--only",
+            "hygiene",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    assert_eq!(
+        report["projects"][0]["profile"], "sealed",
+        "report: {report}"
+    );
+}
+
+#[test]
+fn sealed_stars_gate_only_when_enforced() {
+    let dir = fixture("repo_hygiene");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "sealed",
             "--only",
             "hygiene",
             "--enforce-stars",
@@ -1294,7 +1319,7 @@ fn gold_oss_stars_gate_only_when_enforced() {
             "scan",
             ".",
             "--profile",
-            "gold-oss",
+            "sealed",
             "--only",
             "hygiene",
             "--enforce-stars",
@@ -1674,14 +1699,14 @@ fn composite_actions_supply_the_cache_and_frozen_install() {
 }
 
 #[test]
-fn gold_oss_human_output_shows_the_star_gap() {
+fn sealed_human_output_shows_the_star_gap() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
 
     // With no explicit target the report aims at the whole ladder and stays
     // report-only: blockers show, but the scan passes.
     let output = run(
-        &["scan", ".", "--profile", "gold-oss", "--only", "hygiene"],
+        &["scan", ".", "--profile", "sealed", "--only", "hygiene"],
         dir.path(),
     );
     assert_eq!(output.status.code(), Some(0));
@@ -1701,7 +1726,7 @@ fn gold_oss_human_output_shows_the_star_gap() {
             "scan",
             ".",
             "--profile",
-            "gold-oss",
+            "sealed",
             "--only",
             "hygiene",
             "--enforce-stars",
@@ -1724,7 +1749,7 @@ fn gold_oss_human_output_shows_the_star_gap() {
 }
 
 #[test]
-fn gold_oss_profile_applies_ci_security_flags() {
+fn sealed_profile_applies_ci_security_flags() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
     write(
@@ -1737,7 +1762,7 @@ fn gold_oss_profile_applies_ci_security_flags() {
             "scan",
             ".",
             "--profile",
-            "gold-oss",
+            "sealed",
             "--only",
             "ci",
             "--format",
