@@ -46,8 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The report's wordmark returns to the left margin as a big vertical logo
   rotated 180 degrees, anchored to the top of the page and drawn at 50%
   opacity. It lives in the page margin rather than in body padding, so the
-  left and right margins stay the same width, and it is hidden below
-  1420px where the margin cannot hold it.
+  left and right margins stay the same width (125px at 1440, 205px at
+  1600, 685px at 2560), stays a few pixels clear of the viewport edge,
+  and is hidden below 1420px where the margin cannot hold it.
 - The wordmark uses Roboto Ultralight at double size, so it stays a quiet
   text rail instead of competing with the title.
 - Star blockers name the tier they unlock ("Missing for Hardened tier ★★★")

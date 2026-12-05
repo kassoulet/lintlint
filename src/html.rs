@@ -130,7 +130,7 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
 }
 .logo {
   position: fixed; top: 0; padding-top: 0.2rem;
-  left: max(0.4rem, calc((100vw - 76rem) / 2 - 6.6rem));
+  left: max(0.9rem, calc((100vw - 76rem) / 2 - 6.1rem));
   writing-mode: vertical-rl; transform: rotate(180deg); z-index: 0;
   font-size: clamp(4rem, 8.4vw, 6.4rem); font-weight: 100; line-height: 1;
   letter-spacing: 0.18em; text-transform: uppercase; color: var(--line);
