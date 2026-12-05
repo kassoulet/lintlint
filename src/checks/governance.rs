@@ -22,8 +22,18 @@ const LICENSE_PREFIXES: &[&str] = &["LICENSE", "LICENCE", "COPYING", "UNLICENSE"
 /// A file that only names its license, or holds a placeholder, is reported:
 /// the text is what tells a license apart from a file called `LICENSE`.
 const LICENSE_TEXTS: &[(&str, &[&str])] = &[
-    ("AGPL-3.0", &["gnu affero general public license"]),
-    ("LGPL", &["gnu lesser general public license"]),
+    (
+        "AGPL-3.0",
+        &["gnu affero general public license", "version 3"],
+    ),
+    (
+        "LGPL-2.1",
+        &["gnu lesser general public license", "version 2.1"],
+    ),
+    (
+        "LGPL-3.0",
+        &["gnu lesser general public license", "version 3"],
+    ),
     ("GPL-2.0", &["gnu general public license", "version 2"]),
     ("GPL-3.0", &["gnu general public license", "version 3"]),
     ("Apache-2.0", &["apache license", "version 2.0"]),
@@ -124,12 +134,188 @@ fn normalize_license_text(contents: &str) -> String {
     normalized
 }
 
-/// Whether the text is one of the common licenses.
-fn has_recognized_license_text(contents: &str) -> bool {
+/// The common license a text is, or `None` when no signature matches.
+fn recognized_license(contents: &str) -> Option<&'static str> {
     let normalized = normalize_license_text(contents);
     LICENSE_TEXTS
         .iter()
-        .any(|(_, phrases)| phrases.iter().all(|phrase| normalized.contains(phrase)))
+        .find(|(_, phrases)| phrases.iter().all(|phrase| normalized.contains(phrase)))
+        .map(|(name, _)| *name)
+}
+
+/// Whether the text is one of the common licenses.
+fn has_recognized_license_text(contents: &str) -> bool {
+    recognized_license(contents).is_some()
+}
+
+/// The license ids a manifest declares, split from an SPDX expression such as
+/// `MIT OR Apache-2.0` or the older `MIT/Apache-2.0`. The exception after
+/// `WITH` is not a license id, so it is dropped.
+fn split_licenses(expression: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut exception = false;
+    for token in expression.split(|character: char| {
+        character.is_whitespace() || matches!(character, '(' | ')' | '/' | ',')
+    }) {
+        if token.is_empty() {
+            continue;
+        }
+        if token.eq_ignore_ascii_case("or") || token.eq_ignore_ascii_case("and") {
+            continue;
+        }
+        if token.eq_ignore_ascii_case("with") {
+            exception = true;
+            continue;
+        }
+        if exception {
+            exception = false;
+            continue;
+        }
+        ids.push(token.to_string());
+    }
+    ids
+}
+
+/// The license ids the project declares in its manifests.
+///
+/// `Cargo.toml` (`package.license` or `workspace.package.license`),
+/// `pyproject.toml` (`project.license`, as a string or a `{ text = ... }`
+/// table) and `package.json` (`license`, as a string or a `{ type = ... }`
+/// object) are read. A manifest that names no license contributes nothing,
+/// so a project that declares none is not compared.
+fn declared_licenses(root: &Path) -> Vec<String> {
+    let mut declared = Vec::new();
+
+    if let Ok(contents) = fs::read_to_string(root.join("Cargo.toml")) {
+        if let Ok(document) = toml::from_str::<toml::Value>(&contents) {
+            let package = document.get("package");
+            let workspace = document
+                .get("workspace")
+                .and_then(|workspace| workspace.get("package"));
+            for table in [package, workspace].into_iter().flatten() {
+                if let Some(license) = table.get("license").and_then(|license| license.as_str()) {
+                    declared.extend(split_licenses(license));
+                }
+            }
+        }
+    }
+
+    if let Ok(contents) = fs::read_to_string(root.join("pyproject.toml")) {
+        if let Ok(document) = toml::from_str::<toml::Value>(&contents) {
+            let license = document
+                .get("project")
+                .and_then(|project| project.get("license"));
+            if let Some(license) = license {
+                let text = license
+                    .as_str()
+                    .or_else(|| license.get("text").and_then(|text| text.as_str()));
+                if let Some(text) = text {
+                    declared.extend(split_licenses(text));
+                }
+            }
+        }
+    }
+
+    if let Ok(contents) = fs::read_to_string(root.join("package.json")) {
+        if let Ok(document) = serde_json::from_str::<serde_json::Value>(&contents) {
+            let license = document.get("license");
+            if let Some(license) = license {
+                let id = license
+                    .as_str()
+                    .or_else(|| license.get("type").and_then(|kind| kind.as_str()));
+                if let Some(id) = id {
+                    declared.extend(split_licenses(id));
+                }
+            }
+        }
+    }
+
+    declared.sort();
+    declared.dedup();
+    declared
+}
+
+/// The license ids the license files declare, with the file name. A REUSE
+/// file is named after its id, and a root file is identified by its
+/// recognised text.
+fn license_file_ids(root: &Path) -> Vec<(String, String)> {
+    license_files(root)
+        .into_iter()
+        .filter_map(|(name, path)| match name.strip_prefix("LICENSES/") {
+            Some(file) => {
+                let id = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+                Some((id.to_string(), name))
+            }
+            None => {
+                let contents = fs::read_to_string(&path).ok()?;
+                let id = recognized_license(&contents)?;
+                Some((id.to_string(), name))
+            }
+        })
+        .collect()
+}
+
+/// The family a license id belongs to, so `BSD-3-Clause` matches the BSD
+/// text, `MIT-0` the MIT text and `GPL-2.0-only` matches `GPL-2.0`.
+fn license_family(id: &str) -> String {
+    let id = id.trim().to_ascii_lowercase();
+    let id = id.strip_suffix("-only").unwrap_or(&id);
+    let id = id.strip_suffix("-or-later").unwrap_or(id);
+    let id = id.strip_suffix('+').unwrap_or(id);
+    if id.starts_with("bsd") || id == "0bsd" {
+        return "bsd".to_string();
+    }
+    if id.starts_with("mit") {
+        return "mit".to_string();
+    }
+    id.to_string()
+}
+
+/// The manifests and the license files name the same licenses.
+///
+/// A project that declares its license in `Cargo.toml`, `pyproject.toml` or
+/// `package.json` has to ship a license file for every declared license, and
+/// every license file it ships has to be one a manifest declares. A project
+/// that declares none is not compared.
+pub fn check_license_declarations(root: &Path) -> Vec<Violation> {
+    let declared = declared_licenses(root);
+    if declared.is_empty() {
+        return Vec::new();
+    }
+    let files = license_file_ids(root);
+    let mut violations = Vec::new();
+
+    for id in &declared {
+        let family = license_family(id);
+        if !files
+            .iter()
+            .any(|(file_id, _)| license_family(file_id) == family)
+        {
+            violations.push(
+                Violation::new(
+                    "license_compliance",
+                    Severity::Warn,
+                    format!("Declared license {id} has no license file"),
+                )
+                .with_hint(format!("add LICENSE-{id} or LICENSES/{id}.txt")),
+            );
+        }
+    }
+    for (file_id, name) in &files {
+        let family = license_family(file_id);
+        if !declared.iter().any(|id| license_family(id) == family) {
+            violations.push(
+                Violation::new(
+                    "license_compliance",
+                    Severity::Warn,
+                    format!("{name} declares {file_id}, which the manifests do not list"),
+                )
+                .with_file(name)
+                .with_hint("list this license in package.license or remove the file"),
+            );
+        }
+    }
+    violations
 }
 
 fn enforces_repo_hygiene(profile: &Profile) -> bool {
@@ -206,6 +392,8 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
             .with_hint("replace it with the license's full text, so downstream use is unambiguous"),
         );
     }
+
+    violations.extend(check_license_declarations(root));
 
     if root.join(".reuse/dep5").is_file() || has_spdx_header(root) {
         return violations;
@@ -505,12 +693,137 @@ pub fn check_scorecard_ci(root: &Path, profile: &Profile) -> Vec<Violation> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_license_compliance, check_openssf_badge, check_scorecard_ci};
+    use super::{
+        check_license_compliance, check_openssf_badge, check_scorecard_ci, split_licenses,
+    };
     use crate::config::Profile;
     use crate::report::Severity;
     use std::fs;
 
     const ACTION: &str = "ossf/scorecard-action@a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    const MIT_TEXT: &str = "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.\n";
+    const APACHE_TEXT: &str = "Apache License\nVersion 2.0, January 2004\n";
+    const ISC_TEXT: &str = "ISC License\n\nPermission to use, copy, modify, and/or distribute this software for any purpose.\n";
+    const BSD_TEXT: &str = "BSD 3-Clause License\n\nRedistribution and use in source and binary forms, with or without modification, are permitted.\n";
+
+    fn license_profile() -> Profile {
+        let mut profile = Profile::default();
+        profile.checks.required_files = vec!["CONTRIBUTING.md".to_string()];
+        profile
+    }
+
+    #[test]
+    fn spdx_expressions_split_into_license_ids() {
+        assert_eq!(
+            split_licenses("MIT OR Apache-2.0"),
+            vec!["MIT", "Apache-2.0"]
+        );
+        assert_eq!(split_licenses("MIT/Apache-2.0"), vec!["MIT", "Apache-2.0"]);
+        assert_eq!(
+            split_licenses("(MIT AND BSD-3-Clause)"),
+            vec!["MIT", "BSD-3-Clause"]
+        );
+        assert_eq!(
+            split_licenses("GPL-2.0-only WITH Classpath-exception-2.0"),
+            vec!["GPL-2.0-only"]
+        );
+    }
+
+    #[test]
+    fn declared_licenses_must_match_the_license_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = license_profile();
+        fs::create_dir_all(dir.path().join(".reuse")).unwrap();
+        fs::write(
+            dir.path().join(".reuse/dep5"),
+            "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n",
+        )
+        .unwrap();
+
+        // `Cargo.toml` declares two licenses and only one file is shipped.
+        fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nlicense = \"MIT OR Apache-2.0\"\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("LICENSE-MIT"), MIT_TEXT).unwrap();
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0]
+                .message
+                .contains("Declared license Apache-2.0 has no license file"),
+            "{violations:?}"
+        );
+
+        // Both files are shipped, so the manifest and the files agree.
+        fs::write(dir.path().join("LICENSE-APACHE"), APACHE_TEXT).unwrap();
+        assert!(
+            check_license_compliance(dir.path(), &profile).is_empty(),
+            "{violations:?}"
+        );
+
+        // A file the manifest does not list is reported too.
+        fs::write(dir.path().join("LICENSE-ISC"), ISC_TEXT).unwrap();
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0].message.contains("LICENSE-ISC"),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn manifest_licenses_are_read_in_every_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = license_profile();
+        fs::create_dir_all(dir.path().join(".reuse")).unwrap();
+        fs::write(dir.path().join(".reuse/dep5"), "Format: cfr\n").unwrap();
+        fs::write(dir.path().join("LICENSE"), BSD_TEXT).unwrap();
+
+        // `pyproject.toml` names BSD-3-Clause in a `{ text = ... }` table.
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\nlicense = { text = \"BSD-3-Clause\" }\n",
+        )
+        .unwrap();
+        assert!(check_license_compliance(dir.path(), &profile).is_empty());
+
+        // `package.json` names the license as a string.
+        fs::remove_file(dir.path().join("pyproject.toml")).unwrap();
+        fs::write(
+            dir.path().join("package.json"),
+            "{\"name\": \"demo\", \"license\": \"ISC\"}\n",
+        )
+        .unwrap();
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 2, "{violations:?}");
+        assert!(
+            violations
+                .iter()
+                .any(|violation| violation.message.contains("Declared license ISC")),
+            "{violations:?}"
+        );
+        assert!(
+            violations
+                .iter()
+                .any(|violation| violation.message.contains("LICENSE declares BSD")),
+            "{violations:?}"
+        );
+
+        // A REUSE file is named after its id, so the same check compares
+        // names instead of texts.
+        fs::write(
+            dir.path().join("package.json"),
+            "{\"name\": \"demo\", \"license\": \"BSD-3-Clause\"}\n",
+        )
+        .unwrap();
+        assert!(check_license_compliance(dir.path(), &profile).is_empty());
+        fs::remove_file(dir.path().join("LICENSE")).unwrap();
+        fs::create_dir_all(dir.path().join("LICENSES")).unwrap();
+        fs::write(dir.path().join("LICENSES/BSD-3-Clause.txt"), BSD_TEXT).unwrap();
+        assert!(check_license_compliance(dir.path(), &profile).is_empty());
+    }
 
     #[test]
     fn openssf_badge_accepts_best_practices_or_scorecard() {

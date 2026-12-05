@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   LGPL, AGPL, MPL, EPL, BSD, ISC, Unlicense, CC0, CC-BY, BSL and Zlib; any
   other text is a warning, since a custom or proprietary license can only
   say so through its SPDX header.
+- A license declared in `Cargo.toml` (`package.license`, also
+  `workspace.package.license`), `pyproject.toml` (`project.license`) or
+  `package.json` has to match the license files: every declared license
+  needs a file, and every shipped file has to be one a manifest declares.
+  SPDX expressions such as `MIT OR Apache-2.0` are split, and ids are
+  compared by family, so `BSD-3-Clause` matches the BSD text.
 - `scan`, `baseline` and `workspace-report` accept `--max-depth <LEVEL>`, which
   overrides `settings.max_depth` for one run; `0` scans only the target folder
   instead of descending into nested projects.

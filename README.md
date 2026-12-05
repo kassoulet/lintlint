@@ -490,7 +490,7 @@ check reports a missing key, a non-string value or a different string.
 | `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
 | `dependabot_config` | warn | `.github/dependabot.yml` or a Renovate config exists and Dependabot covers `cargo`, `pip` or `github-actions` |
 | `cargo_deny` | error / warn | When `cargo deny` is required and `Cargo.toml` exists, `deny.toml` or `.cargo/deny.toml` enforces license allowlists, duplicate crates and security advisories |
-| `license_compliance` | error / warn | A `LICENSE`-style file or a `LICENSES/` directory exists, and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance; a multi-licensed project declares one file per license (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`) instead of a bare `LICENSE`, and every license file holds a recognised license text (MIT, Apache-2.0, GPL, LGPL, AGPL, MPL, EPL, BSD, ISC, Unlicense, CC0, CC-BY, BSL, Zlib), reported as a warning otherwise |
+| `license_compliance` | error / warn | A `LICENSE`-style file or a `LICENSES/` directory exists, and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance; a multi-licensed project declares one file per license (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`) instead of a bare `LICENSE`, and every license file holds a recognised license text (MIT, Apache-2.0, GPL, LGPL, AGPL, MPL, EPL, BSD, ISC, Unlicense, CC0, CC-BY, BSL, Zlib), and a license declared in `Cargo.toml`, `pyproject.toml` or `package.json` has a file for each declared license while every shipped file is one the manifest lists; a text the check does not know, or a manifest and files that disagree, is reported as a warning |
 | `readme_structure` | warn | `README.md` has Installation, Usage and License or Contributing headings |
 | `security_policy` | error | `SECURITY.md` explains private vulnerability reporting and its disclosure channel |
 | `contributing_guide` | warn | `CONTRIBUTING.md` documents local setup and pull request guidance |
@@ -1003,10 +1003,13 @@ monorepo are discovered too, and their report records the enclosing project
   succeeds.
 * `license_compliance` checks that a license is declared (a `LICENSE`-style
   file, one per license for a multi-licensed project, or a `LICENSES/`
-  directory), that each file holds a recognised license text, and that REUSE
-  or an SPDX header is declared somewhere; it does not inspect every source
-  file. A text it does not know, such as a custom or proprietary license, is
-  reported as a warning, since only the SPDX header can identify those.
+  directory), that each file holds a recognised license text, that the
+  manifests declare the same licenses as the files, and that REUSE or an SPDX
+  header is declared somewhere; it does not inspect every source file. A text
+  it does not know, such as a custom or proprietary license, is reported as a
+  warning, since only the SPDX header can identify those. Manifest
+  declarations are compared by license family, so `BSD-3-Clause` matches the
+  BSD text and `GPL-2.0-only` matches `GPL-2.0`.
   `readme_structure` checks headings only, not their content.
 *   `cargo_deny` checks that the license, duplicate-crate and advisory policy
   sections exist; it does not evaluate cargo-deny's full configuration model.
