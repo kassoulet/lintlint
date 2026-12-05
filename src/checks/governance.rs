@@ -179,9 +179,10 @@ fn split_licenses(expression: &str) -> Vec<String> {
 /// The license ids the project declares in its manifests.
 ///
 /// `Cargo.toml` (`package.license` or `workspace.package.license`),
-/// `pyproject.toml` (`project.license`, as a string or a `{ text = ... }`
-/// table) and `package.json` (`license`, as a string or a `{ type = ... }`
-/// object) are read. A manifest that names no license contributes nothing,
+/// `pyproject.toml` (`project.license`, as a string, a `{ text = ... }`
+/// table or a `{ file = ... }` table whose text names the id) and
+/// `package.json` (`license`, as a string or a `{ type = ... }` object) are
+/// read. A manifest that names no license contributes nothing,
 /// so a project that declares none is not compared.
 fn declared_licenses(root: &Path) -> Vec<String> {
     let mut declared = Vec::new();
@@ -211,6 +212,17 @@ fn declared_licenses(root: &Path) -> Vec<String> {
                     .or_else(|| license.get("text").and_then(|text| text.as_str()));
                 if let Some(text) = text {
                     declared.extend(split_licenses(text));
+                }
+                // `license = { file = "LICENSE" }` names the id through the
+                // text of the file it points at, so the file is read rather
+                // than guessed from its name.
+                if let Some(file) = license.get("file").and_then(|file| file.as_str()) {
+                    if let Some(id) = fs::read_to_string(root.join(file))
+                        .ok()
+                        .and_then(|contents| recognized_license(&contents))
+                    {
+                        declared.push(id.to_string());
+                    }
                 }
             }
         }
@@ -823,6 +835,26 @@ mod tests {
         fs::create_dir_all(dir.path().join("LICENSES")).unwrap();
         fs::write(dir.path().join("LICENSES/BSD-3-Clause.txt"), BSD_TEXT).unwrap();
         assert!(check_license_compliance(dir.path(), &profile).is_empty());
+
+        // `license = { file = "COPYING" }` resolves to the id of that file's
+        // text, so the manifest and the file agree without a bare `LICENSE`.
+        fs::remove_file(dir.path().join("package.json")).unwrap();
+        fs::remove_dir_all(dir.path().join("LICENSES")).unwrap();
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\nlicense = { file = \"COPYING\" }\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("COPYING"),
+            "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n",
+        )
+        .unwrap();
+        assert!(
+            check_license_compliance(dir.path(), &profile).is_empty(),
+            "{:?}",
+            check_license_compliance(dir.path(), &profile)
+        );
     }
 
     #[test]

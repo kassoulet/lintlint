@@ -1749,6 +1749,88 @@ fn sealed_human_output_shows_the_star_gap() {
 }
 
 #[test]
+fn mismatched_licenses_are_reported_with_their_files() {
+    let dir = fixture("license_mismatch");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "repo-hygiene",
+            "--only",
+            "hygiene",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    let violations = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap_or_else(|| panic!("report: {report}"));
+    let warnings: Vec<&serde_json::Value> = violations
+        .iter()
+        .filter(|violation| {
+            violation["check"] == "license_compliance" && violation["severity"] == "warn"
+        })
+        .collect();
+    assert_eq!(warnings.len(), 2, "report: {report}");
+
+    // The manifest declares Apache-2.0 and only LICENSE-MIT is shipped.
+    let declared = warnings
+        .iter()
+        .find(|warning| {
+            warning["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Declared license Apache-2.0 has no license file")
+        })
+        .unwrap_or_else(|| panic!("report: {report}"));
+    assert!(
+        declared["hint"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("LICENSE-Apache-2.0"),
+        "{declared}"
+    );
+
+    // LICENSE-ISC is shipped but the manifest does not declare it.
+    let unlisted = warnings
+        .iter()
+        .find(|warning| warning["file"] == "LICENSE-ISC")
+        .unwrap_or_else(|| panic!("report: {report}"));
+    assert!(
+        unlisted["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("LICENSE-ISC declares ISC"),
+        "{unlisted}"
+    );
+
+    // The human report names both sides of the mismatch too.
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "repo-hygiene",
+            "--only",
+            "hygiene",
+        ],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for needle in [
+        "Declared license Apache-2.0 has no license file",
+        "LICENSE-ISC declares ISC",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?}\n{stdout}");
+    }
+}
+
+#[test]
 fn sealed_profile_applies_ci_security_flags() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
