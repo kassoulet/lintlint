@@ -45,7 +45,9 @@ jobs:
             # Force-push or new branch: inspect commits no remote contains.
             range="HEAD --not --remotes"
           fi
-          # shellcheck disable=SC2086 -- the fallback range adds git arguments.
+          # The fallback range adds git arguments, so word splitting is
+          # intended here. shellcheck directives take no trailing text.
+          # shellcheck disable=SC2086
           git log --format=%B $range > "$RUNNER_TEMP/messages.txt"
           scripts/no-co-authors.sh "$RUNNER_TEMP/messages.txt"
 
