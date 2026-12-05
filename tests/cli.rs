@@ -3564,7 +3564,9 @@ detect_all = ["Cargo.toml"]
 
 #[test]
 fn a_project_matching_several_profiles_lists_each_finding_once() {
-    let dir = workspace();
+    // No config of its own, so the built-in `repo`, `rust` and `shell`
+    // profiles are the ones that match this folder.
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("everything");
     write(&root.join("Cargo.toml"), "[package]\nname = \"demo\"\n");
     write(&root.join("script.sh"), "#!/bin/sh\necho hi\n");
