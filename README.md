@@ -659,6 +659,27 @@ cargo test                            # Ubuntu, macOS and Windows in CI
 cargo run -- scan . --fail-on warn    # the repository audits itself
 ```
 
+## Security
+
+`.gitleaks.toml` keeps the default gitleaks rules, adds two rules for the
+artifacts this project produces (a committed gitleaks baseline and a
+hardcoded token assignment) and allowlists `tests/fixtures/`, whose `.env`,
+private key and baseline are deliberately fake. gitleaks reads that file
+automatically, so the local hook and CI scan with the same rules.
+
+The `supply-chain` job runs `gitleaks/gitleaks-action` over the pushed
+history and writes an SPDX SBOM with `anchore/sbom-action` (`syft`).
+`GITLEAKS_LICENSE` is only needed for organization-owned repositories; a
+repository owned by a user runs the action without one.
+`prek run --hook-stage manual gitleaks` runs the same secret scan locally:
+it is a manual hook because the `gitleaks` binary is not part of the Rust
+toolchain, so a commit does not depend on it.
+
+`.github/workflows/scorecard.yml` runs OpenSSF Scorecard on `main` pushes and
+weekly, publishes the results and uploads the SARIF file to code scanning.
+`publish_results: true` needs `id-token: write`, which the job grants, and
+the repository setting that allows published results.
+
 ## Architecture
 
 ```
