@@ -1,0 +1,33 @@
+# gitleaks configuration for lintlint's own history and CI scans.
+#
+# The built-in rules stay enabled: the repository's own `gitleaks_config`
+# check rejects a configuration that disables them globally. The custom rules
+# cover the artifacts only this project produces, and the allowlist exempts
+# the fixture trees, whose credentials are deliberately fake.
+
+[extend]
+useDefault = true
+
+# A committed gitleaks baseline embeds the secrets it suppresses, so it must
+# never be added to this repository even when it is renamed.
+[[rules]]
+id = "lintlint-gitleaks-baseline"
+description = "A committed gitleaks baseline embeds the secrets it suppresses"
+path = '''(?i)(^|/)(\.?gitleaks[^/]*baseline[^/]*)$'''
+regex = '''(?i)"(secret|match)"\s*:\s*"[^"]+"'''
+
+# lintlint's own docs and scripts never contain credentials, so a hardcoded
+# token or password assignment outside the fixtures is a real finding.
+[[rules]]
+id = "lintlint-hardcoded-token"
+description = "Hardcoded API token or password assignment"
+regex = '''(?i)\b(api[_-]?key|api[_-]?token|access[_-]?token|password)\s*[:=]\s*["'][^"'\s]{8,}["']'''
+
+# `tests/fixtures/` holds the deliberately broken trees the checks read:
+# a fake `.env`, a fake private key and a gitleaks baseline. Scanning them
+# would report the same placeholders on every run.
+[[allowlists]]
+description = "Fixture trees hold fake credentials, baselines and private keys"
+paths = [
+  '''(?i)(^|/)tests/fixtures/''',
+]
