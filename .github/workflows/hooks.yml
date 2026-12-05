@@ -129,9 +129,10 @@ jobs:
         run: cargo deny check licenses bans
 
       # OSV covers every ecosystem from one advisory database. The scanner is
-      # built from a pinned release, so no unpinned action runs, and the scan
-      # reads the crate lockfile this repository ships instead of the fixture
-      # lockfiles under `tests/fixtures`.
+      # built from a pinned release, so no unpinned action runs. Only the crate
+      # lockfile this repository ships is scanned: the lockfiles under
+      # `tests/fixtures` are deliberately varied test inputs, so a finding
+      # there would describe fixture data, not a dependency this release uses.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable

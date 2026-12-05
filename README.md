@@ -794,7 +794,10 @@ requests:
   `.github/dependabot.yml` is the other half: it moves the crate and action
   dependencies off a vulnerable release, which the scan alone cannot do.
   The job also builds `osv-scanner` 2.7.1 from source and scans `Cargo.lock`,
-  so the Gold OSS rung's OSV criterion is covered by the same run.
+  so the Gold OSS rung's OSV criterion is covered by the same run. Only the
+  shipped lockfile is scanned: the lockfiles under `tests/fixtures` are
+  deliberately varied inputs for the fixture tests, so a vulnerable pin there
+  would describe test data rather than a dependency this repository releases.
 * `.lintlint.toml` also declares its own star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
