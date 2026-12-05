@@ -46,6 +46,20 @@ fn shell() -> Option<&'static str> {
     })
 }
 
+fn corpus(shell: &str, args: &[&str], cwd: &Path) -> Output {
+    Command::new(shell)
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("scripts")
+                .join("corpus.sh"),
+        )
+        .args(args)
+        .env("LINTLINT", env!("CARGO_BIN_EXE_lintlint"))
+        .current_dir(cwd)
+        .output()
+        .expect("failed to run corpus.sh")
+}
+
 fn bump(shell: &str, args: &[&str], cwd: &Path) -> Output {
     Command::new(shell)
         .arg(
@@ -57,6 +71,49 @@ fn bump(shell: &str, args: &[&str], cwd: &Path) -> Output {
         .current_dir(cwd)
         .output()
         .expect("failed to run bump-action.sh")
+}
+
+#[test]
+fn corpus_script_audits_an_existing_tree_without_cloning() {
+    let Some(shell) = shell() else {
+        eprintln!("no POSIX shell is available; skipping the corpus check");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("rust").join("demo");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::write(project.join(".git/config"), "").unwrap();
+    fs::write(project.join(".gitignore"), "/target/\n").unwrap();
+    fs::write(
+        project.join("LICENSE"),
+        "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy.\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+
+    let output = corpus(
+        shell,
+        &["--scan-only", dir.path().to_str().unwrap()],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "stderr: {}\nstdout: {stdout}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // `--scan-only` audits the tree as it is, so nothing is cloned.
+    assert!(!stdout.contains("[clone]"), "stdout: {stdout}");
+    assert!(stdout.contains("corpus: auditing"), "stdout: {stdout}");
+    assert!(stdout.contains("Findings exit code:"), "stdout: {stdout}");
+    assert!(
+        dir.path().join("lintlint-report.html").is_file(),
+        "stdout: {stdout}"
+    );
 }
 
 #[test]
