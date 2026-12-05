@@ -12,6 +12,7 @@ use std::path::Path;
 use toml::Value;
 
 use crate::checks::ci_auditor::ci_sources;
+use crate::checks::token_scanner::is_comment_line;
 use crate::report::{Severity, Violation};
 
 /// PEP 517 backends that are considered modern.
@@ -150,7 +151,13 @@ pub fn check_install_step(root: &Path) -> Vec<Violation> {
 
     for source in &sources {
         for command in source.commands() {
-            let lowered = command.to_ascii_lowercase();
+            // A commented-out command is not a step CI runs.
+            let lowered: String = command
+                .lines()
+                .filter(|line| !is_comment_line(line))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .to_ascii_lowercase();
             let Some(pattern) = ["setup.py install", "setup.py develop"]
                 .iter()
                 .find(|pattern| lowered.contains(**pattern))
@@ -216,7 +223,24 @@ fn lower_bound(requirement: &str) -> Option<(u64, u64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{lower_bound, requirement_name, supports_pep517};
+    use super::{check_install_step, lower_bound, requirement_name, supports_pep517};
+    use std::fs;
+
+    #[test]
+    fn commented_install_steps_are_not_findings() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("pyproject.toml"), "").unwrap();
+        let workflow = dir.path().join(".github/workflows/ci.yml");
+        fs::create_dir_all(workflow.parent().unwrap()).unwrap();
+        fs::write(
+            &workflow,
+            "on:\n  push:\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          # python setup.py install\n          uv pip install .\n",
+        )
+        .unwrap();
+
+        let violations = check_install_step(dir.path());
+        assert!(violations.is_empty(), "{violations:?}");
+    }
 
     #[test]
     fn setuptools_below_61_is_legacy() {

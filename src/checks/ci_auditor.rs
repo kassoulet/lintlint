@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_norway::Value;
 
 use crate::checks::git_hook;
-use crate::checks::token_scanner::{action_matches, line_matches};
+use crate::checks::token_scanner::{action_matches, is_comment_line, line_matches};
 use crate::config::CiChecks;
 use crate::report::{Severity, Violation};
 
@@ -363,9 +363,10 @@ pub fn check_steps(root: &Path, required: &[String]) -> Vec<Violation> {
 /// `ruff-format`, does not satisfy the requirement. Known action identifiers
 /// count as the tool they run (`aquasecurity/trivy-action` satisfies `trivy`).
 pub(crate) fn runs_command(command: &str, step: &str) -> bool {
-    command
-        .lines()
-        .any(|line| line_matches(line, step) || action_matches(line, step))
+    command.lines().any(|line| {
+        // A commented-out line never runs, so it satisfies no requirement.
+        !is_comment_line(line) && (line_matches(line, step) || action_matches(line, step))
+    })
 }
 
 /// Warn when a workflow filters on branches that no local ref contains.
@@ -540,9 +541,11 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
             let mut seen: HashMap<String, usize> = HashMap::new();
             for script in run_scripts(document) {
                 for line in script.lines() {
-                    if !UNTRUSTED_CONTEXTS
-                        .iter()
-                        .any(|context| line.contains(context))
+                    // An interpolated context inside a comment is inert.
+                    if is_comment_line(line)
+                        || !UNTRUSTED_CONTEXTS
+                            .iter()
+                            .any(|context| line.contains(context))
                     {
                         continue;
                     }
@@ -859,10 +862,11 @@ fn permissions_are_broad(value: &Value) -> bool {
 
 fn untrusted_contexts(raw: &str) -> impl Iterator<Item = usize> + '_ {
     raw.lines().enumerate().filter_map(|(index, line)| {
-        UNTRUSTED_CONTEXTS
-            .iter()
-            .any(|context| line.contains(context))
-            .then_some(index + 1)
+        (!is_comment_line(line)
+            && UNTRUSTED_CONTEXTS
+                .iter()
+                .any(|context| line.contains(context)))
+        .then_some(index + 1)
     })
 }
 
@@ -1041,8 +1045,21 @@ fn match_glob(pattern: &[u8], text: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_os_matrix, glob_match};
+    use super::{check_os_matrix, glob_match, runs_command, untrusted_contexts};
     use std::fs;
+
+    #[test]
+    fn comments_do_not_satisfy_a_required_step() {
+        assert!(runs_command("uv run ruff check .", "ruff check"));
+        assert!(!runs_command("          # ruff check --all", "ruff check"));
+        assert!(!runs_command("# cargo audit", "cargo audit"));
+    }
+
+    #[test]
+    fn commented_untrusted_contexts_are_inert() {
+        let raw = "run: |\n  # echo ${{ github.event.pull_request.title }}\n  echo hi\n";
+        assert_eq!(untrusted_contexts(raw).count(), 0);
+    }
 
     #[test]
     fn branch_globs() {

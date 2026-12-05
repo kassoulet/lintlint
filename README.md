@@ -762,6 +762,11 @@ monorepo are discovered too, and their report records the enclosing project
 * Inline suppressions apply to findings that carry a file and line. File-level
   or file-less findings (a missing hook, tool or CI step) are handled with a
   baseline; annotations that match no finding are reported as stale.
+* Comment lines never count as commands: required steps, hook/CI parity,
+  advisory scans, Meson build steps and legacy `setup.py` install steps skip
+  lines starting with `#`, `//`, `<!--` or `/*`. A `# shellcheck disable=SC2086`
+  note inside a `run` block is therefore not a shellcheck step, and a
+  commented-out `python setup.py install` is not a finding.
 * Hook/CI parity compares a fixed list of common lint, format and type tools,
   not arbitrary commands.
 * Toolchain consistency compares concrete versions only: `stable`, `nightly`

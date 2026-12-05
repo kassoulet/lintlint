@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use crate::checks::ci_auditor::ci_sources;
 use crate::checks::git_hook;
-use crate::checks::token_scanner::line_matches;
+use crate::checks::token_scanner::{is_comment_line, line_matches};
 use crate::report::{Severity, Violation};
 
 const YAML_SOURCES: &[&str] = &[".pre-commit-config.yaml", ".pre-commit-config.yml"];
@@ -353,9 +353,10 @@ fn command_word_matches(word: &str, wanted: &str) -> bool {
 
 fn ci_mentions(root: &Path, token: &str) -> bool {
     ci_sources(root).iter().any(|source| {
-        source
-            .commands()
-            .iter()
-            .any(|step| step.lines().any(|line| line_matches(line, token)))
+        source.commands().iter().any(|step| {
+            // A commented-out command does not run the hook manager.
+            step.lines()
+                .any(|line| !is_comment_line(line) && line_matches(line, token))
+        })
     })
 }

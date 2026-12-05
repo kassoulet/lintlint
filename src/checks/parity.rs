@@ -8,7 +8,7 @@ use serde_norway::Value;
 
 use crate::checks::ci_auditor::{ci_sources, get, load_workflows};
 use crate::checks::git_hook;
-use crate::checks::token_scanner::line_matches;
+use crate::checks::token_scanner::{is_comment_line, line_matches};
 use crate::report::{Severity, Violation};
 
 /// Tools whose presence is compared between hook configuration and CI.
@@ -425,16 +425,19 @@ fn command_for_hook_id(id: &str) -> Option<&'static str> {
 /// Whether CI runs the hook manager itself, which covers every hook.
 pub(crate) fn runs_hook_manager(commands: &[String]) -> bool {
     commands.iter().any(|command| {
-        let lowered = command.to_ascii_lowercase();
-        [
-            "prek run",
-            "pre-commit run",
-            "prek-action",
-            "pre-commit/action",
-            "pre-commit-ci",
-        ]
-        .iter()
-        .any(|needle| lowered.contains(needle))
+        command.lines().any(|line| {
+            // A commented-out command never runs the hook manager.
+            !is_comment_line(line)
+                && [
+                    "prek run",
+                    "pre-commit run",
+                    "prek-action",
+                    "pre-commit/action",
+                    "pre-commit-ci",
+                ]
+                .iter()
+                .any(|needle| line.to_ascii_lowercase().contains(needle))
+        })
     })
 }
 
@@ -503,6 +506,11 @@ fn insert_stage(stages: &mut BTreeSet<String>, stage: &str) {
 fn detect(text: &str) -> BTreeSet<&'static str> {
     let mut found = BTreeSet::new();
     for line in text.lines() {
+        // A shell or YAML comment inside a CI `run` block never executes, so
+        // `# shellcheck disable=SC2086` is not a shellcheck step.
+        if is_comment_line(line) {
+            continue;
+        }
         for tool in WATCHED_TOOLS {
             if line_matches(line, tool) {
                 found.insert(*tool);
@@ -517,6 +525,10 @@ fn detect(text: &str) -> BTreeSet<&'static str> {
 fn detect_loose(text: &str) -> BTreeSet<&'static str> {
     let mut found = BTreeSet::new();
     for line in text.lines() {
+        // A plugin named only in a build-file comment is not configured.
+        if is_comment_line(line) {
+            continue;
+        }
         let lowered = line.to_ascii_lowercase();
         for tool in WATCHED_TOOLS {
             let glued = tool.len() >= 4 && lowered.contains(&tool.to_ascii_lowercase());
@@ -702,7 +714,15 @@ fn runner_labels(document: &Value) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{action_is_unpinned, action_major};
+    use super::{action_is_unpinned, action_major, detect};
+
+    #[test]
+    fn comments_do_not_count_as_configured_tools() {
+        let text =
+            "          # shellcheck disable=SC2086 -- the fallback range adds git arguments.";
+        assert!(detect(text).is_empty(), "{:?}", detect(text));
+        assert!(detect("ruff check").contains("ruff"));
+    }
 
     #[test]
     fn pinned_actions() {

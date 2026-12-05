@@ -8,8 +8,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::checks::ci_auditor::ci_sources;
-use crate::checks::token_scanner::line_matches;
+use crate::checks::ci_auditor::{ci_sources, runs_command};
 use crate::report::{Severity, Violation};
 
 /// Validate the project's `meson.build` when it has one.
@@ -136,11 +135,13 @@ pub fn check_ninja(root: &Path) -> Vec<Violation> {
     if sources.is_empty() {
         return Vec::new();
     }
+    // `runs_command` matches whole words per line and ignores comments, so a
+    // `# ninja` note in a `run` block does not count as a build step.
     let runs_build = sources.iter().any(|source| {
         source.commands().iter().any(|command| {
             ["meson", "ninja", "samu"]
                 .iter()
-                .any(|tool| line_matches(command, tool))
+                .any(|tool| runs_command(command, tool))
         })
     });
     if runs_build {
