@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A multi-project HTML report summarises the star ratings with an average tile
+  and the count of projects per level, so one screen shows the distribution.
+
+### Changed
+
+- The README's star example declares the full five-level ladder with
+  `default_star_target = 5`, so newcomers can copy the Gold OSS ambition.
+
 ## [0.1.4] - 2026-12-05
 
 ### Added

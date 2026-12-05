@@ -166,7 +166,19 @@ pub fn render(report: &WorkspaceReport) -> String {
             "<div class=\"tile {class}\"><span class=\"count\">{count}</span><span class=\"label\">{label}</span></div>\n"
         ));
     }
+    let stars = stars_summary(report);
+    if let Some((average, _)) = &stars {
+        html.push_str(&format!(
+            "<div class=\"tile rating\"><span class=\"count\">{average}</span><span class=\"label\">average stars</span></div>\n"
+        ));
+    }
     html.push_str("</div>\n");
+    if let Some((_, distribution)) = &stars {
+        html.push_str(&format!(
+            "<p class=\"meta\">Stars: {}</p>\n",
+            escape(distribution)
+        ));
+    }
     html.push_str(&format!(
         "<p class=\"meta\">{} error(s) · {} warning(s) · {} info · {} check(s) executed · {}</p>\n",
         report.summary.violations_error,
@@ -202,6 +214,41 @@ pub fn render(report: &WorkspaceReport) -> String {
         generated_on()
     ));
     html
+}
+
+/// Average rating and the count of projects per achieved level, for the
+/// summary of a multi-project report. `None` when a single project is rated,
+/// where its own row already carries the rating.
+fn stars_summary(report: &WorkspaceReport) -> Option<(String, String)> {
+    if report.projects.len() < 2 {
+        return None;
+    }
+    let achieved: Vec<u8> = report
+        .projects
+        .iter()
+        .filter_map(|project| project.stars.as_ref().map(|stars| stars.achieved.min(5)))
+        .collect();
+    if achieved.is_empty() {
+        return None;
+    }
+
+    let mut counts = [0usize; 6];
+    for level in &achieved {
+        counts[usize::from(*level)] += 1;
+    }
+    let spread: usize = achieved.iter().map(|level| usize::from(*level)).sum();
+    let average = spread as f64 / achieved.len() as f64;
+
+    let mut levels: Vec<u8> = (1..=5).rev().collect();
+    levels.push(0);
+    let distribution = levels
+        .into_iter()
+        .filter(|level| counts[usize::from(*level)] > 0)
+        .map(|level| format!("{} ×{}", glyph(level), counts[usize::from(level)]))
+        .collect::<Vec<_>>()
+        .join(" · ");
+
+    Some((format!("{average:.1}"), distribution))
 }
 
 fn render_project(project: &ProjectReport, html: &mut String) {
@@ -515,6 +562,7 @@ fn escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::report::StarReport;
 
     fn project(status: Status, root: &str) -> ProjectReport {
         ProjectReport {
@@ -552,6 +600,56 @@ mod tests {
             synthesis(&failing),
             "1 error · in hooks · next: Git hook missing: pre-commit (.git/hooks/pre-commit)"
         );
+    }
+
+    fn rated(status: Status, root: &str, achieved: u8) -> ProjectReport {
+        let mut project = project(status, root);
+        project.stars = Some(StarReport {
+            achieved,
+            target: achieved.max(1),
+            name: crate::stars::tier_name(achieved).to_string(),
+            target_name: crate::stars::tier_name(achieved.max(1)).to_string(),
+            blockers: Vec::new(),
+        });
+        project
+    }
+
+    #[test]
+    fn summary_shows_the_star_distribution() {
+        let report = WorkspaceReport::new(
+            None,
+            "/tmp/ws".to_string(),
+            4.0,
+            vec![
+                rated(Status::Pass, "gold", 5),
+                rated(Status::Pass, "ok", 2),
+                rated(Status::Warn, "bare", 0),
+            ],
+        );
+        let html = render(&report);
+        assert!(
+            html.contains(
+                "<span class=\"count\">2.3</span><span class=\"label\">average stars</span>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("Stars: ⭐⭐⭐⭐⭐ ×1 · ⭐⭐☆☆☆ ×1 · ☆☆☆☆☆ ×1"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn one_rated_project_keeps_the_summary_tiles() {
+        let report = WorkspaceReport::new(
+            None,
+            "/tmp/ws".to_string(),
+            4.0,
+            vec![rated(Status::Pass, "solo", 3)],
+        );
+        let html = render(&report);
+        assert!(!html.contains("average stars"), "{html}");
+        assert!(!html.contains("Stars: "), "{html}");
     }
 
     #[test]

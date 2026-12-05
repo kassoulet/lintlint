@@ -86,7 +86,8 @@ relative to the deepest directory containing every target.
 
 The HTML report shows the date it was generated next to the tool version, and
 each project's star rating on its collapsed row; the tooltip names the achieved
-tier and the target.
+tier and the target. A report with several projects also summarises the ratings
+with an average and the count of projects per level.
 
 | Flag | Description |
 | --- | --- |
@@ -181,13 +182,30 @@ complete project at three stars.
 `oss-enterprise` and this repository's own `rust` profile declare their own,
 stricter tiers, which replace the ladder in the projects they match.
 
+The ladder reports at its first level, so a report states what the next star
+needs instead of every gap to Gold OSS. Raise the ambition in your own profile
+to see the full ladder, which is what this example declares:
+
 ```toml
 [profiles.example]
 default_star_target = 5
 
+[profiles.example.stars.1]
+require_git = true
+required_files = [".gitignore"]
+
+[profiles.example.stars.2]
+require_ci = true
+
+[profiles.example.stars.3]
+require_pre_commit_config = true
+
 [profiles.example.stars.4]
 required_files = ["LICENSE", "SECURITY.md"]
 require_sha_pins = true
+
+[profiles.example.stars.5]
+required_files = ["CONTRIBUTING.md", "CODE_OF_CONDUCT.md"]
 ```
 
 Nested configurations apply per project: a discovered project root that
