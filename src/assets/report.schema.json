@@ -115,7 +115,9 @@
                 "message": { "type": "string" },
                 "file": { "type": "string", "description": "Path relative to the project root." },
                 "line": { "type": "integer", "minimum": 1 },
-                "hint": { "type": "string", "description": "Suggested remediation for coding agents." }
+                "hint": { "type": "string", "description": "Suggested remediation for coding agents." },
+                "profile": { "type": "string", "description": "Profile(s) that raised the finding." },
+                "level": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Star level the finding blocks." }
               }
             }
           },

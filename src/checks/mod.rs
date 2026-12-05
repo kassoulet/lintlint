@@ -521,6 +521,15 @@ pub fn analyze(
         );
     }
 
+    // The profile declares the star level each check is attached to, so a
+    // finding lowers the rating there instead of only being listed.
+    let levels = crate::stars::check_levels(&[(profile_name, profile)]);
+    for outcome in &mut outcomes {
+        outcome.level = crate::stars::level_for(&levels, &outcome.check);
+    }
+    for violation in &mut violations {
+        violation.level = crate::stars::level_for(&levels, &violation.check);
+    }
     let mut stars = crate::stars::evaluate(root, profile, filter.enforced_stars());
     if let Some(report) = &mut stars {
         crate::stars::cap(report, &outcomes);
@@ -538,6 +547,7 @@ pub fn analyze(
                 .map(crate::report::StarBlocker::render)
                 .collect(),
             profile: None,
+            level: None,
         });
     }
     if let (Some(report), Some(_)) = (&stars, filter.enforced_stars()) {
@@ -630,6 +640,7 @@ fn record(
         severity: findings.iter().map(|violation| violation.severity).max(),
         details: findings.iter().map(Violation::render).collect(),
         profile: None,
+        level: None,
     });
     violations.extend(findings);
 }

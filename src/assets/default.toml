@@ -465,3 +465,44 @@ description = "Fallback for repositories without a specialised profile"
 [profiles.generic.checks]
 require_git = true
 required_files = [".gitignore"]
+
+# ------------------------------------------------------------------------------
+# CHECK LEVELS: the star level each check is attached to
+# ------------------------------------------------------------------------------
+# A check is either ok or a finding, and every finding blocks the level it is
+# attached to. Keys match a check-name prefix, so `"required tool"` covers
+# `required tool "shellcheck"`. A profile can override an entry in its own
+# `[profiles.<name>.check_levels]` block.
+[profiles.star-ladder.check_levels]
+"git repository" = 1
+"license" = 1
+"gitignore" = 1
+"required file" = 1
+"required tool" = 1
+"forbidden" = 1
+"ci configuration" = 2
+"hook" = 2
+"prek" = 2
+"ci step" = 2
+"ci trigger" = 2
+"sha pin" = 3
+"permission" = 3
+"caching" = 3
+"toolchain" = 3
+"vulnerability" = 4
+"osv" = 4
+"licence audit" = 4
+"matrix" = 4
+"badge" = 4
+"scorecard" = 4
+"security policy" = 4
+"readme" = 4
+"changelog" = 4
+"contributing" = 4
+"code of conduct" = 4
+"secret hygiene" = 4
+"provenance" = 5
+"secret scanner" = 5
+"frozen" = 5
+"hermetic" = 5
+"devcontainer" = 5

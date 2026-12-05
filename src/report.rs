@@ -42,6 +42,9 @@ pub struct Violation {
     /// profiles carries them together, like a star blocker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// Star level this finding blocks, from the profile's `check_levels`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
 }
 
 impl Violation {
@@ -54,6 +57,7 @@ impl Violation {
             line: None,
             hint: None,
             profile: None,
+            level: None,
         }
     }
 
@@ -163,6 +167,9 @@ pub struct CheckOutcome {
     /// carries them together, like a finding.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// Star level this check's findings block, from the profile config.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize)]

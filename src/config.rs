@@ -146,6 +146,11 @@ pub struct Profile {
     /// not make the project a shell one.
     pub detect_shell_scripts: bool,
     pub checks: Checks,
+    /// Star level each check's findings block, keyed by a check-name prefix:
+    /// `"required tool" = 2` attaches a missing tool to the Wired level.
+    /// Omitted checks do not lower the rating.
+    #[serde(default)]
+    pub check_levels: BTreeMap<String, u8>,
     /// Required sections inside structured config files, e.g. `"pyproject.toml" = ["tool.ruff"]`.
     /// A section may list alternatives separated by `|`.
     pub toml_sections: BTreeMap<String, Vec<String>>,

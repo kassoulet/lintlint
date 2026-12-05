@@ -260,6 +260,13 @@ the tiers they unlock. Every finding blocks its level, so a missing required
 file stops the ladder there rather than leaving the rating untouched, and
 the project status follows: any finding fails it.
 
+A profile attaches each check to its star level in a
+`[profiles.<name>.check_levels]` block, keyed by a check-name prefix:
+`"required tool" = 2` attaches a missing tool to Wired, so its finding caps
+the rating at that level. The built-in mapping lives in the `star-ladder`
+profile, and a stack profile can add or override its own checks. The HTML
+findings table shows the level in a `Star` column.
+
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
 `[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at

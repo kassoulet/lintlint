@@ -29,57 +29,28 @@ pub fn rates(name: &str, profile: &Profile) -> bool {
     !profile.stars.is_empty() || matches!(name, "repo" | "repo-hygiene" | "sealed" | "star-ladder")
 }
 
-/// The star level a check's finding blocks, so every check is attached to a
-/// level and a finding lowers the rating. `None` when the check is not part of
-/// the rating.
-pub fn check_level(check: &str) -> Option<u8> {
-    let check = check.trim().to_ascii_lowercase();
-    let level = if check.starts_with("git repository")
-        || check.contains("license")
-        || check.contains("gitignore")
-        || check.starts_with("required file")
-        || check.starts_with("required tool")
-        || check.starts_with("forbidden")
-    {
-        1
-    } else if check.starts_with("ci configuration")
-        || check.contains("hook")
-        || check.contains("prek")
-        || check.contains("ci step")
-        || check.contains("ci trigger")
-    {
-        2
-    } else if check.contains("sha pin")
-        || check.contains("permission")
-        || check.contains("caching")
-        || check.contains("toolchain")
-    {
-        3
-    } else if check.contains("vulnerability")
-        || check.contains("osv")
-        || check.contains("licence audit")
-        || check.contains("matrix")
-        || check.contains("badge")
-        || check.contains("scorecard")
-        || check.contains("security policy")
-        || check.contains("readme")
-        || check.contains("changelog")
-        || check.contains("contributing")
-        || check.contains("code of conduct")
-        || check.contains("secret hygiene")
-    {
-        4
-    } else if check.contains("provenance")
-        || check.contains("secret scanner")
-        || check.contains("frozen")
-        || check.contains("hermetic")
-        || check.contains("devcontainer")
-    {
-        5
-    } else {
-        return None;
-    };
-    Some(level)
+/// The star levels every matched profile declares for its checks, with the
+/// built-in ladder's mapping as the fallback and a profile's own entry
+/// overriding it.
+pub fn check_levels(profiles: &[(&str, &Profile)]) -> BTreeMap<String, u8> {
+    let mut levels = builtin_ladder().check_levels.clone();
+    for (_, profile) in profiles {
+        for (check, level) in &profile.check_levels {
+            levels.insert(check.clone(), *level);
+        }
+    }
+    levels
+}
+
+/// The level a check is attached to: the longest matching prefix wins, so
+/// `"required tool"` covers `required tool "shellcheck"`.
+pub fn level_for(levels: &BTreeMap<String, u8>, check: &str) -> Option<u8> {
+    let check = check.to_ascii_lowercase();
+    levels
+        .iter()
+        .filter(|(prefix, _)| check.starts_with(&prefix.to_ascii_lowercase()))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map(|(_, level)| *level)
 }
 
 pub fn tier_name(level: u8) -> &'static str {
@@ -346,7 +317,7 @@ pub fn cap(report: &mut StarReport, outcomes: &[crate::report::CheckOutcome]) {
         if outcome.check == "star ladder" || outcome.severity.is_none() {
             continue;
         }
-        let Some(level) = check_level(&outcome.check) else {
+        let Some(level) = outcome.level else {
             continue;
         };
         if level > report.target {
@@ -387,7 +358,7 @@ pub fn gate_violation(report: &StarReport) -> Violation {
         .iter()
         .filter(|blocker| blocker.star > report.achieved)
         .count();
-    Violation::new(
+    let mut violation = Violation::new(
         "star_gate",
         Severity::Error,
         format!(
@@ -398,7 +369,9 @@ pub fn gate_violation(report: &StarReport) -> Violation {
     .with_hint(format!(
         "fix the {} blocker(s) for {} ({})",
         unresolved, report.target_name, report.target
-    ))
+    ));
+    violation.level = Some(report.target);
+    violation
 }
 
 fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {

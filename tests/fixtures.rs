@@ -2237,3 +2237,65 @@ fn builtin_profiles_cover_the_corpus_stacks() {
         "shell_no_script_project: {names:?}"
     );
 }
+
+#[test]
+fn a_language_tool_caps_the_rating_while_the_repo_ladder_passes() {
+    // The repository profile rates the shared files and reaches Wired; the
+    // shell profile only attaches its missing tool to the Wired level, so the
+    // language finding caps the rating without blocking the repo ladder.
+    const CONFIG: &str = r#"
+[profiles.repo]
+detect_all = [".git"]
+
+[profiles.repo.checks]
+require_git = true
+require_ci = true
+
+[profiles.repo.stars.1]
+require_git = true
+
+[profiles.repo.stars.2]
+require_ci = true
+
+[profiles.repo.check_levels]
+"git repository" = 1
+"ci " = 2
+
+[profiles.shell]
+detect_shell_scripts = true
+
+[profiles.shell.checks]
+required_tools = ["shellcheck"]
+
+[profiles.shell.check_levels]
+"required tool" = 2
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join(".lintlint.toml"), CONFIG);
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(&dir.path().join(".gitignore"), "*~\n");
+    write(&dir.path().join("script.sh"), "#!/bin/sh\necho hi\n");
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n",
+    );
+
+    let report = json(&run(&["scan", ".", "--format", "json"], dir.path()));
+    let project = &report["projects"][0];
+    assert_eq!(project["status"], "fail", "{report}");
+    let stars = &project["stars"];
+    assert_eq!(stars["achieved"], 1, "{report}");
+    assert_eq!(stars["target"], 2);
+    // The repository ladder's criteria all pass, so the missing tool is the
+    // only blocker and it is attached to the Wired level.
+    let blockers = stars["blockers"].as_array().unwrap();
+    assert_eq!(blockers.len(), 1, "{blockers:?}");
+    assert!(
+        blockers[0]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("shellcheck"),
+        "{blockers:?}"
+    );
+    assert_eq!(blockers[0]["star"], 2, "{blockers:?}");
+}

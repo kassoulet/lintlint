@@ -620,7 +620,7 @@ fn render_violations(project: &ProjectReport, html: &mut String) {
     }
 
     html.push_str(
-        "<table>\n<thead><tr><th>Severity</th><th>Check</th><th>Finding</th></tr></thead>\n<tbody>\n",
+        "<table>\n<thead><tr><th>Severity</th><th>Star</th><th>Check</th><th>Finding</th></tr></thead>\n<tbody>\n",
     );
     for violation in &project.violations {
         let profile = violation
@@ -628,8 +628,18 @@ fn render_violations(project: &ProjectReport, html: &mut String) {
             .as_deref()
             .map(|profile| format!(" <span class=\"tag\">{}</span>", escape(profile)))
             .unwrap_or_default();
+        let level = violation
+            .level
+            .map(|level| {
+                format!(
+                    "<span class=\"tag\" title=\"blocks the {} level\">{}</span>",
+                    crate::stars::tier_name(level),
+                    level
+                )
+            })
+            .unwrap_or_default();
         html.push_str(&format!(
-            "<tr><td><span class=\"sev {}\">{}</span></td><td><code>{}</code></td><td>{}{profile}{}</td></tr>\n",
+            "<tr><td><span class=\"sev {}\">{}</span></td><td>{level}</td><td><code>{}</code></td><td>{}{profile}{}</td></tr>\n",
             severity_class(violation.severity),
             severity_label(violation.severity),
             escape(&violation.check),
@@ -845,6 +855,7 @@ mod tests {
                 severity: None,
                 details: Vec::new(),
                 profile: Some("repo, rust".to_string()),
+                level: Some(1),
             },
             CheckOutcome {
                 check: "license compliance".to_string(),
@@ -852,6 +863,7 @@ mod tests {
                 severity: Some(Severity::Warn),
                 details: Vec::new(),
                 profile: None,
+                level: Some(1),
             },
         ];
         let html = render(&WorkspaceReport::new(
@@ -953,6 +965,7 @@ mod tests {
                 severity: None,
                 details: Vec::new(),
                 profile: None,
+                level: Some(1),
             },
             CheckOutcome {
                 check: "license compliance".to_string(),
@@ -960,6 +973,7 @@ mod tests {
                 severity: Some(Severity::Warn),
                 details: vec!["License text in LICENSE is not recognised".to_string()],
                 profile: None,
+                level: Some(1),
             },
         ];
         let html = render(&WorkspaceReport::new(

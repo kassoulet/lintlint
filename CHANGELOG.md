@@ -342,3 +342,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Unreleased]: https://github.com/lintlint/lintlint/compare/v0.1.1...HEAD
 [0.1.1]: https://github.com/lintlint/lintlint/releases/tag/v0.1.1
+- Each check declares the star level it is attached to in the profile
+  config (`[profiles.<name>.check_levels]`, keyed by a check-name prefix);
+  the built-in mapping moves from code into the `star-ladder` profile, so a
+  finding caps the rating at its declared level. The HTML findings table
+  gains a `Star` column naming the level each finding blocks.
