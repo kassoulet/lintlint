@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `oss-enterprise` aims at the first star level by default like the built-in
+  ladder, so its human report stays short; set `default_star_target = 5` in a
+  project's own config or pass `--enforce-stars 5` to report the full gap to
+  Gold OSS. A profile's default target is never reported below the level a
+  project already holds.
 - The README documents the five levels of the built-in star ladder and the
   items each level requires.
 

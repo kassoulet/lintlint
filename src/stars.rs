@@ -70,9 +70,7 @@ pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> 
     // A profile without tiers takes its ambition from the built-in ladder.
     let default_target = ladder
         .and_then(|ladder| ladder.default_star_target)
-        .or(profile.default_star_target);
-    let target = enforced_target
-        .or(default_target)
+        .or(profile.default_star_target)
         .unwrap_or(highest)
         .clamp(1, highest);
 
@@ -94,14 +92,13 @@ pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> 
         }
     }
 
-    // The built-in ladder aims at its first level, so a project that already
-    // passes more levels reports the level it holds instead of a target below
-    // its rating.
-    let target = if ladder.is_some() {
-        target.max(achieved)
-    } else {
-        target
-    };
+    // A profile's default target never sits below the level a project already
+    // holds, so a default of the first level reports `2 of 2` stars instead of
+    // a target below the rating. `--enforce-stars` keeps the level asked for,
+    // so the gate still compares against it.
+    let target = enforced_target
+        .unwrap_or_else(|| default_target.max(achieved))
+        .clamp(1, highest);
 
     let mut blockers = Vec::new();
     for level in 1..=target {

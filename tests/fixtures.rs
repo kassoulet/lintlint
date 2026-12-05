@@ -1243,9 +1243,9 @@ fn builtin_oss_enterprise_profile_extends_supply_and_governance() {
         report["projects"][0]["stars"]["achieved"], 1,
         "report: {report}"
     );
-    assert_eq!(report["projects"][0]["stars"]["target"], 5);
+    assert_eq!(report["projects"][0]["stars"]["target"], 1);
     assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
-    assert_eq!(report["projects"][0]["stars"]["target_name"], "Gold OSS");
+    assert_eq!(report["projects"][0]["stars"]["target_name"], "Minimal");
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
     assert!(
         messages_of(&report)
@@ -1336,6 +1336,7 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
 
+    // The profile aims at the first level by default, so the report is short.
     let output = run(
         &[
             "scan",
@@ -1350,7 +1351,29 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 5 Star(s) (Gold OSS)"),
+        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 1 Star(s) (Minimal)"),
+        "stdout: {stdout}"
+    );
+    assert!(!stdout.contains("Missing for ⭐⭐"), "stdout: {stdout}");
+
+    // Raising the target reports the gap, and then fails the scan.
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "oss-enterprise",
+            "--only",
+            "hygiene",
+            "--enforce-stars",
+            "3",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 3 Star(s) (Hygiene)"),
         "stdout: {stdout}"
     );
     assert!(
@@ -1358,7 +1381,7 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
         "stdout: {stdout}"
     );
     assert!(stdout.contains("[2-Star Check]"), "stdout: {stdout}");
-    assert!(!stdout.contains("Star target not met"), "stdout: {stdout}");
+    assert!(stdout.contains("Star target not met"), "stdout: {stdout}");
 }
 
 #[test]

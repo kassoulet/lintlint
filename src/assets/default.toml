@@ -254,7 +254,9 @@ Do not open public GitHub issues for undisclosed vulnerabilities.
 [profiles.oss-enterprise]
 extends = ["supply-chain", "repo-hygiene"]
 description = "Enterprise OSS baseline: supply chain safety + full repo governance"
-default_star_target = 5
+# The first level is the baseline a report states, as for the built-in ladder.
+# `default_star_target = 5` in a project's own config reports the Gold OSS gap.
+default_star_target = 1
 
 [profiles.oss-enterprise.checks]
 require_pre_commit_config = true

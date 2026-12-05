@@ -145,8 +145,8 @@ Resolution order, first match wins:
    requires advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins;
    `repo-hygiene` requires the license, README, security policy, contribution,
    changelog and dependency-update files; `oss-enterprise` extends both for the
-   strictest baseline and declares progressive star tiers with a default target
-   of five. Multi-word profile names use hyphens; `_` is accepted as an
+   strictest baseline and declares progressive star tiers that aim at the first
+   level, like the built-in ladder. Multi-word profile names use hyphens; `_` is accepted as an
    alias, so `python-mypy` and
    `python_mypy` resolve to the same profile and reports use the hyphenated
    spelling.
@@ -155,8 +155,10 @@ Profiles can also declare `[profiles.<name>.stars.<N>]` blocks. A project earns
 N stars only when every criterion in levels 1 through N passes, so a missing
 4-star item caps an otherwise complete project at three stars.
 `default_star_target` is the default report target; it does not fail a scan on
-its own. Pass `--enforce-stars <LEVEL>` to turn the target into a `star_gate`
-error unless that level is reached. The JSON report carries `stars` with the
+its own. A default target never sits below the level a project already holds,
+so a target of the first level reports `2 of 2` stars for a project that passes
+two levels. Pass `--enforce-stars <LEVEL>` to turn the target into a
+`star_gate` error unless that level is reached. The JSON report carries `stars` with the
 achieved level and every blocker, and human output groups the missing items by
 the tiers they unlock.
 
@@ -234,7 +236,7 @@ required_files = ["README.md", "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "CHA
 
 [profiles.oss-enterprise]
 extends = ["supply-chain", "repo-hygiene"]
-default_star_target = 5
+default_star_target = 1                   # the first level, like the built-in ladder
 
 [profiles.oss-enterprise.stars.4]
 required_files = ["LICENSE", "SECURITY.md"]
