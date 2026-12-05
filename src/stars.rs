@@ -14,7 +14,7 @@ use crate::checks::parity;
 use crate::checks::prek;
 use crate::checks::token_scanner::ConfigFiles;
 use crate::checks::toolchain;
-use crate::config::{Checks, CiChecks, Dependencies, Profile, StarTier};
+use crate::config::{Checks, CiChecks, Dependencies, Profile, StarTier, builtin_ladder};
 use crate::report::{Severity, StarBlocker, StarReport, Violation};
 
 pub const TIER_NAMES: [&str; 5] = ["Minimal", "Standard", "Hygiene", "Robust", "Gold OSS"];
@@ -34,25 +34,45 @@ pub fn glyph(achieved: u8) -> String {
     stars
 }
 
-fn parsed_tiers(profile: &Profile) -> BTreeMap<u8, &StarTier> {
-    profile
-        .stars
+fn levels(stars: &BTreeMap<String, StarTier>) -> BTreeMap<u8, StarTier> {
+    stars
         .iter()
-        .filter_map(|(key, tier)| key.parse::<u8>().ok().map(|level| (level, tier)))
+        .filter_map(|(key, tier)| key.parse::<u8>().ok().map(|level| (level, tier.clone())))
         .filter(|(level, _)| (1..=5).contains(level))
         .collect()
 }
 
-/// Evaluate the profile's star tiers and return `None` when it defines none.
+/// The profile's own tiers, or the built-in ladder when it declares none, so
+/// every project is rated instead of silently dropping the section.
+fn parsed_tiers(profile: &Profile) -> (BTreeMap<u8, StarTier>, Option<&'static Profile>) {
+    let tiers = levels(&profile.stars);
+    if tiers.is_empty() {
+        let ladder = builtin_ladder();
+        if ladder.stars.is_empty() {
+            (tiers, None)
+        } else {
+            (levels(&ladder.stars), Some(ladder))
+        }
+    } else {
+        (tiers, None)
+    }
+}
+
+/// Evaluate the profile's star tiers and return `None` when neither the
+/// profile nor the built-in ladder defines any.
 ///
 /// `enforced_target` only changes the reported target and the caller's gate;
 /// evaluation itself stays report-only so merely declaring a target never fails
 /// a scan.
 pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> Option<StarReport> {
-    let tiers = parsed_tiers(profile);
+    let (tiers, ladder) = parsed_tiers(profile);
     let highest = *tiers.keys().next_back()?;
+    // A profile without tiers takes its ambition from the built-in ladder.
+    let default_target = ladder
+        .and_then(|ladder| ladder.default_star_target)
+        .or(profile.default_star_target);
     let target = enforced_target
-        .or(profile.default_star_target)
+        .or(default_target)
         .unwrap_or(highest)
         .clamp(1, highest);
 
@@ -73,6 +93,15 @@ pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> 
             break;
         }
     }
+
+    // The built-in ladder aims at its first level, so a project that already
+    // passes more levels reports the level it holds instead of a target below
+    // its rating.
+    let target = if ladder.is_some() {
+        target.max(achieved)
+    } else {
+        target
+    };
 
     let mut blockers = Vec::new();
     for level in 1..=target {

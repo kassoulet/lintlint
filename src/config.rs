@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 
@@ -18,6 +19,9 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub const CONFIG_FILE_NAME: &str = ".lintlint.toml";
 
 const BUILTIN_CONFIG: &str = include_str!("assets/default.toml");
+
+/// Built-in profile whose star tiers rate profiles that declare none.
+pub const STAR_LADDER_PROFILE: &str = "star-ladder";
 
 pub const DEFAULT_IGNORE_DIRECTORIES: &[&str] = &[
     ".git",
@@ -395,6 +399,22 @@ pub fn resolve(explicit: Option<&Path>, target: &Path) -> Result<LoadedConfig> {
     Ok(LoadedConfig {
         config: parse_str(BUILTIN_CONFIG, "builtin configuration")?,
         source: None,
+    })
+}
+
+/// The built-in `star-ladder` profile, with its tiers and default target.
+///
+/// `stars::evaluate` rates a project against it when the project's profile
+/// declares no tiers of its own, so every project carries a rating. The
+/// profile comes from the configuration embedded in the binary and is parsed
+/// once.
+pub fn builtin_ladder() -> &'static Profile {
+    static LADDER: OnceLock<Profile> = OnceLock::new();
+    LADDER.get_or_init(|| {
+        parse_str(BUILTIN_CONFIG, "builtin configuration")
+            .ok()
+            .and_then(|mut config| config.profiles.remove(STAR_LADDER_PROFILE))
+            .unwrap_or_default()
     })
 }
 

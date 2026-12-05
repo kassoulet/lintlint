@@ -84,8 +84,9 @@ one of them (a workspace and one of its repositories, say) is reported once,
 the configuration is resolved from the first target, and baseline keys stay
 relative to the deepest directory containing every target.
 
-The HTML report shows each project's star rating on its collapsed row; the
-tooltip names the achieved tier and the target.
+The HTML report shows the date it was generated next to the tool version, and
+each project's star rating on its collapsed row; the tooltip names the achieved
+tier and the target.
 
 | Flag | Description |
 | --- | --- |
@@ -108,7 +109,7 @@ tooltip names the achieved tier and the target.
 | `--dry-run` | Preview the planned fixes without writing anything |
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
-| `--html <PATH>` | Write a self-contained HTML report: a short synthesis and star rating per project, with the findings in expandable details |
+| `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with the findings in expandable details |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
@@ -158,6 +159,25 @@ its own. Pass `--enforce-stars <LEVEL>` to turn the target into a `star_gate`
 error unless that level is reached. The JSON report carries `stars` with the
 achieved level and every blocker, and human output groups the missing items by
 the tiers they unlock.
+
+A profile that declares no tiers is rated against the built-in `star-ladder`
+profile, so every project carries a rating; a profile that declares its own
+`[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at
+its first level, so the blockers it reports stay short, and a project that
+already passes more levels reports the level it holds as its target. Each level
+requires everything below it, so a missing 4-star item caps an otherwise
+complete project at three stars.
+
+| Level | Tier | Items the level adds |
+| --- | --- | --- |
+| 1 | Minimal | a git repository and a `.gitignore` (`require_git`, `required_files`) |
+| 2 | Standard | a CI workflow (`require_ci`) |
+| 3 | Hygiene | a pre-commit or prek hook configuration (`require_pre_commit_config`) |
+| 4 | Robust | SHA-pinned actions and least-privilege CI `permissions` (`require_sha_pins`, `require_ci_permissions`) |
+| 5 | Gold OSS | `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md` and an OS matrix in CI (`required_files`, `require_matrix_dimensions`) |
+
+`oss-enterprise` and this repository's own `rust` profile declare their own,
+stricter tiers, which replace the ladder in the projects they match.
 
 ```toml
 [profiles.example]
@@ -852,7 +872,8 @@ monorepo are discovered too, and their report records the enclosing project
   checks, because a rating is a property of the whole project. Star blockers
   are reported in the `stars` section rather than as baselined violations; only
   an explicitly enforced `star_gate` finding can be suppressed, and
-  `--enforce-stars` is clamped to the highest tier the profile defines.
+  `--enforce-stars` is clamped to the highest tier in use, so a profile without
+  tiers of its own is clamped to the built-in ladder's five levels.
 * `devcontainer_config` accepts JSONC line comments, not block comments.
   `ci_os_matrix` requires one job whose matrix lists Ubuntu, macOS and Windows
   values; separate single-OS jobs do not count as a multi-OS matrix.

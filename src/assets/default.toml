@@ -399,6 +399,42 @@ required_files = [".gitignore"]
 check_toolchain_consistency = true
 
 # ------------------------------------------------------------------------------
+# PROFILE: built-in star ladder
+# ------------------------------------------------------------------------------
+# A profile that declares no `[profiles.<name>.stars.<N>]` tier is rated
+# against this ladder, so every project gets a star rating. A profile with its
+# own tiers replaces the ladder instead of extending it.
+[profiles.star-ladder]
+description = "Default star ladder for profiles that declare no tiers of their own"
+# The first level is the baseline a report states; raise the target with
+# `--enforce-stars` or a project's own `[profiles.<name>.stars.<N>]` blocks.
+default_star_target = 1
+
+[profiles.star-ladder.stars.1]
+require_git = true
+required_files = [".gitignore"]
+
+[profiles.star-ladder.stars.2]
+require_ci = true
+
+[profiles.star-ladder.stars.3]
+require_pre_commit_config = true
+
+[profiles.star-ladder.stars.4]
+require_sha_pins = true
+require_ci_permissions = true
+
+[profiles.star-ladder.stars.5]
+required_files = [
+  "LICENSE",
+  "SECURITY.md",
+  "CONTRIBUTING.md",
+  "CHANGELOG.md",
+  "CODE_OF_CONDUCT.md",
+]
+require_matrix_dimensions = ["os"]
+
+# ------------------------------------------------------------------------------
 # PROFILE: fallback
 # ------------------------------------------------------------------------------
 [profiles.generic]
