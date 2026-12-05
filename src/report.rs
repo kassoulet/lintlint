@@ -325,13 +325,42 @@ fn summarize(projects: &[ProjectReport], baseline: Option<&BaselineReport>) -> S
     summary
 }
 
+/// Drop the verbatim marker `canonicalize` adds on Windows (`\\?\C:\...`
+/// or `\\?\UNC\server\share`), so a path the scanner resolved and a path
+/// a user typed name the same tree instead of comparing as different paths.
+fn strip_verbatim(display: &str) -> String {
+    if let Some(rest) = display.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        match display.strip_prefix(r"\\?\") {
+            Some(rest) => rest.to_string(),
+            None => display.to_string(),
+        }
+    }
+}
+
 pub fn display_path(path: &Path) -> String {
-    let display = path.display().to_string();
+    let display = strip_verbatim(&path.display().to_string());
     // Reports, baselines and inline annotations use `/` on every platform so
     // one written on Windows still matches the same tree on a Unix checkout.
     if cfg!(windows) {
         display.replace('\\', "/")
     } else {
         display
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_verbatim;
+
+    #[test]
+    fn windows_verbatim_prefixes_are_dropped() {
+        assert_eq!(strip_verbatim(r"\\?\C:\work\app"), r"C:\work\app");
+        assert_eq!(
+            strip_verbatim(r"\\?\UNC\server\share\app"),
+            r"\\server\share\app"
+        );
+        assert_eq!(strip_verbatim("/work/app"), "/work/app");
     }
 }

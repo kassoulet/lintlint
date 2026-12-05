@@ -273,7 +273,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
             parent: project
                 .parent
                 .as_ref()
-                .map(|root| root.display().to_string()),
+                .map(|root| report::display_path(root)),
             // Nested project roots report their own findings.
             nested: projects
                 .iter()
@@ -399,12 +399,12 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
     }
 
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let target = args
-        .path
-        .canonicalize()
-        .unwrap_or_else(|_| args.path.clone())
-        .display()
-        .to_string();
+    let target = report::display_path(
+        &args
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| args.path.clone()),
+    );
     Ok(WorkspaceReport::new(
         Some(config_source),
         target,

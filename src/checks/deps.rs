@@ -360,11 +360,8 @@ fn check_workspace(root: &Path) -> Vec<Violation> {
 
     let mut violations = Vec::new();
     for (directory, member) in workspace_members(root, workspace) {
-        let relative = directory
-            .strip_prefix(root)
-            .unwrap_or(&directory)
-            .display()
-            .to_string();
+        let relative =
+            crate::report::display_path(directory.strip_prefix(root).unwrap_or(&directory));
         let manifest = format!("{relative}/Cargo.toml");
         // The member's manifest text locates each declaration, so a crate
         // listed in several dependency tables points at the right line.

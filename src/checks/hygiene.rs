@@ -228,12 +228,8 @@ fn find_strays(root: &Path, settings: &Settings, nested_roots: &[PathBuf]) -> Ve
         if !stray {
             continue;
         }
-        let display = entry
-            .path()
-            .strip_prefix(root)
-            .unwrap_or(entry.path())
-            .display()
-            .to_string();
+        let display =
+            crate::report::display_path(entry.path().strip_prefix(root).unwrap_or(entry.path()));
         strays.push(display);
         if strays.len() >= MAX_STRAYS {
             break;

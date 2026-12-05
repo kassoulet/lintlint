@@ -26,7 +26,7 @@ regex = '''(?i)\b(api[_-]?key|api[_-]?token|access[_-]?token|password)\s*[:=]\s*
 # `tests/fixtures/` holds the deliberately broken trees the checks read:
 # a fake `.env`, a fake private key and a gitleaks baseline. Scanning them
 # would report the same placeholders on every run.
-[[allowlists]]
+[allowlist]
 description = "Fixture trees hold fake credentials, baselines and private keys"
 paths = [
   '''(?i)(^|/)tests/fixtures/''',

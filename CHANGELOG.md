@@ -38,6 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignore commented-out commands.
 - The CI pipeline builds and tests on Ubuntu, macOS and Windows instead of
   only checking formatting on the platform matrix.
+
+### Fixed
+
+- The platform matrix installs Go before building gitleaks, so the allowlist
+  test no longer skips the scanner on macOS.
+- Reported paths drop the Windows `\\?\` verbatim prefix and always use `/`,
+  so baseline keys, nested project parents and workflow locations match the
+  same tree on every platform.
+- The repository's gitleaks configuration uses the `[allowlist]` table the
+  scanner reads, so the fixture credentials stay suppressed in CI.
 - The `platform` job installs gitleaks, so the allowlist test runs on macOS
   and Windows instead of skipping outside Linux.
 

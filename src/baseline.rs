@@ -290,10 +290,7 @@ fn covers(annotation: &Annotation, violation: &Violation) -> bool {
 
 fn relative(root: &str, target: &Path) -> String {
     let path = Path::new(root);
-    path.strip_prefix(target)
-        .unwrap_or(path)
-        .display()
-        .to_string()
+    crate::report::display_path(path.strip_prefix(target).unwrap_or(path))
 }
 
 #[cfg(test)]

@@ -74,11 +74,7 @@ impl ConfigFiles {
             let Ok(contents) = fs::read_to_string(&path) else {
                 continue;
             };
-            let display = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .display()
-                .to_string();
+            let display = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
             files.push(ConfigFile {
                 path: display,
                 contents,

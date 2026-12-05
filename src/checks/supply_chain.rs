@@ -210,11 +210,7 @@ pub fn check_cargo_deny(root: &Path, profile: &Profile) -> Vec<Violation> {
             .with_hint("commit a deny.toml with [licenses], [bans] and [advisories] policy"),
         ];
     };
-    let display = path
-        .strip_prefix(root)
-        .unwrap_or(&path)
-        .display()
-        .to_string();
+    let display = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
     let document: TomlValue = match fs::read_to_string(&path)
         .ok()
         .and_then(|contents| contents.parse().ok())

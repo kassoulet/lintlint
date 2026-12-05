@@ -67,11 +67,7 @@ pub fn load_workflows(root: &Path) -> Vec<Workflow> {
         .map(|path| {
             let raw = fs::read_to_string(&path).unwrap_or_default();
             let doc = serde_norway::from_str::<Value>(&raw).ok();
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .display()
-                .to_string();
+            let rel = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
             Workflow { rel, raw, doc }
         })
         .collect()

@@ -841,13 +841,23 @@ fn gitleaks_allowlist_suppresses_fixture_credentials() {
 
     // The fixture holds the same fake credential twice: once at the root and
     // once under `tests/fixtures/`, which the allowlist covers. Only the
-    // root copy is reported, by the project's own rule.
-    assert_eq!(findings.len(), 1, "report: {report}");
-    assert_eq!(
-        findings[0]["RuleID"], "lintlint-hardcoded-token",
+    // root copy may be reported, by the project's own rule. Built-in rules
+    // and their validators differ between gitleaks releases, so the count is
+    // not pinned: the test asserts that the allowlisted copy stays silent and
+    // that the custom rule fires.
+    assert!(
+        !findings.is_empty(),
+        "the root copy should be reported: {report}"
+    );
+    for finding in findings {
+        assert_eq!(finding["File"], "leak.txt", "report: {report}");
+    }
+    assert!(
+        findings
+            .iter()
+            .any(|finding| finding["RuleID"] == "lintlint-hardcoded-token"),
         "report: {report}"
     );
-    assert_eq!(findings[0]["File"], "leak.txt", "report: {report}");
 }
 
 /// `(uses, release comment)` for every step reference in a workflow.

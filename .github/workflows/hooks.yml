@@ -112,6 +112,12 @@ jobs:
         with:
           cache-on-failure: true
 
+      # macOS and Windows do not ship Go, and the install below builds the
+      # scanner with it.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+
       # The allowlist test runs the real scanner, so every runner installs it
       # too; without this step the test skips on macOS and Windows. `go
       # install` writes outside `PATH`, so `GITLEAKS` points the test at it.
