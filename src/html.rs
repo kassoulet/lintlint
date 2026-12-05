@@ -18,6 +18,9 @@ use crate::stars::text_glyph;
 /// depending on a font the reader happens to have installed.
 const FONT_TEXT: &[u8] = include_bytes!("assets/inter-regular.woff2");
 const FONT_TEXT_BOLD: &[u8] = include_bytes!("assets/inter-semibold.woff2");
+/// Roboto Serif for the title and the wordmark, so the page opens with a
+/// display face rather than another weight of the running text.
+const FONT_DISPLAY: &[u8] = include_bytes!("assets/roboto-serif-600.woff2");
 /// The star, multiplication sign and theme glyphs, from DejaVu Sans (Bitstream
 /// Vera licence), which Inter does not carry.
 const FONT_SYMBOLS: &[u8] = include_bytes!("assets/symbols.woff2");
@@ -73,7 +76,10 @@ body {
   font-size: 15px; line-height: 1.55;
   font-variant-numeric: tabular-nums; text-rendering: optimizeLegibility;
 }
-h1 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; }
+h1 {
+  margin: 0; font-size: 1.55rem; font-weight: 600; letter-spacing: -0.01em;
+  font-family: "lintlint display", "lintlint text", ui-serif, Georgia, serif;
+}
 h2 { font-size: 1.1rem; margin: 0 0 0.9rem; }
 h4 { margin: 1.2rem 0 0.4rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 p { margin: 0.4rem 0; }
@@ -127,8 +133,9 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
   position: fixed; top: 50%;
   left: max(0.8rem, calc((100vw - 76rem) / 2 + 0.7rem));
   writing-mode: vertical-rl; transform: translateY(-50%) rotate(180deg); z-index: 0;
-  font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 800; line-height: 1;
-  letter-spacing: 0.24em; text-transform: uppercase; color: var(--line);
+  font-family: "lintlint display", "lintlint text", ui-serif, Georgia, serif;
+  font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 600; line-height: 1;
+  letter-spacing: 0.18em; text-transform: uppercase; color: var(--line);
   user-select: none; pointer-events: none; opacity: 0.85;
 }
 @media (min-width: 1081px) { body { padding-left: 5.2rem; } }
@@ -273,11 +280,12 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// The three embedded faces: regular and semibold text, and the symbols Inter
-/// does not carry (stars, `×` and the theme glyph).
+/// The embedded faces: regular and semibold text, the symbols Roboto does not
+/// carry (stars, `×` and the theme glyph), and the display cut for the title
+/// and the wordmark.
 fn font_faces() -> String {
     format!(
-        "/* Roboto, Copyright 2011 Google Inc., Apache License 2.0.\n   \
+        "/* Roboto and Roboto Serif, Copyright 2011 Google Inc., Apache License 2.0.\n   \
          DejaVu Sans symbols, Copyright 2003 Bitstream Inc., Bitstream Vera license. */\n{}",
         font_data()
     )
@@ -287,10 +295,12 @@ fn font_data() -> String {
     format!(
         "@font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 400;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
          @font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 600;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
-         @font-face {{ font-family: \"lintlint symbols\"; font-style: normal; font-weight: 400;\n  unicode-range: U+2605-2606, U+25D0, U+00D7;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}",
+         @font-face {{ font-family: \"lintlint symbols\"; font-style: normal; font-weight: 400;\n  unicode-range: U+2605-2606, U+25D0, U+00D7;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
+         @font-face {{ font-family: \"lintlint display\"; font-style: normal; font-weight: 600;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}",
         base64(FONT_TEXT),
         base64(FONT_TEXT_BOLD),
-        base64(FONT_SYMBOLS)
+        base64(FONT_SYMBOLS),
+        base64(FONT_DISPLAY)
     )
 }
 
@@ -900,7 +910,7 @@ mod tests {
             font_faces()
                 .matches("data:font/woff2;base64,d09GMg")
                 .count(),
-            3
+            4
         );
     }
 

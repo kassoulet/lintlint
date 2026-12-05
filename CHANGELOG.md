@@ -28,9 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A theme button switches the HTML report between light and dark colours
   and remembers the choice, so it follows the OS until it is pressed; an
   `auto` reset button clears the choice and follows the OS again.
-- The HTML report embeds a subset of Roboto (Apache License 2.0) and a
-  few symbol glyphs from DejaVu Sans as base64 WOFF2 data URIs, so it looks
-  the same everywhere without a network request.
+- The HTML report embeds subsets of Roboto (running text) and Roboto Serif
+  (title and wordmark), both Apache License 2.0, and a few symbol glyphs from
+  DejaVu Sans as base64 WOFF2 data URIs, so it looks the same everywhere
+  without a network request.
 - A project that matches several profiles lists each finding and star
   blocker once, labelled with every profile that requires it, instead of
   repeating the same requirement for `repo`, `rust` and `shell`. Each
