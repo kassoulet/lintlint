@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   audits them with `lintlint`, writing `lintlint-report.html` next to the
   clone; a repository already on disk is skipped and `--scan-only` audits
   the tree as it is.
+- `scripts/stack.sh` streams one language of `bigcode/the-stack-smol`,
+  rebuilds a repository tree per row and audits the trees; the dataset is
+  gated, so it reads `HF_TOKEN` and `--from` accepts a JSONL file that was
+  downloaded earlier.
+- Built-in profiles for the stacks the corpus skipped: `go`
+  (`golangci-lint` with a `go.sum` lockfile), `cmake-cpp` (CMake and
+  CTest), `shell` (shellcheck) and `kotlin` (ktlint).
 
 ## [0.2.0] - 2026-12-05
 

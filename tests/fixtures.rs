@@ -2165,3 +2165,34 @@ fn category_workspace_skips_ci_findings() {
     assert_eq!(report["summary"]["violations_error"], 0);
     assert_eq!(report["summary"]["violations_warn"], 0);
 }
+
+/// Profile detection for the stacks the corpus skipped: each fixture holds the
+/// marker its stack ships with, and the scan names that profile instead of
+/// skipping the project.
+#[test]
+fn builtin_profiles_cover_the_corpus_stacks() {
+    for (fixture_name, profile) in [
+        ("go_project", "go"),
+        ("cmake_project", "cmake-cpp"),
+        ("shell_project", "shell"),
+        ("kotlin_project", "kotlin"),
+    ] {
+        let dir = fixture(fixture_name);
+        // A fixture that misses a check exits 1; a usage or configuration
+        // error exits 2 and is a real failure.
+        let output = run(&["scan", ".", "--format", "json"], dir.path());
+        assert!(
+            matches!(output.status.code(), Some(0 | 1)),
+            "{fixture_name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let names: Vec<&str> = report["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|project| project["profile"].as_str())
+            .collect();
+        assert!(names.contains(&profile), "{fixture_name}: {names:?}");
+    }
+}

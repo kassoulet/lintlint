@@ -412,6 +412,61 @@ required_files = [".gitignore"]
 check_toolchain_consistency = true
 
 # ------------------------------------------------------------------------------
+# PROFILE: Go module
+# ------------------------------------------------------------------------------
+[profiles.go]
+description = "Go module using golangci-lint"
+detect_all = ["go.mod"]
+
+[profiles.go.checks]
+require_git = true
+require_ci = true
+required_tools = ["golangci-lint"]
+require_lockfile = true
+
+[profiles.go.dependencies]
+lockfiles = ["go.sum"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: CMake C / C++ project
+# ------------------------------------------------------------------------------
+[profiles.cmake-cpp]
+description = "C / C++ project built and tested with CMake and CTest"
+detect_all = ["CMakeLists.txt"]
+
+[profiles.cmake-cpp.checks]
+require_git = true
+require_ci = true
+required_tools = ["cmake", "ctest"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: shell scripts
+# ------------------------------------------------------------------------------
+[profiles.shell]
+description = "Shell scripts checked with shellcheck"
+detect_any = [".shellcheckrc", "shellcheckrc"]
+
+[profiles.shell.checks]
+require_git = true
+require_ci = true
+required_tools = ["shellcheck"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: Kotlin project
+# ------------------------------------------------------------------------------
+# Kotlin projects built with the Groovy Gradle DSL share `build.gradle` with
+# plain JVM projects, so only the Kotlin DSL and the Kotlin linters' own
+# configuration files are detection markers.
+[profiles.kotlin]
+description = "Kotlin project using ktlint"
+detect_any = ["build.gradle.kts", "settings.gradle.kts", ".ktlint", "detekt.yml"]
+
+[profiles.kotlin.checks]
+require_git = true
+require_ci = true
+required_tools = ["ktlint"]
+
+# ------------------------------------------------------------------------------
 # PROFILE: built-in star ladder
 # ------------------------------------------------------------------------------
 # A profile that declares no `[profiles.<name>.stars.<N>]` tier is rated

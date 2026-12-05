@@ -211,6 +211,10 @@ Resolution order, first match wins:
 | `meson-rs` | Meson and Rust workspaces |
 | `rust` | Rust crates using `cargo fmt` + `clippy`, with this repository's own tiers |
 | `node` | Node and TypeScript packages |
+| `go` | Go modules using `golangci-lint`, with a `go.sum` lockfile |
+| `cmake-cpp` | C / C++ projects built and tested with CMake and CTest |
+| `shell` | shell scripts checked with `shellcheck` |
+| `kotlin` | Kotlin projects using `ktlint` |
 | `star-ladder` | the ladder that rates profiles declaring no tiers of their own |
 | `generic` | fallback for repositories without a specialised profile |
 

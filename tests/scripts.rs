@@ -207,3 +207,74 @@ fn bump_script_reports_an_action_a_workflow_does_not_pin() {
     );
     assert_eq!(fs::read_to_string(&workflow).unwrap(), WORKFLOW);
 }
+
+fn stack(shell: &str, args: &[&str], cwd: &Path) -> Output {
+    Command::new(shell)
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("scripts")
+                .join("stack.sh"),
+        )
+        .args(args)
+        // A developer with a token would otherwise reach the network.
+        .env_remove("HF_TOKEN")
+        .env("LINTLINT", env!("CARGO_BIN_EXE_lintlint"))
+        .current_dir(cwd)
+        .output()
+        .expect("failed to run stack.sh")
+}
+
+const ROWS: &str = r#"{"repo_name": "octo/demo", "path": "Cargo.toml", "content": "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n"}
+{"repo_name": "octo/demo", "path": "src/main.rs", "content": "fn main() {}\n"}
+{"repo_name": "octo/../../escape", "path": "lib.rs", "content": "fn escape() {}\n"}
+"#;
+
+#[test]
+fn stack_script_rebuilds_repository_trees_from_rows() {
+    let Some(shell) = shell() else {
+        eprintln!("no POSIX shell is available; skipping the stack check");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("rust.jsonl");
+    fs::write(&from, ROWS).unwrap();
+    let out = dir.path().join("out");
+
+    // Without `--from` the dataset is gated, so a missing token is an error.
+    let missing = stack(shell, &["rust", out.to_str().unwrap()], dir.path());
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("HF_TOKEN"),
+        "stderr: {}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+
+    let output = stack(
+        shell,
+        &[
+            "--from",
+            from.to_str().unwrap(),
+            "rust",
+            out.to_str().unwrap(),
+        ],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "stderr: {}\nstdout: {stdout}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // One tree is rebuilt, the row whose path escapes it is skipped, and the
+    // audit is handed to corpus.sh, which writes the HTML report.
+    assert!(
+        stdout.contains("stack: rebuilt 1 repo(s), 2 file(s) from 3 row(s), skipped 1"),
+        "stdout: {stdout}"
+    );
+    assert!(out.join("octo/demo/Cargo.toml").is_file(), "{stdout}");
+    assert!(out.join("octo/demo/src/main.rs").is_file(), "{stdout}");
+    assert!(out.join("octo/demo/.git/config").is_file(), "{stdout}");
+    assert!(!out.join("escape").exists(), "{stdout}");
+    assert!(stdout.contains("corpus: auditing"), "stdout: {stdout}");
+    assert!(out.join("lintlint-report.html").is_file(), "{stdout}");
+}
