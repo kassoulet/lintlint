@@ -160,6 +160,10 @@ pub struct CheckOutcome {
     /// What it found, so the panel explains a non-pass row in place.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<String>,
+    /// The profile that ran the check; a check shared by several profiles
+    /// carries them together, like a finding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

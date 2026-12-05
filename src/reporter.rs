@@ -134,7 +134,13 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
                 Severity::Warn => ("⚠".yellow().to_string(), rendered.yellow().to_string()),
                 Severity::Info => ("ℹ".dimmed().to_string(), rendered.dimmed().to_string()),
             };
-            writeln!(out, "  {icon} {message}")?;
+            // A finding shared by several profiles names them all, like the
+            // star blockers, so it is not printed once per profile.
+            let profile = match violation.profile.as_deref() {
+                Some(profile) => format!("{} ", format!("({profile})").dimmed()),
+                None => String::new(),
+            };
+            writeln!(out, "  {icon} {profile}{message}")?;
         }
 
         for action in &project.fixes {

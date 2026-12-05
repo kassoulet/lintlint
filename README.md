@@ -138,9 +138,9 @@ passed marked `pass` and the others with their finding count and highest
 severity, with each non-pass check's findings listed inline under its row,
 so the table explains every row without scrolling to the findings. A filter
 box above the projects hides them by status or profile. The header is a
-two-column grid with a vertical logo in its own top-left cell, beside the
-app name and version, and the tagline *Linting your linters.* in italics.
-A subset of Inter (SIL Open Font License) is embedded as base64 data URIs
+big vertical logo in the left margin, rotated 180 degrees, with the app
+name, version and the tagline *Linting your linters.* in italics beside it.
+A subset of Roboto (Apache License 2.0) is embedded as base64 data URIs
 with a few symbol glyphs, so the typography is the same on every machine
 without fetching anything. The subset carries Latin-1, Latin Extended-A/B
 and Latin Extended Additional, so accented paths and repository names keep

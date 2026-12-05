@@ -729,6 +729,11 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
                 violation.profile = Some(name.clone());
             }
         }
+        for check in &mut report.checks {
+            if check.profile.is_none() {
+                check.profile = Some(name.clone());
+            }
+        }
     }
     let mut merged = reports.remove(0);
     merged.profile = Some(profiles.join(", "));
@@ -760,6 +765,15 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
             if !left.details.contains(&detail) {
                 left.details.push(detail);
             }
+        }
+        if let Some(name) = right.profile.as_deref() {
+            let mut names: std::collections::BTreeSet<&str> = left
+                .profile
+                .as_deref()
+                .map(|names| names.split(", ").collect())
+                .unwrap_or_default();
+            names.insert(name);
+            left.profile = Some(names.into_iter().collect::<Vec<_>>().join(", "));
         }
         true
     });

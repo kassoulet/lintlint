@@ -534,6 +534,7 @@ pub fn analyze(
                 .iter()
                 .map(crate::report::StarBlocker::render)
                 .collect(),
+            profile: None,
         });
     }
     if let (Some(report), Some(_)) = (&stars, filter.enforced_stars()) {
@@ -631,6 +632,7 @@ fn record(
         findings: findings.len(),
         severity: findings.iter().map(|violation| violation.severity).max(),
         details: findings.iter().map(Violation::render).collect(),
+        profile: None,
     });
     violations.extend(findings);
 }

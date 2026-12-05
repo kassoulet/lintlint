@@ -3617,7 +3617,6 @@ fn html_report_has_a_synthesis_and_expandable_details() {
         html.contains("<details class=\"project\" data-status="),
         "{html}"
     );
-    assert!(html.contains("<header class=\"masthead\">"), "{html}");
     assert!(html.contains("<div class=\"logo\""), "{html}");
     assert!(html.contains("Linting your linters."), "{html}");
     assert!(html.contains("id=\"theme-toggle\""), "{html}");

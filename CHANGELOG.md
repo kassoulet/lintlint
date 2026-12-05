@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A theme button switches the HTML report between light and dark colours
   and remembers the choice, so it follows the OS until it is pressed; an
   `auto` reset button clears the choice and follows the OS again.
-- The HTML report embeds a subset of Inter (SIL Open Font License) and a
+- The HTML report embeds a subset of Roboto (Apache License 2.0) and a
   few symbol glyphs from DejaVu Sans as base64 WOFF2 data URIs, so it looks
   the same everywhere without a network request.
 - A project that matches several profiles lists each finding and star
@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The embedded font subset covers Latin-1, Latin Extended-A/B and Latin
   Extended Additional, so accented paths and repository names keep the
   embedded face instead of falling back to an installed one.
+- The human output, the JSON findings and the HTML Checks panel name the
+  profile that raised a finding, with a shared finding listing every
+  profile that asks for it.
+- The report's wordmark returns to the left margin as a big vertical logo
+  rotated 180 degrees, clear of the content at wide widths.
 - Star blockers name the tier they unlock ("Missing for Hardened tier ★★★")
   instead of a bare star tier.
 - `scripts/corpus.sh` clones a corpus of real repositories by stack and

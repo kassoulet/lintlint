@@ -13,7 +13,7 @@ use std::path::Path;
 use crate::report::{ProjectReport, Severity, StarBlocker, Status, Violation, WorkspaceReport};
 use crate::stars::text_glyph;
 
-/// A subset of Inter (SIL Open Font License 1.1) with the report's own
+/// A subset of Roboto (Apache License 2.0) with the report's own
 /// characters, so the file looks the same on every machine instead of
 /// depending on a font the reader happens to have installed.
 const FONT_TEXT: &[u8] = include_bytes!("assets/inter-regular.woff2");
@@ -81,13 +81,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .version { color: var(--muted); font-weight: 400; }
 .target { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 .muted { color: var(--muted); }
-.masthead {
-  display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-  align-items: start; column-gap: 1.25rem;
-  border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem;
-}
-.brand { display: flex; }
-.intro { min-width: 0; }
+header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem; }
 .summary { margin-bottom: 1.5rem; }
 .tiles { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.6rem; }
 .tile {
@@ -130,20 +124,20 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   border-left: 1px solid var(--line); color: var(--muted);
 }
 .logo {
-  writing-mode: vertical-rl; line-height: 1; align-self: start;
-  font-size: clamp(2rem, 4.6vw, 3.4rem); font-weight: 800;
+  position: fixed; left: 0.8rem; top: 50%; transform: translateY(-50%);
+  writing-mode: vertical-rl; rotate: 180deg; z-index: 0;
+  font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 800; line-height: 1;
   letter-spacing: 0.24em; text-transform: uppercase; color: var(--line);
   user-select: none; pointer-events: none; opacity: 0.85;
 }
+@media (min-width: 1081px) { body { padding-left: 5.2rem; } }
+@media (max-width: 1080px) { .logo { display: none; } }
 #theme-toggle, #theme-reset {
   padding: 0.3rem 0.55rem; border: 1px solid var(--line); border-radius: 0.35rem;
   background: var(--bg); color: var(--muted); font: inherit; cursor: pointer;
 }
 #theme-toggle:hover, #theme-reset:hover { color: var(--fg); border-color: var(--muted); }
-@media (max-width: 700px) {
-  .masthead { grid-template-columns: minmax(0, 1fr); row-gap: 0.6rem; }
-  .logo { font-size: 1.05rem; }
-}
+
 .tagline {
   margin: 0.15rem 0 0.4rem; color: var(--muted);
   font-size: 0.95rem; font-style: italic; letter-spacing: 0.01em;
@@ -282,7 +276,7 @@ fn base64(bytes: &[u8]) -> String {
 /// does not carry (stars, `×` and the theme glyph).
 fn font_faces() -> String {
     format!(
-        "/* Inter, Copyright 2016 The Inter Project Authors, SIL Open Font License 1.1.\n   \
+        "/* Roboto, Copyright 2011 Google Inc., Apache License 2.0.\n   \
          DejaVu Sans symbols, Copyright 2003 Bitstream Inc., Bitstream Vera license. */\n{}",
         font_data()
     )
@@ -322,9 +316,7 @@ pub fn render(report: &WorkspaceReport) -> String {
         font_faces()
     ));
 
-    html.push_str("<header class=\"masthead\">\n<div class=\"brand\">");
-    html.push_str("<div class=\"logo\" aria-hidden=\"true\">lintlint</div></div>\n");
-    html.push_str("<div class=\"intro\">\n");
+    html.push_str("<div class=\"logo\" aria-hidden=\"true\">lintlint</div>\n<header>\n");
     html.push_str(&format!(
         "<h1>lintlint <span class=\"version\">v{}</span></h1>\n<p class=\"tagline\">Linting your linters.</p>\n<p class=\"target\">{}</p>\n",
         escape(&report.version),
@@ -336,7 +328,7 @@ pub fn render(report: &WorkspaceReport) -> String {
             escape(source)
         ));
     }
-    html.push_str("</div>\n</header>\n<main>\n");
+    html.push_str("</header>\n<main>\n");
 
     html.push_str("<section class=\"summary\">\n");
     html.push_str(&format!(
@@ -596,8 +588,13 @@ fn render_checks(project: &ProjectReport, html: &mut String) {
                 ),
             ),
         };
+        let profile = check
+            .profile
+            .as_deref()
+            .map(|profile| format!(" <span class=\"tag\">{}</span>", escape(profile)))
+            .unwrap_or_default();
         html.push_str(&format!(
-            "<tr><td>{}</td><td><span class=\"sev {class}\">{}</span>",
+            "<tr><td>{}{profile}</td><td><span class=\"sev {class}\">{}</span>",
             escape(&check.check),
             escape(&label)
         ));
@@ -915,12 +912,14 @@ mod tests {
                 findings: 0,
                 severity: None,
                 details: Vec::new(),
+                profile: None,
             },
             CheckOutcome {
                 check: "license compliance".to_string(),
                 findings: 1,
                 severity: Some(Severity::Warn),
                 details: vec!["License text in LICENSE is not recognised".to_string()],
+                profile: None,
             },
         ];
         let html = render(&WorkspaceReport::new(
