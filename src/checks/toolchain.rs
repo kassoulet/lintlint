@@ -216,7 +216,7 @@ fn rust_toolchain_pin(root: &Path) -> Option<Pin> {
 }
 
 fn toolchain_channel(contents: &str) -> Option<String> {
-    if let Ok(document) = contents.parse::<toml::Value>() {
+    if let Ok(document) = toml::from_str::<toml::Value>(contents) {
         if let Some(channel) = document
             .get("toolchain")
             .and_then(|toolchain| toolchain.get("channel"))
