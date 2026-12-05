@@ -40,6 +40,7 @@ forbid_untrusted_expressions = true
 # dropped level shows the blockers instead of failing the build.
 [profiles.rust.stars.1]
 require_git = true
+require_license = true
 required_files = ["README.md", "LICENSE", ".gitignore"]
 
 [profiles.rust.stars.2]

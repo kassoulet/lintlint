@@ -26,7 +26,7 @@ is what turns the aim into a failure.
 
 | Level | Tier | Items the level adds | Rule |
 | --- | --- | --- | --- |
-| 1 | Base | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
+| 1 | Base | a git repository, a declared license and `.gitignore` covering the detected stacks (`require_git`, `require_license`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-DOC-001`, `LL-HYG-001` |
 | 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
 | 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
 | 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
@@ -490,7 +490,7 @@ check reports a missing key, a non-string value or a different string.
 | `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
 | `dependabot_config` | warn | `.github/dependabot.yml` or a Renovate config exists and Dependabot covers `cargo`, `pip` or `github-actions` |
 | `cargo_deny` | error / warn | When `cargo deny` is required and `Cargo.toml` exists, `deny.toml` or `.cargo/deny.toml` enforces license allowlists, duplicate crates and security advisories |
-| `license_compliance` | error | A `LICENSE`-style file or a `LICENSES/` directory exists, and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance; a multi-licensed project declares one file per license (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`) instead of a bare `LICENSE` |
+| `license_compliance` | error / warn | A `LICENSE`-style file or a `LICENSES/` directory exists, and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance; a multi-licensed project declares one file per license (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`) instead of a bare `LICENSE`, and every license file holds a recognised license text (MIT, Apache-2.0, GPL, LGPL, AGPL, MPL, EPL, BSD, ISC, Unlicense, CC0, CC-BY, BSL, Zlib), reported as a warning otherwise |
 | `readme_structure` | warn | `README.md` has Installation, Usage and License or Contributing headings |
 | `security_policy` | error | `SECURITY.md` explains private vulnerability reporting and its disclosure channel |
 | `contributing_guide` | warn | `CONTRIBUTING.md` documents local setup and pull request guidance |
@@ -1003,8 +1003,10 @@ monorepo are discovered too, and their report records the enclosing project
   succeeds.
 * `license_compliance` checks that a license is declared (a `LICENSE`-style
   file, one per license for a multi-licensed project, or a `LICENSES/`
-  directory) and that REUSE or an SPDX header is declared somewhere; it does
-  not inspect every source file.
+  directory), that each file holds a recognised license text, and that REUSE
+  or an SPDX header is declared somewhere; it does not inspect every source
+  file. A text it does not know, such as a custom or proprietary license, is
+  reported as a warning, since only the SPDX header can identify those.
   `readme_structure` checks headings only, not their content.
 *   `cargo_deny` checks that the license, duplicate-crate and advisory policy
   sections exist; it does not evaluate cargo-deny's full configuration model.

@@ -4,4 +4,5 @@ default_star_target = 1
 
 [profiles.one-star.stars.1]
 require_git = true
+require_license = true
 required_files = ["README.md", ".gitignore"]

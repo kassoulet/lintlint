@@ -269,6 +269,7 @@ forbid_untrusted_expressions = true
 
 [profiles.sealed.stars.1]
 require_git = true
+require_license = true
 required_files = ["README.md", ".gitignore"]
 
 [profiles.sealed.stars.2]
@@ -417,6 +418,7 @@ description = "Default star ladder for profiles that declare no tiers of their o
 
 [profiles.star-ladder.stars.1]
 require_git = true
+require_license = true
 required_files = [".gitignore"]
 require_clean_gitignore = true
 

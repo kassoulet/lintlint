@@ -274,6 +274,9 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
     if tier.require_git {
         blockers.extend(convert(level, git_hook::check_git_present(root)));
     }
+    if tier.require_license {
+        blockers.extend(convert(level, governance::check_license_present(root)));
+    }
     if tier.require_pre_commit_config {
         blockers.extend(convert(level, git_hook::check_pre_commit_config(root)));
     }
@@ -577,6 +580,38 @@ mod tests {
         assert_eq!(glyph(4), "★★★★☆");
         assert_eq!(glyph(5), "★★★★★");
         assert_eq!(text_glyph(4), glyph(4));
+    }
+
+    #[test]
+    fn the_first_level_requires_a_license() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = Profile::default();
+        profile.stars.insert(
+            "1".to_string(),
+            StarTier {
+                require_license: true,
+                ..StarTier::default()
+            },
+        );
+
+        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        assert_eq!(report.achieved, 0, "{report:?}");
+        assert!(
+            report.blockers.iter().any(|blocker| {
+                blocker.check == "license_compliance" && blocker.severity == Severity::Error
+            }),
+            "{report:?}"
+        );
+
+        // One file per license satisfies the level for a multi-licensed
+        // project, so no bare `LICENSE` is needed.
+        fs::write(
+            dir.path().join("LICENSE-MIT"),
+            "MIT License\n\nPermission is hereby granted, free of charge.\n",
+        )
+        .unwrap();
+        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        assert_eq!(report.achieved, 1, "{report:?}");
     }
 
     #[test]

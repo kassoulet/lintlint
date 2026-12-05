@@ -164,6 +164,10 @@ pub struct Profile {
 #[serde(default, deny_unknown_fields)]
 pub struct StarTier {
     pub require_git: bool,
+    /// The project declares a license (a `LICENSE`-style file or a
+    /// `LICENSES/` directory), so a project that says nothing about its
+    /// license does not hold the level.
+    pub require_license: bool,
     pub require_pre_commit_config: bool,
     pub require_installed_hooks: Vec<String>,
     pub require_ci: bool,

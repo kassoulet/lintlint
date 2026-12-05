@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `COPYING.LESSER`), so a project that offers a choice of licenses needs no
   bare `LICENSE`. A name that only starts with a license prefix
   (`LICENSING.md`) is still reported as a missing license.
+- The first level requires a declared license (`require_license`), so a
+  project that says nothing about its license no longer earns Base. A
+  `LICENSE`-style file or a `LICENSES/` directory satisfies it, and a
+  multi-licensed project passes with one file per license. The built-in
+  ladder, `sealed` and this repository's own `rust` profile ask for it at
+  level 1.
+- Every license file must hold a recognised license text, so a `LICENSE`
+  that only names its license or holds a placeholder is reported instead of
+  passing on its file name alone. The known texts are MIT, Apache-2.0, GPL,
+  LGPL, AGPL, MPL, EPL, BSD, ISC, Unlicense, CC0, CC-BY, BSL and Zlib; any
+  other text is a warning, since a custom or proprietary license can only
+  say so through its SPDX header.
 - `scan`, `baseline` and `workspace-report` accept `--max-depth <LEVEL>`, which
   overrides `settings.max_depth` for one run; `0` scans only the target folder
   instead of descending into nested projects.
