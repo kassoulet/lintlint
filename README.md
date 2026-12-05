@@ -91,7 +91,7 @@ with an average and the count of projects per level.
 
 | Flag | Description |
 | --- | --- |
-| `-p, --profile <NAME>` | Force a profile instead of auto-detecting it |
+| `-p, --profile <NAME>` | Force one or more profiles (comma-separated) instead of auto-detecting them |
 | `-c, --config <PATH>` | Configuration file to use |
 | `-f, --format <FORMAT>` | `human` (default), `json`, `junit`, `github` |
 | `--fail-on <SEVERITY>` | Exit 1 threshold: `error` (default), `warn`, `info` |
@@ -155,20 +155,22 @@ Resolution order, first match wins:
 Profiles can also declare `[profiles.<name>.stars.<N>]` blocks. A project earns
 N stars only when every criterion in levels 1 through N passes, so a missing
 4-star item caps an otherwise complete project at three stars.
-`default_star_target` is the default report target; it does not fail a scan on
-its own. A default target never sits below the level a project already holds,
-so a target of the first level reports `2 of 2` stars for a project that passes
-two levels. Pass `--enforce-stars <LEVEL>` to turn the target into a
-`star_gate` error unless that level is reached. The JSON report carries `stars` with the
+A profile that sets no `default_star_target` aims at the highest level it
+defines, so the report states the distance to the best tier. `default_star_target`
+overrides that aim, and a default target never sits below the level a project
+already holds, so a target of the first level reports `2 of 2` stars for a
+project that passes two levels. Aiming high is only reporting: the blockers
+stay warnings, and `--enforce-stars <LEVEL>` is what turns the target into a
+`star_gate` error. The JSON report carries `stars` with the
 achieved level and every blocker, and human output groups the missing items by
 the tiers they unlock.
 
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
 `[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at
-its first level, so the blockers it reports stay short, and a project that
-already passes more levels reports the level it holds as its target. Each level
-requires everything below it, so a missing 4-star item caps an otherwise
+its highest level, so the report shows the gap to Enterprise, and a project
+that already passes more levels reports the level it holds as its target. Each
+level requires everything below it, so a missing 4-star item caps an otherwise
 complete project at three stars.
 
 | Level | Tier | Items the level adds | Rule |
@@ -184,6 +186,28 @@ Caching and frozen installs are read wherever the project runs them: workflow
 files, the local composite actions their `uses` reference, and every pipeline
 lintlint can read (GitHub, GitLab, CircleCI). A remote action's internals are
 out of reach.
+
+The security checks map onto levels 4–6 but are opt-in tier fields: the built-in
+ladder does not assume a scanner, an OSV step or a registered badge, so a
+profile enables exactly what its CI provides. This repository turns them on in
+its own `[profiles.rust.stars.4]` and `.stars.5` blocks:
+
+| Criterion | Rule | What it checks |
+| --- | --- | --- |
+| `require_cve_scan` | `LL-CVE-001` | a stack-native scanner runs in CI or hooks: `cargo audit`, `cargo deny`, `pip-audit`, `safety check`, `npm/pnpm/bun audit`, `govulncheck` |
+| `require_osv_scanner` | `LL-CVE-002` | `osv-scanner` covers several ecosystems from the OSV database |
+| `forbid_ignored_cves_without_reason` | `LL-CVE-003` | every `ignore` entry in `audit.toml`, `deny.toml` or `.pip-audit.toml` has a `reason` or an `expires` date |
+| `require_openssf_scorecard` | `LL-SSF-001` | the `ossf/scorecard-action` workflow runs on main branch pushes |
+| `require_token_permissions` | `LL-SSF-003` | every workflow declares a least-privilege `permissions` block instead of inheriting a write token |
+| `require_pinned_dependencies` | `LL-SSF-004` | actions are SHA-pinned and CI installs from a frozen lockfile |
+| `require_openssf_badge` | `LL-SSF-005` | the README links an OpenSSF Best Practices badge, or `.openssf-bp.json` records its id |
+| `require_security_policy` | `LL-SSF-006` | `SECURITY.md` explains the private reporting channel, with or without being a required file |
+
+`require_cve_scan`, `require_openssf_scorecard` and `require_token_permissions`
+are aliases of the older `require_vulnerability_scan`, `require_scorecard_ci` and
+`require_ci_permissions` keys, so either spelling is accepted. Branch protection
+(`LL-SSF-002`) is not implemented: it lives in GitHub's repository settings,
+which an offline scan cannot read, so the report would have to guess.
 
 The `LL-*` identifiers are a documentation reference: findings, baselines and
 `lintlint-ignore` annotations keep the short check names, so an existing
@@ -237,7 +261,7 @@ passes it, so the blockers list each profile's missing criteria. Each blocker
 names the profile it comes from (`(python-fast) Missing required file:
 LICENSE`), and a profile that passes a level another blocks adds a
 `star_ladder` warning naming both, so a ladder that drifted out of step is
-easy to spot. `--profile` still forces one profile.
+easy to spot. `--profile python,node` forces a list of profiles instead.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
@@ -285,7 +309,7 @@ required_files = ["README.md", "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "CHA
 
 [profiles.oss-enterprise]
 extends = ["supply-chain", "repo-hygiene"]
-default_star_target = 1                   # the first level, like the built-in ladder
+default_star_target = 1                   # optional: lower the aim below the top
 
 [profiles.oss-enterprise.stars.4]
 required_files = ["LICENSE", "SECURITY.md"]

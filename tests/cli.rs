@@ -3123,7 +3123,11 @@ detect_all = ["pyproject.toml"]
         "stdout: {stdout}"
     );
 
-    write(&repo.join(".github/workflows/ci.yml"), &workflow("v2.1.0"));
+    // A tag is not a commit SHA, so the tier also reports it: pin the SHA.
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        &workflow("11bd71901bbe5b1630ceea73d27597364c9af683"),
+    );
     let pinned = run(&["scan", ".", "--only", "parity"], dir.path());
     let stdout = String::from_utf8_lossy(&pinned.stdout);
     assert_eq!(pinned.status.code(), Some(0), "stdout: {stdout}");
@@ -3491,5 +3495,5 @@ required_files = ["LICENSE"]
     let html = fs::read_to_string(dir.path().join("report.html")).unwrap();
     assert!(html.contains("class=\"stars\""), "{html}");
     assert!(html.contains("2 of 2 stars (Standard)"), "{html}");
-    assert!(html.contains("⭐⭐☆☆☆☆"), "{html}");
+    assert!(html.contains("★★☆☆☆☆"), "{html}");
 }

@@ -254,9 +254,8 @@ Do not open public GitHub issues for undisclosed vulnerabilities.
 [profiles.oss-enterprise]
 extends = ["supply-chain", "repo-hygiene"]
 description = "Enterprise OSS baseline: supply chain safety + full repo governance"
-# The first level is the baseline a report states, as for the built-in ladder.
+# With no explicit target the report aims at every defined level.
 # `default_star_target = 5` in a project's own config reports the Gold OSS gap.
-default_star_target = 1
 
 [profiles.oss-enterprise.checks]
 require_pre_commit_config = true
@@ -415,9 +414,8 @@ check_toolchain_consistency = true
 # own tiers replaces the ladder instead of extending it.
 [profiles.star-ladder]
 description = "Default star ladder for profiles that declare no tiers of their own"
-# The first level is the baseline a report states; raise the target with
-# `--enforce-stars` or a project's own `[profiles.<name>.stars.<N>]` blocks.
-default_star_target = 1
+# With no explicit target the report aims at the whole ladder; lower it with
+# `default_star_target` or the project's own `[profiles.<name>.stars.<N>]` blocks.
 
 [profiles.star-ladder.stars.1]
 require_git = true

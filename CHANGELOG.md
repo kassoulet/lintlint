@@ -21,6 +21,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--enforce-stars` reports a single `star_gate`. A profile that passes a
   level another blocks adds a `star_ladder` warning naming both, so a
   stale ladder is easy to spot.
+- Security and OpenSSF criteria: `require_cve_scan` (an alias of
+  `require_vulnerability_scan`, with `safety check`, `govulncheck`,
+  `bun audit` and `osv-scanner` accepted), `require_osv_scanner`,
+  `forbid_ignored_cves_without_reason` (an ignore entry in `audit.toml`,
+  `deny.toml` or `.pip-audit.toml` needs a `reason` or an `expires` date),
+  `require_openssf_badge`, `require_pinned_dependencies` (SHA-pinned actions
+  plus frozen installs) and `require_security_policy`. `require_openssf_scorecard`
+  and `require_token_permissions` are accepted aliases for the existing
+  `require_scorecard_ci` and `require_ci_permissions`. Branch protection is
+  documented but not checked, since it is not readable offline.
+- `--profile` accepts a comma-separated list, so `--profile python,node`
+  forces several stacks instead of one.
+- A profile with no `default_star_target` now aims at the highest defined
+  level rather than the first, so the report states the distance to the best
+  tier while only `--enforce-stars` fails on it.
+- HTML ratings use the text star glyphs (`★`/`☆`), so filled and empty stars
+  are the same size, and a skipped project shows six empty stars instead of
+  no rating cell, keeping the column aligned.
 - The maturity ladder has a sixth level, `Enterprise`, for build provenance
   (`require_slsa_provenance`), secret scanning (`require_secret_scanning`) and
   frozen installs (`require_hermetic_builds`).

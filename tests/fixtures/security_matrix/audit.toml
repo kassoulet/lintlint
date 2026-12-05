@@ -1,0 +1,5 @@
+[advisories]
+ignore = [
+  "RUSTSEC-0000-0000",
+  { id = "GHSA-1111-1111", reason = "vendored patch, no released fix" },
+]

@@ -173,17 +173,20 @@ pub struct StarTier {
     pub forbid_pull_request_target: bool,
     pub forbid_untrusted_expressions: bool,
     /// Every CI workflow must declare a least-privilege `permissions` block.
+    #[serde(alias = "require_token_permissions")]
     pub require_ci_permissions: bool,
     /// Matrix dimensions a single CI job must combine; `"os"` also requires
     /// Ubuntu, macOS and Windows values.
     pub require_matrix_dimensions: Vec<String>,
     /// The OpenSSF Scorecard action runs on main branch pushes.
+    #[serde(alias = "require_openssf_scorecard")]
     pub require_scorecard_ci: bool,
     pub lockfiles: Vec<String>,
     /// Tools that audit dependency advisories.
     pub advisory_tools: Vec<String>,
     /// Continuous vulnerability scanning: when `advisory_tools` is empty, a
     /// stack-agnostic tool list is accepted instead.
+    #[serde(alias = "require_cve_scan")]
     pub require_vulnerability_scan: bool,
     /// The `.gitignore` ignores build artefacts and dependency caches.
     pub require_clean_gitignore: bool,
@@ -204,6 +207,17 @@ pub struct StarTier {
     pub require_slsa_provenance: bool,
     /// CI installs dependencies from a frozen lockfile.
     pub require_hermetic_builds: bool,
+    /// `osv-scanner` runs in CI or hooks for multi-language advisory coverage.
+    pub require_osv_scanner: bool,
+    /// Advisory ignore entries carry a `reason` or an `expires` date.
+    pub forbid_ignored_cves_without_reason: bool,
+    /// README shows an OpenSSF Best Practices badge, or `.openssf-bp.json`
+    /// records the project's badge id.
+    pub require_openssf_badge: bool,
+    /// Actions are SHA-pinned and CI installs from a frozen lockfile.
+    pub require_pinned_dependencies: bool,
+    /// `SECURITY.md` explains how to report a vulnerability privately.
+    pub require_security_policy: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

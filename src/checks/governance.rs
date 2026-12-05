@@ -135,7 +135,12 @@ pub fn check_security_policy(root: &Path, profile: &Profile) -> Vec<Violation> {
     if !enforces_repo_hygiene(profile) {
         return Vec::new();
     }
+    check_security_policy_contents(root)
+}
 
+/// `SECURITY.md` explains how to report a vulnerability privately, whether or
+/// not the profile lists it among its required files.
+pub fn check_security_policy_contents(root: &Path) -> Vec<Violation> {
     let Ok(contents) = fs::read_to_string(root.join("SECURITY.md")) else {
         return vec![
             Violation::new(
@@ -167,6 +172,30 @@ pub fn check_security_policy(root: &Path, profile: &Profile) -> Vec<Violation> {
         )
         .with_file("SECURITY.md")
         .with_hint("describe the private disclosure channel and warn against public issues"),
+    ]
+}
+
+/// The README shows an OpenSSF Best Practices badge, or the badge metadata
+/// file records the project's id.
+pub fn check_openssf_badge(root: &Path) -> Vec<Violation> {
+    if root.join(".openssf-bp.json").is_file() {
+        return Vec::new();
+    }
+    if let Ok(readme) = fs::read_to_string(root.join("README.md")) {
+        if readme
+            .to_ascii_lowercase()
+            .contains("bestpractices.coreinfrastructure.org/projects/")
+        {
+            return Vec::new();
+        }
+    }
+    vec![
+        Violation::new(
+            "openssf_badge",
+            Severity::Warn,
+            "Missing OpenSSF Best Practices badge: no badge in README and no .openssf-bp.json",
+        )
+        .with_hint("register at bestpractices.coreinfrastructure.org and link the badge"),
     ]
 }
 

@@ -39,7 +39,7 @@ pub struct ScanArgs {
     #[arg(value_name = "PATH", default_value = ".")]
     pub path: Vec<PathBuf>,
 
-    /// Force a profile instead of auto-detecting it
+    /// Force one or more profiles (comma-separated) instead of auto-detecting
     #[arg(short = 'p', long)]
     pub profile: Option<String>,
 
@@ -157,7 +157,7 @@ pub struct BaselineArgs {
     #[arg(short = 'o', long, default_value = ".lintlint-baseline.json")]
     pub output: PathBuf,
 
-    /// Force a profile instead of auto-detecting it
+    /// Force one or more profiles (comma-separated) instead of auto-detecting
     #[arg(short = 'p', long)]
     pub profile: Option<String>,
 
@@ -211,7 +211,7 @@ pub struct WorkspaceArgs {
     #[arg(value_name = "PATH", default_value = ".")]
     pub path: Vec<PathBuf>,
 
-    /// Force a profile instead of auto-detecting it
+    /// Force one or more profiles (comma-separated) instead of auto-detecting
     #[arg(short = 'p', long)]
     pub profile: Option<String>,
 

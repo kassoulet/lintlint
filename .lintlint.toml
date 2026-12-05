@@ -66,6 +66,9 @@ forbid_untrusted_expressions = true
 # advisory fails CI instead of shipping silently, next to the license and
 # duplicate-crate policy `deny.toml` holds. The `advisories` job runs both.
 advisory_tools = ["cargo audit", "cargo deny"]
+require_cve_scan = true
+# SHA-pinned actions and `--locked` builds, so CI cannot resolve new code.
+require_pinned_dependencies = true
 
 [profiles.rust.stars.5]
 required_files = [
@@ -78,3 +81,7 @@ require_ci = true
 check_toolchain_consistency = true
 require_matrix_dimensions = ["os"]
 require_scorecard_ci = true
+# A suppressed advisory without a reason is never revisited.
+forbid_ignored_cves_without_reason = true
+# SECURITY.md must explain the private reporting channel, not just exist.
+require_security_policy = true

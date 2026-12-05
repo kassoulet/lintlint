@@ -1243,9 +1243,10 @@ fn builtin_oss_enterprise_profile_extends_supply_and_governance() {
         report["projects"][0]["stars"]["achieved"], 1,
         "report: {report}"
     );
-    assert_eq!(report["projects"][0]["stars"]["target"], 1);
+    // No explicit target means the whole ladder is the aim.
+    assert_eq!(report["projects"][0]["stars"]["target"], 6);
     assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
-    assert_eq!(report["projects"][0]["stars"]["target_name"], "Minimal");
+    assert_eq!(report["projects"][0]["stars"]["target_name"], "Enterprise");
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
     assert!(
         messages_of(&report)
@@ -1429,6 +1430,85 @@ fn star_ladders_are_merged_across_profiles() {
 }
 
 #[test]
+fn security_criteria_check_ci_scans_ignores_and_badges() {
+    let dir = fixture("security_matrix");
+
+    let report = json(&run(&["scan", ".", "--format", "json"], dir.path()));
+    let stars = &report["projects"][0]["stars"];
+    assert_eq!(stars["achieved"], 0, "{stars}");
+    let messages: Vec<&str> = stars["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|blocker| blocker["message"].as_str().unwrap())
+        .collect();
+    for expected in [
+        "Missing dependency vulnerability scan",
+        "Missing OSV scan",
+        "Advisory ignore without a reason or expiry: \"RUSTSEC-0000-0000\"",
+        "Missing OpenSSF Best Practices badge",
+        "Missing SECURITY.md",
+    ] {
+        assert!(
+            messages.iter().any(|message| message.contains(expected)),
+            "{expected}: {messages:?}"
+        );
+    }
+    // The reasoned ignore is accepted on its own.
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.contains("GHSA-1111-1111")),
+        "{messages:?}"
+    );
+
+    write(
+        &dir.path().join("README.md"),
+        "# Security matrix fixture\n\n[![OpenSSF Best Practices](https://www.bestpractices.coreinfrastructure.org/projects/1)](https://www.bestpractices.coreinfrastructure.org/projects/1)\n",
+    );
+    write(
+        &dir.path().join("SECURITY.md"),
+        "# Security Policy\n\n## Reporting a vulnerability\n\nReport vulnerabilities privately through the Security tab; please do not open a public issue for a vulnerability.\n",
+    );
+    write(
+        &dir.path().join("audit.toml"),
+        "[advisories]\nignore = [{ id = \"RUSTSEC-0000-0000\", expires = \"2027-01-01\" }]\n",
+    );
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "permissions:\n  contents: read\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2\n      - run: cargo audit\n      - run: osv-scanner scan source -r .\n      - run: cargo build --locked\n",
+    );
+
+    let report = json(&run(&["scan", ".", "--format", "json"], dir.path()));
+    let stars = &report["projects"][0]["stars"];
+    assert_eq!(stars["achieved"], 1, "{stars}");
+    // An empty blocker list is omitted from the JSON.
+    let blockers = stars["blockers"].as_array().map(Vec::len).unwrap_or(0);
+    assert_eq!(blockers, 0, "{stars}");
+}
+
+#[test]
+fn profile_flag_forces_a_comma_separated_list() {
+    let dir = fixture("merged_ladder");
+    write(&dir.path().join(".git/config"), "");
+
+    let report = json(&run(
+        &["scan", ".", "--profile", "beta,alpha", "--format", "json"],
+        dir.path(),
+    ));
+    // Forced profiles keep the order the flag names them in.
+    assert_eq!(report["projects"][0]["profile"], "beta, alpha");
+
+    let output = run(&["scan", ".", "--profile", "alpha,nope"], dir.path());
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unknown profile \"nope\""),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn profiles_that_disagree_on_a_level_are_flagged() {
     let dir = fixture("disagreeing_ladder");
     write(&dir.path().join(".git/config"), "");
@@ -1593,7 +1673,8 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
     let dir = fixture("repo_hygiene");
     write(&dir.path().join(".git/config"), "");
 
-    // The profile aims at the first level by default, so the report is short.
+    // With no explicit target the report aims at the whole ladder and stays
+    // report-only: blockers show, but the scan passes.
     let output = run(
         &[
             "scan",
@@ -1608,10 +1689,13 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 1 Star(s) (Minimal)"),
+        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 6 Star(s) (Enterprise)"),
         "stdout: {stdout}"
     );
-    assert!(!stdout.contains("Missing for ⭐⭐"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Missing for ⭐⭐ (Standard):"),
+        "stdout: {stdout}"
+    );
 
     // Raising the target reports the gap, and then fails the scan.
     let output = run(

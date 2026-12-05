@@ -1,0 +1,12 @@
+# The security matrix at a single level, so the test reads one blocker list.
+[profiles.secure]
+detect_all = ["pyproject.toml"]
+default_star_target = 1
+
+[profiles.secure.stars.1]
+require_cve_scan = true
+require_osv_scanner = true
+forbid_ignored_cves_without_reason = true
+require_openssf_badge = true
+require_security_policy = true
+require_pinned_dependencies = true

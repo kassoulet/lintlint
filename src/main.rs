@@ -234,15 +234,21 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
         .into());
     }
 
-    if let Some(name) = &args.profile {
-        if config.profile(name).is_none() {
-            let available = config
-                .profiles
-                .keys()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(format!("unknown profile \"{name}\" (available: {available})").into());
+    if let Some(names) = &args.profile {
+        for name in names
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            if config.profile(name).is_none() {
+                let available = config
+                    .profiles
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!("unknown profile \"{name}\" (available: {available})").into());
+            }
         }
     }
 
@@ -343,10 +349,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 let config = nested.as_ref().unwrap_or(config);
 
                 let matched: Vec<(String, &Profile)> = match forced_profile {
-                    Some(name) => config
-                        .profile(name)
-                        .map(|(canonical, profile)| vec![(canonical.to_string(), profile)])
-                        .unwrap_or_default(),
+                    Some(names) => forced_profiles(config, names),
                     None => {
                         // A project can hold several stacks, so every profile
                         // that looks at a different one applies.
@@ -687,6 +690,17 @@ fn run_workspace_report(args: WorkspaceArgs) -> Result<u8> {
 /// Findings are deduped because the global checks run for each profile, and
 /// the largest check count is kept rather than doubled. The caller replaces
 /// the stars with the merged ladder of every profile.
+/// The profiles named by `--profile a,b`, resolved against this config.
+fn forced_profiles<'a>(config: &'a Config, names: &str) -> Vec<(String, &'a Profile)> {
+    names
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .filter_map(|name| config.profile(name))
+        .map(|(canonical, profile)| (canonical.to_string(), profile))
+        .collect()
+}
+
 fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> ProjectReport {
     let mut merged = reports.remove(0);
     merged.profile = Some(profiles.join(", "));

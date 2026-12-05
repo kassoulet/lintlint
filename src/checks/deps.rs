@@ -606,9 +606,13 @@ const VULNERABILITY_SCANNERS: &[&str] = &[
     "cargo audit",
     "uv audit",
     "pip-audit",
+    "safety check",
     "npm audit",
+    "bun audit",
     "cargo deny",
     "pnpm audit",
+    "govulncheck",
+    "osv-scanner",
     "dependency-review",
 ];
 
@@ -632,6 +636,98 @@ pub fn check_vulnerability_scan(root: &Path) -> Vec<Violation> {
         )
         .with_hint("add `cargo audit` or `uv audit` to CI or hooks"),
     ]
+}
+
+/// `osv-scanner` covers several ecosystems from one database.
+pub fn check_osv_scanner(root: &Path) -> Vec<Violation> {
+    let files = ConfigFiles::load(root);
+    if files.find_code("osv-scanner").is_some() {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "osv_scanner",
+            Severity::Error,
+            "Missing OSV scan: no `osv-scanner` step in CI or hooks",
+        )
+        .with_hint("add `osv-scanner scan source -r .` to CI or hooks"),
+    ]
+}
+
+/// Advisory ignores must say why they exist, so a suppression is revisited.
+///
+/// `audit.toml`, `deny.toml` and `.pip-audit.toml` all accept an ignore list;
+/// a table entry with a `reason` or an expiry stays, a bare id does not.
+pub fn check_ignored_advisories(root: &Path) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    for name in ["audit.toml", "deny.toml", ".pip-audit.toml"] {
+        let Ok(contents) = std::fs::read_to_string(root.join(name)) else {
+            continue;
+        };
+        let Ok(document) = toml::from_str::<toml::Value>(&contents) else {
+            continue;
+        };
+        for (id, justified) in ignored_advisories(&document) {
+            if justified {
+                continue;
+            }
+            violations.push(
+                Violation::new(
+                    "advisory_ignore",
+                    Severity::Warn,
+                    format!("Advisory ignore without a reason or expiry: \"{id}\""),
+                )
+                .with_file(name)
+                .with_hint("add `reason = \"...\"` or `expires = \"YYYY-MM-DD\"` to the entry"),
+            );
+        }
+    }
+    violations
+}
+
+fn ignored_advisories(value: &toml::Value) -> Vec<(String, bool)> {
+    let mut ignores = Vec::new();
+    match value {
+        toml::Value::Table(table) => {
+            for (key, value) in table {
+                if key == "ignore" || key == "ignored" {
+                    let toml::Value::Array(entries) = value else {
+                        continue;
+                    };
+                    for entry in entries {
+                        match entry {
+                            toml::Value::String(id) => ignores.push((id.clone(), false)),
+                            toml::Value::Table(entry) => {
+                                let id = entry
+                                    .get("id")
+                                    .and_then(toml::Value::as_str)
+                                    .unwrap_or("unknown advisory")
+                                    .to_string();
+                                let justified =
+                                    ["reason", "expires", "until", "date"].iter().any(|key| {
+                                        entry
+                                            .get(*key)
+                                            .and_then(toml::Value::as_str)
+                                            .is_some_and(|value| !value.trim().is_empty())
+                                    });
+                                ignores.push((id, justified));
+                            }
+                            _ => {}
+                        }
+                    }
+                } else {
+                    ignores.extend(ignored_advisories(value));
+                }
+            }
+        }
+        toml::Value::Array(values) => {
+            for value in values {
+                ignores.extend(ignored_advisories(value));
+            }
+        }
+        _ => {}
+    }
+    ignores
 }
 
 /// A dependency licence audit runs in CI or hooks.
@@ -778,9 +874,31 @@ fn read_json(path: &Path) -> Option<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::{
-        cargo_spec_is_loose, check_license_audit, dep_version, python_requirement_is_loose,
-        requirement_name,
+        cargo_spec_is_loose, check_ignored_advisories, check_license_audit, dep_version,
+        python_requirement_is_loose, requirement_name,
     };
+
+    #[test]
+    fn advisory_ignores_need_a_reason_or_an_expiry() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(check_ignored_advisories(dir.path()).is_empty());
+
+        std::fs::write(
+            dir.path().join("audit.toml"),
+            "[advisories]\nignore = [\n  \"RUSTSEC-0000-0000\",\n  { id = \"GHSA-1111-1111\", reason = \"no fix yet\" },\n]\n",
+        )
+        .unwrap();
+        let violations = check_ignored_advisories(dir.path());
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("RUSTSEC-0000-0000"));
+
+        std::fs::write(
+            dir.path().join("audit.toml"),
+            "[advisories]\nignore = [{ id = \"RUSTSEC-0000-0000\", expires = \"2027-01-01\" }]\n",
+        )
+        .unwrap();
+        assert!(check_ignored_advisories(dir.path()).is_empty());
+    }
 
     #[test]
     fn licence_audit_needs_a_configured_tool() {

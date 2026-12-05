@@ -43,6 +43,15 @@ pub fn glyph(achieved: u8) -> String {
     stars
 }
 
+/// Text-presentation glyphs, so a filled and an empty star keep the same
+/// width in HTML, where the emoji star falls back to a wider font.
+pub fn text_glyph(achieved: u8) -> String {
+    let achieved = achieved.min(6);
+    let mut stars = "★".repeat(usize::from(achieved));
+    stars.push_str(&"☆".repeat(usize::from(6 - achieved)));
+    stars
+}
+
 fn levels(stars: &BTreeMap<String, StarTier>) -> BTreeMap<u8, StarTier> {
     stars
         .iter()
@@ -208,6 +217,13 @@ fn evaluate_named(
     // a default of the first level reports `2 of 2` stars instead of a target
     // below the rating. `--enforce-stars` keeps the level asked for, so the
     // gate still compares against it.
+    // With no configured aim, the target is the whole ladder: stars report
+    // the distance to the best tier, and only `--enforce-stars` fails on it.
+    let default_target = if default_target == 0 {
+        highest
+    } else {
+        default_target
+    };
     let default_target = default_target.clamp(1, highest);
     let target = enforced_target
         .unwrap_or_else(|| default_target.max(achieved))
@@ -417,6 +433,25 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
     }
     if tier.require_vulnerability_scan {
         blockers.extend(convert(level, deps::check_vulnerability_scan(root)));
+    }
+    if tier.require_osv_scanner {
+        blockers.extend(convert(level, deps::check_osv_scanner(root)));
+    }
+    if tier.forbid_ignored_cves_without_reason {
+        blockers.extend(convert(level, deps::check_ignored_advisories(root)));
+    }
+    if tier.require_openssf_badge {
+        blockers.extend(convert(level, governance::check_openssf_badge(root)));
+    }
+    if tier.require_security_policy {
+        blockers.extend(convert(
+            level,
+            governance::check_security_policy_contents(root),
+        ));
+    }
+    if tier.require_pinned_dependencies {
+        blockers.extend(convert(level, parity::check_actions(root, true)));
+        blockers.extend(convert(level, ci_auditor::check_hermetic_builds(root)));
     }
 
     if tier.require_suppression_reason {
