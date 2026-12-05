@@ -1,7 +1,7 @@
 name: Release
 
-# Only a `v*` tag publishes. The tag has to name the version in `Cargo.toml`,
-# which the job checks before it uploads anything.
+# Only a `v*` tag releases. The tag has to name the version in `Cargo.toml`,
+# which the `version` job checks before anything is uploaded.
 on:
   push:
     tags: ["v*"]
@@ -11,15 +11,15 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # A publish cannot be undone, so finish the running one instead of
-  # cancelling it halfway through the upload.
+  # A publish and a release cannot be undone, so finish the running one
+  # instead of cancelling it halfway through.
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: crates.io
+  version:
+    name: version
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -29,6 +29,70 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           test "v$version" = "$GITHUB_REF_NAME"
+
+  binaries:
+    name: binaries (${{ matrix.target }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    # `gh release create` and `gh release upload` write the release the run
+    # attaches its archive to.
+    permissions:
+      contents: write
+    strategy:
+      # One platform failing must not hide the archive the other one built.
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+
+      # Each runner builds natively for its own architecture, so no
+      # cross-compilation toolchain has to be installed here.
+      - name: Build the release binary
+        run: cargo build --release --locked --bin lintlint
+
+      # `lintlint-<tag>-<target>.tar.gz` unpacks to one directory holding
+      # the binary, `README.md` and `LICENSE`, and the checksum file next to
+      # it lets a download be verified before it is installed.
+      - name: Package the binary
+        run: |
+          staging="lintlint-$GITHUB_REF_NAME-${{ matrix.target }}"
+          mkdir -p "$staging"
+          cp target/release/lintlint README.md LICENSE "$staging/"
+          tar -czf "$staging.tar.gz" "$staging"
+          sha256sum "$staging.tar.gz" > "$staging.tar.gz.sha256"
+
+      # Both arches attach to the same release, so the first one creates it
+      # (`--verify-tag` fails if the tag is not a tag of this repository)
+      # and the second one only uploads.
+      - name: Attach the archive to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          gh release upload "$GITHUB_REF_NAME" \
+            "lintlint-$GITHUB_REF_NAME-$TARGET.tar.gz" \
+            "lintlint-$GITHUB_REF_NAME-$TARGET.tar.gz.sha256" \
+            --clobber
+
+  publish:
+    name: crates.io
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # `--locked` publishes the dependency set the tests ran against, so the
       # published crate is the one CI verified. The token belongs to the

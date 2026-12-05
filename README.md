@@ -16,14 +16,20 @@ really runs the linters".
 # From crates.io
 cargo install lintlint
 
+# A prebuilt Linux binary, with the checksum next to it
+TAG=v0.1.0 TARGET=x86_64-unknown-linux-gnu
+gh release download "$TAG" --pattern "lintlint-$TAG-$TARGET.tar.gz*"
+sha256sum -c "lintlint-$TAG-$TARGET.tar.gz.sha256"
+tar -xzf "lintlint-$TAG-$TARGET.tar.gz"
+
 # From a checkout, including unreleased changes
 cargo install --path .
 ```
 
-Releases are tagged `v<version>`, and a `v*` tag publishes the crate to
-[crates.io](https://crates.io/crates/lintlint) from
-`.github/workflows/release.yml`, after the job checks the tag matches
-`Cargo.toml`.
+Releases are tagged `v<version>`, and a `v*` tag attaches
+`lintlint-<tag>-<target>.tar.gz` archives for `x86_64-unknown-linux-gnu`
+and `aarch64-unknown-linux-gnu` to the GitHub release and publishes the
+crate to [crates.io](https://crates.io/crates/lintlint).
 
 ## Usage
 
@@ -705,8 +711,11 @@ pushes and weekly, then uploads the SARIF results; it is the workflow the
 star ladder's `scorecard_ci` criterion reads.
 
 `.github/workflows/release.yml` runs on a `v*` tag only. It checks that
-the tag names the version in `Cargo.toml`, then runs `cargo publish
---locked` with the repository's `CARGO_REGISTRY_TOKEN` secret, so a tag is
+the tag names the version in `Cargo.toml`, builds `lintlint` for
+`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` on native
+runners, and attaches each archive with its `.sha256` file to the GitHub
+release. The same run then publishes the crate with `cargo publish
+--locked` and the repository's `CARGO_REGISTRY_TOKEN` secret, so a tag is
 what puts a version on crates.io and `cargo install lintlint` picks it up.
 
 Local equivalent of the CI checks:
