@@ -328,7 +328,7 @@ check reports a missing key, a non-string value or a different string.
 | `forbid_wildcard_deps` | warn | `Cargo.toml` and `pyproject.toml` requirements are pinned: flags `*`, `>=0.0.0`, lower-bound-only specs and bare Python requirements |
 | `check_workspace_deps` | warn | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning a conflicting version |
 | `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
-| `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions, GitLab CI or CircleCI; Maven/Gradle plugins count when CI runs the build tool) |
+| `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions, GitLab CI or CircleCI; Maven/Gradle plugins count when CI runs the build tool); a tool named only on a comment line (for example `# shellcheck disable=SC2086`) is not configured |
 | `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory; `pre-commit` counts as declared when `default_install_hook_types` is absent, because that is the stage both managers install by default |
 | action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged. `dtolnay/rust-toolchain` is exempt for its documented channel refs (`@stable`, `@beta`, `@nightly`, numeric versions), which select a toolchain rather than an action revision. With `require_sha_pins`, only a full 40-character commit SHA is accepted, so even that documented channel exception is rejected |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
@@ -621,6 +621,11 @@ requests:
   repository audits itself with its own `.lintlint.toml`, which excludes the
   fixture trees. Formatting and lints are not repeated here: the `prek` job
   already runs them from the repository's own hook definitions.
+* `.lintlint.toml` also declares the five-tier star ladder for its `rust`
+  profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
+  `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
+  criteria that block it and the scan still passes unless `--enforce-stars`
+  asks for that tier explicitly.
 
 Local equivalent of the CI checks:
 

@@ -9,6 +9,8 @@ exclude = ["tests/fixtures"]
 [profiles.rust]
 description = "Rust crate or workspace using cargo fmt + clippy"
 detect_all = ["Cargo.toml"]
+# The profile aims for the highest defined star tier; `scan .` reports it.
+default_star_target = 5
 
 [profiles.rust.checks]
 require_git = true
@@ -31,3 +33,33 @@ require_timeout_minutes = true
 require_concurrency = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
+
+# The five-star ladder this repository holds itself to. Each level builds on
+# the previous one, so `scan .` prints the rating for its own tree. Stars are
+# report-only here: CI runs `--fail-on warn` without `--enforce-stars`, so a
+# dropped level shows the blockers instead of failing the build.
+[profiles.rust.stars.1]
+require_git = true
+required_files = ["README.md", "LICENSE", ".gitignore"]
+
+[profiles.rust.stars.2]
+require_pre_commit_config = true
+required_hook_stages = ["pre-commit", "commit-msg"]
+required_tools = ["cargo fmt", "cargo clippy"]
+require_lockfile = true
+
+[profiles.rust.stars.3]
+forbid_wildcard_deps = true
+check_workspace_deps = true
+require_suppression_reason = true
+check_ci_hook_parity = true
+
+[profiles.rust.stars.4]
+require_sha_pins = true
+require_ci_permissions = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true
+
+[profiles.rust.stars.5]
+require_ci = true
+check_toolchain_consistency = true
