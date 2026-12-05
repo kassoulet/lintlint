@@ -178,7 +178,7 @@ complete project at three stars.
 | Level | Tier | Items the level adds | Rule |
 | --- | --- | --- | --- |
 | 1 | Minimal | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
-| 2 | Standard | a CI workflow, a `timeout-minutes` bound on every job, cancelled superseded runs (`require_ci`, `require_job_timeouts`, `max_job_timeout_minutes`, `require_concurrency_cancel`) | `LL-CI-001`–`LL-CI-003` |
+| 2 | Standard | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`) | `LL-CI-001`–`LL-CI-003` |
 | 3 | Hygiene | a pre-commit or prek hook configuration (`require_pre_commit_config`) | `LL-HOOK-001` |
 | 4 | Robust | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
 | 5 | Gold OSS | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |

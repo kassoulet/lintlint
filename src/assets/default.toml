@@ -425,7 +425,6 @@ require_clean_gitignore = true
 [profiles.star-ladder.stars.2]
 require_ci = true
 require_job_timeouts = true
-max_job_timeout_minutes = 30
 require_concurrency_cancel = true
 
 [profiles.star-ladder.stars.3]

@@ -1602,12 +1602,12 @@ fn enterprise_gap_reports_each_new_criterion() {
     assert_eq!(output.status.code(), Some(1));
     let report = json(&output);
     let stars = &report["projects"][0]["stars"];
-    assert_eq!(stars["achieved"], 1, "report: {report}");
+    // The 45-minute job no longer blocks level 2, so the gap starts at hooks.
+    assert_eq!(stars["achieved"], 2, "report: {report}");
     assert_eq!(stars["target"], 6);
 
     let checks = blocker_checks(&report);
     for check in [
-        "ci_timeout",
         "pre_commit_config",
         "ci_caching",
         "license_audit",
@@ -1619,18 +1619,11 @@ fn enterprise_gap_reports_each_new_criterion() {
         assert!(checks.iter().any(|found| found == check), "{checks:?}");
     }
 
-    let timeout = stars["blockers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|blocker| blocker["check"] == "ci_timeout")
-        .unwrap();
+    // The ladder asks for a timeout, not for a ceiling: this fixture's
+    // 45-minute job is accepted.
     assert!(
-        timeout["message"]
-            .as_str()
-            .unwrap()
-            .contains("above the 30 minute bound"),
-        "{timeout}"
+        !checks.iter().any(|check| check == "ci_timeout"),
+        "{checks:?}"
     );
 }
 

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The built-in star ladder requires every CI job to declare a
+  `timeout-minutes` value but no longer caps it at 30 minutes;
+  `max_job_timeout_minutes` remains an opt-in tier field for projects that
+  want a ceiling.
 - The built-in star ladder requires an OSV scan and an OpenSSF badge at Gold
   OSS: `require_osv_scanner` and `require_openssf_badge` are enabled in the
   embedded `star-ladder`. A README that links either an OpenSSF Best
