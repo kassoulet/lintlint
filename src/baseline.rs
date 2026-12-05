@@ -311,7 +311,9 @@ pub fn base(targets: &[PathBuf]) -> PathBuf {
             break;
         }
     }
-    base
+    // Keys are written the way reports render paths: `/` separators and no
+    // Windows verbatim prefix, which is also how project roots are stored.
+    PathBuf::from(crate::report::display_path(&base))
 }
 
 #[cfg(test)]
