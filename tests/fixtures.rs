@@ -2201,4 +2201,17 @@ fn builtin_profiles_cover_the_corpus_stacks() {
             .collect();
         assert!(names.contains(&profile), "{fixture_name}: {names:?}");
     }
+
+    // A CI job that runs `shellcheck` is not a shell project on its own.
+    let dir = fixture("shell_no_script_project");
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let names: Vec<&str> = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|project| project["profile"].as_str())
+        .collect();
+    assert!(names.is_empty(), "shell_no_script_project: {names:?}");
 }

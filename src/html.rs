@@ -111,6 +111,16 @@ tr:last-child td { border-bottom: none; }
 .hint { color: var(--muted); font-size: 0.85rem; margin-top: 0.15rem; }
 ul { margin: 0.2rem 0; padding-left: 1.2rem; }
 li { margin: 0.15rem 0; }
+details.checks {
+  margin: 0.9rem 0; border: 1px solid var(--line); border-radius: 0.4rem;
+  background: var(--bg);
+}
+details.checks > summary {
+  padding: 0.45rem 0.6rem; cursor: pointer; color: var(--muted);
+  font-size: 0.86rem;
+}
+details.checks[open] > summary { border-bottom: 1px solid var(--line); }
+details.checks table { font-size: 0.86rem; }
 footer { margin-top: 2rem; font-size: 0.82rem; }
 "#;
 
@@ -305,6 +315,7 @@ fn render_project(project: &ProjectReport, html: &mut String) {
     }
 
     render_stars(project, html);
+    render_checks(project, html);
     render_violations(project, html);
     render_fixes(project, html);
 
@@ -345,6 +356,44 @@ fn render_stars(project: &ProjectReport, html: &mut String) {
         }
         html.push_str("</ul>\n</div>\n");
     }
+}
+
+/// Every check that ran, expanded on demand, so the passes behind a green
+/// project are as visible as the findings behind a red one.
+fn render_checks(project: &ProjectReport, html: &mut String) {
+    if project.checks.is_empty() {
+        return;
+    }
+    let with_findings = project
+        .checks
+        .iter()
+        .filter(|check| check.findings > 0)
+        .count();
+    html.push_str(&format!(
+        "<details class=\"checks\">\n<summary>Checks: {} executed · {} with findings</summary>\n",
+        project.checks.len(),
+        with_findings
+    ));
+    html.push_str("<table>\n<thead><tr><th>Check</th><th>Result</th></tr></thead>\n<tbody>\n");
+    for check in &project.checks {
+        let (class, label) = match check.severity {
+            None => ("pass", "pass".to_string()),
+            Some(severity) => (
+                severity_class(severity),
+                format!(
+                    "{} finding(s) · {}",
+                    check.findings,
+                    severity_label(severity)
+                ),
+            ),
+        };
+        html.push_str(&format!(
+            "<tr><td>{}</td><td><span class=\"sev {class}\">{}</span></td></tr>\n",
+            escape(&check.check),
+            escape(&label)
+        ));
+    }
+    html.push_str("</tbody>\n</table>\n</details>\n");
 }
 
 fn render_violations(project: &ProjectReport, html: &mut String) {
@@ -564,7 +613,7 @@ fn escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::StarReport;
+    use crate::report::{CheckOutcome, StarReport};
 
     fn project(status: Status, root: &str) -> ProjectReport {
         ProjectReport {
@@ -574,6 +623,7 @@ mod tests {
             description: None,
             parent: None,
             status,
+            checks: Vec::new(),
             checks_run: 3,
             suppressed: 0,
             detail: None,
@@ -581,6 +631,43 @@ mod tests {
             violations: Vec::new(),
             fixes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn checks_panel_lists_every_check_and_its_result() {
+        let mut clean = project(Status::Warn, "web");
+        clean.checks = vec![
+            CheckOutcome {
+                check: "git repository".to_string(),
+                findings: 0,
+                severity: None,
+            },
+            CheckOutcome {
+                check: "license compliance".to_string(),
+                findings: 1,
+                severity: Some(Severity::Warn),
+            },
+        ];
+        let html = render(&WorkspaceReport::new(
+            None,
+            "/tmp/ws".to_string(),
+            1.0,
+            vec![clean],
+        ));
+        assert!(
+            html.contains("<summary>Checks: 2 executed · 1 with findings</summary>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<td>git repository</td><td><span class=\"sev pass\">pass</span></td>"),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "<td>license compliance</td><td><span class=\"sev warn\">1 finding(s) · warn</span></td>"
+            ),
+            "{html}"
+        );
     }
 
     #[test]

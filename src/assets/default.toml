@@ -442,13 +442,13 @@ required_tools = ["cmake", "ctest"]
 # ------------------------------------------------------------------------------
 # PROFILE: shell scripts
 # ------------------------------------------------------------------------------
-# A shell project has no marker of its own, so a CI job that runs
-# `shellcheck` marks it too: the repository keeps shell scripts and checks
-# them, whatever its primary language. A commented mention is not a marker.
+# A shell project has no marker of its own, so the shell scripts in the
+# tree are the marker: a `#!` line naming a shell, read rather than guessed
+# from a file name. A CI job that runs `shellcheck` alone does not make a
+# repository a shell project.
 [profiles.shell]
 description = "Shell scripts checked with shellcheck"
-detect_any = [".shellcheckrc", "shellcheckrc"]
-detect_content = { ".github/workflows" = ["shellcheck"] }
+detect_shell_scripts = true
 
 [profiles.shell.checks]
 require_git = true

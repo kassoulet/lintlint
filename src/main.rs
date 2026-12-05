@@ -532,6 +532,9 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
         for (path, needles) in &profile.detect_content {
             writeln!(out, "  detect in:    {path}: {}", join_or(needles))?;
         }
+        if profile.detect_shell_scripts {
+            writeln!(out, "  detect shell: true")?;
+        }
         writeln!(out, "  require git:  {}", profile.checks.require_git)?;
         writeln!(
             out,
@@ -723,9 +726,24 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
         if report.sha_pin_mode == Some(ShaPinMode::FullSha) {
             merged.sha_pin_mode = Some(ShaPinMode::FullSha);
         }
+        merged.checks.extend(report.checks);
         merged.violations.extend(report.violations);
         merged.fixes.extend(report.fixes);
     }
+
+    // A check shared by two profiles ran once per profile, so its findings
+    // are listed once, with the larger count.
+    merged
+        .checks
+        .sort_by(|left, right| left.check.cmp(&right.check));
+    merged.checks.dedup_by(|left, right| {
+        if left.check != right.check {
+            return false;
+        }
+        left.findings = left.findings.max(right.findings);
+        left.severity = left.severity.max(right.severity);
+        true
+    });
 
     merged.violations.sort_by(|left, right| {
         right

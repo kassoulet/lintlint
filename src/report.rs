@@ -143,6 +143,17 @@ pub struct StarReport {
     pub blockers: Vec<StarBlocker>,
 }
 
+/// One check that ran for a project, and what it found.
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckOutcome {
+    pub check: String,
+    /// Findings the check reported, before suppression.
+    pub findings: usize,
+    /// Highest severity among its findings, absent when it passed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectReport {
     pub root: String,
@@ -157,6 +168,10 @@ pub struct ProjectReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     pub status: Status,
+    /// Every check that ran, with its result, so the HTML report can list
+    /// the passes as well as the findings.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckOutcome>,
     pub checks_run: usize,
     /// Violations dropped by inline `lintlint-ignore` annotations.
     #[serde(skip_serializing_if = "is_zero")]
@@ -187,6 +202,7 @@ impl ProjectReport {
             description: None,
             parent: None,
             status: Status::Skipped,
+            checks: Vec::new(),
             checks_run: 0,
             suppressed: 0,
             detail: None,

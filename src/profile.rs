@@ -1,6 +1,7 @@
 //! Detection of project roots and profile matching.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::Path;
 
 use crate::config::{Config, Profile};
@@ -29,30 +30,35 @@ pub fn marker_present(root: &Path, marker: &str) -> bool {
 
 /// A profile matches when every `detect_all` entry exists and, if `detect_any`
 /// is given, at least one of its entries exists, or when a `detect_content`
-/// entry names a marker inside its file. A profile without any detection
-/// rule acts as a catch-all fallback.
+/// entry names a marker inside its file. `detect_shell_scripts` is a
+/// condition on top: the tree must hold a shell script. A profile without
+/// any detection rule acts as a catch-all fallback.
 pub fn matches(root: &Path, profile: &Profile) -> bool {
-    let catch_all = profile.detect_all.is_empty()
-        && profile.detect_any.is_empty()
-        && profile.detect_content.is_empty();
+    let has_markers = !profile.detect_all.is_empty()
+        || !profile.detect_any.is_empty()
+        || !profile.detect_content.is_empty();
+    let catch_all = !has_markers && !profile.detect_shell_scripts;
     if catch_all {
         return true;
     }
-    let by_file = (!profile.detect_all.is_empty() || !profile.detect_any.is_empty())
-        && profile
-            .detect_all
-            .iter()
-            .all(|marker| marker_present(root, marker))
-        && (profile.detect_any.is_empty()
-            || profile
-                .detect_any
+    let by_marker = !has_markers || {
+        let by_file = (!profile.detect_all.is_empty() || !profile.detect_any.is_empty())
+            && profile
+                .detect_all
                 .iter()
-                .any(|marker| marker_present(root, marker)));
-    by_file
-        || profile
-            .detect_content
-            .iter()
-            .any(|(path, needles)| content_matches(root, path, needles))
+                .all(|marker| marker_present(root, marker))
+            && (profile.detect_any.is_empty()
+                || profile
+                    .detect_any
+                    .iter()
+                    .any(|marker| marker_present(root, marker)));
+        by_file
+            || profile
+                .detect_content
+                .iter()
+                .any(|(path, needles)| content_matches(root, path, needles))
+    };
+    by_marker && (!profile.detect_shell_scripts || contains_shell_script(root))
 }
 
 /// The file `path` names one of `needles` on a line that is not a comment.
@@ -78,9 +84,91 @@ fn names_needle(text: &str, needles: &[String]) -> bool {
     })
 }
 
+/// Interpreter names that make a `#!` line a shell script.
+const SHELL_INTERPRETERS: &[&str] = &["sh", "bash", "dash", "ksh", "zsh", "ash", "mksh"];
+
+/// Directories a shell script is never looked for in.
+const SCRIPT_IGNORED_DIRECTORIES: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    ".venv",
+    "venv",
+    ".build",
+    "dist",
+    "builddir",
+    "_build",
+    "__pycache__",
+    "vendor",
+];
+
+/// The tree holds a shell script, read from its `#!` line rather than from
+/// its name, so the extension-less scripts a repository keeps are found too.
+fn contains_shell_script(root: &Path) -> bool {
+    let mut pending = vec![root.to_path_buf()];
+    let mut visited = 0;
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited > 4000 {
+                return false;
+            }
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !SCRIPT_IGNORED_DIRECTORIES.contains(&name.as_str()) {
+                    pending.push(entry.path());
+                }
+                continue;
+            }
+            if file_type.is_file() && is_shell_script(&entry.path()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_shell_script(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut buffer = [0u8; 120];
+    let Ok(read) = file.read(&mut buffer) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&buffer[..read]);
+    let Some(line) = text.lines().next() else {
+        return false;
+    };
+    let Some(rest) = line.strip_prefix("#!") else {
+        return false;
+    };
+    let mut words = rest.split_whitespace();
+    let Some(program) = words.next() else {
+        return false;
+    };
+    // `#!/usr/bin/env bash` names `bash` in the next word; `#!/bin/bash`
+    // names it in the path.
+    let interpreter = if program.ends_with("env") {
+        words.next().unwrap_or("")
+    } else {
+        program.rsplit('/').next().unwrap_or("")
+    };
+    SHELL_INTERPRETERS.contains(&interpreter)
+}
+
 /// Specificity of a profile: more detection rules means a stronger claim.
 pub fn score(profile: &Profile) -> usize {
-    profile.detect_all.len() * 2 + profile.detect_any.len() + profile.detect_content.len()
+    profile.detect_all.len() * 2
+        + profile.detect_any.len()
+        + profile.detect_content.len()
+        + usize::from(profile.detect_shell_scripts)
 }
 
 /// How many of a profile's required tools appear in `pyproject.toml`.
@@ -127,6 +215,7 @@ pub fn detect_matches<'a>(
             !profile.detect_all.is_empty()
                 || !profile.detect_any.is_empty()
                 || !profile.detect_content.is_empty()
+                || profile.detect_shell_scripts
         })
         .filter(|(_, profile)| matches(root, profile))
         .map(|(name, profile)| {

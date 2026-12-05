@@ -125,7 +125,11 @@ the same effect; the flag overrides it.
 The HTML report shows the date it was generated next to the tool version, and
 each project's star rating leading its collapsed row so the ratings line up; the
 tooltip names the achieved tier and the target. A report with several projects also summarises the ratings
-with an average and the count of projects per level.
+with an average and the count of projects per level. Each project has an
+expandable **Checks** panel listing every check that ran, the ones that
+passed marked `pass` and the others with their finding count and highest
+severity, so the checks behind a green project are as visible as the
+findings behind a red one.
 
 | Flag | Description |
 | --- | --- |
@@ -149,7 +153,7 @@ with an average and the count of projects per level.
 | `--dry-run` | Preview the planned fixes without writing anything |
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
-| `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with the findings in expandable details |
+| `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with every check and its result, and the findings, in expandable details |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
@@ -214,7 +218,7 @@ Resolution order, first match wins:
 | `jvm` | JVM projects built with Gradle or Maven |
 | `go` | Go modules using `golangci-lint`, with a `go.sum` lockfile |
 | `cmake-cpp` | C / C++ projects built and tested with CMake and CTest |
-| `shell` | shell scripts checked with `shellcheck`, detected from a shellcheck config or a CI job that runs `shellcheck` |
+| `shell` | shell scripts checked with `shellcheck`, detected by the shell scripts in the tree |
 | `kotlin` | Kotlin projects using `ktlint`, detected from the Kotlin DSL, a Kotlin lint config or the Kotlin plugin in `build.gradle` |
 | `star-ladder` | the ladder that rates profiles declaring no tiers of their own |
 | `generic` | fallback for repositories without a specialised profile |
@@ -324,8 +328,11 @@ Detection can read a file's content as well as its name: `detect_content`
 maps a file to the strings any of which marks it, so a `build.gradle` that
 names the Kotlin plugin is a Kotlin marker while the same file name alone is
 a JVM one. A directory key such as `.github/workflows` matches when any
-file directly inside it contains one of the strings, so a CI job that runs
-`shellcheck` marks a shell project. A mention in a comment is not a marker.
+file directly inside it contains one of the strings, and a mention in a
+comment is not a marker. `detect_shell_scripts` also requires a shell
+script in the tree (a `#!` line naming `sh`, `bash`, `dash`, `ksh` or
+`zsh`), so a CI job that runs `shellcheck` alone does not make a project
+a shell one.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`

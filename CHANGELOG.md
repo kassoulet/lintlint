@@ -31,9 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of looking like a broken audit.
 - `detect_content` marks a project by a file's content as well as its name:
   a `build.gradle` that names the Kotlin plugin is rated as `kotlin` rather
-  than as the `jvm` project its file name suggests, and a CI job that runs
-  `shellcheck` marks a shell project, so a shell-heavy repository is
-  audited for shell hygiene whatever its primary language.
+  than as the `jvm` project its file name suggests, while a plain JVM
+  project still never matches.
+- `detect_shell_scripts` requires a shell script in the tree, read from its
+  `#!` line, so a repository that keeps shell scripts is audited for shell
+  hygiene whatever its primary language, and a CI job that runs `shellcheck`
+  alone does not make the repository a shell project.
+- The HTML report has an expandable **Checks** panel per project listing
+  every check that ran and its result, with the passes beside the findings,
+  and the JSON report carries the same list under `checks`.
 
 ## [0.2.0] - 2026-12-05
 

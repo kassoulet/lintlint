@@ -22,7 +22,7 @@ use clap::ValueEnum;
 
 use crate::baseline;
 use crate::config::{Profile, Settings};
-use crate::report::{ProjectReport, Severity, ShaPinMode, Status, Violation};
+use crate::report::{CheckOutcome, ProjectReport, Severity, ShaPinMode, Status, Violation};
 
 /// Check groups selectable with `--only` / `--skip`.
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,25 +125,41 @@ pub fn analyze(
         .as_deref()
         .map(token_scanner::ConfigFiles::load);
     let mut violations: Vec<Violation> = Vec::new();
-    let mut checks_run: usize = 0;
+    let mut outcomes: Vec<CheckOutcome> = Vec::new();
 
     if filter.allows(Category::Hooks) {
         if checks.require_git {
-            checks_run += 1;
-            violations.extend(git_hook::check_git_present(root));
+            record(
+                &mut outcomes,
+                "git repository",
+                git_hook::check_git_present(root),
+                &mut violations,
+            );
         }
         if checks.require_pre_commit_config {
-            checks_run += 1;
-            violations.extend(git_hook::check_pre_commit_config(root));
+            record(
+                &mut outcomes,
+                "pre-commit configuration",
+                git_hook::check_pre_commit_config(root),
+                &mut violations,
+            );
         }
         if !filter.skips_installed_hooks() {
             for hook in &checks.require_installed_hooks {
-                checks_run += 1;
-                violations.extend(git_hook::check_installed_hook(root, hook));
+                record(
+                    &mut outcomes,
+                    format!("installed hook \"{hook}\""),
+                    git_hook::check_installed_hook(root, hook),
+                    &mut violations,
+                );
             }
         }
-        checks_run += 1;
-        violations.extend(prek::check(root, checks.require_prek));
+        record(
+            &mut outcomes,
+            "prek",
+            prek::check(root, checks.require_prek),
+            &mut violations,
+        );
     }
 
     if filter.allows(Category::Ci) {
@@ -152,49 +168,83 @@ pub fn analyze(
             // The workspace root's CI covers its members.
             let covered = layout.workspace.as_deref().is_some_and(ci_auditor::has_ci);
             if !covered {
-                checks_run += 1;
-                violations.extend(ci_auditor::check_ci_present(root));
+                record(
+                    &mut outcomes,
+                    "CI workflow",
+                    ci_auditor::check_ci_present(root),
+                    &mut violations,
+                );
             }
         }
-        checks_run += 1;
-        violations.extend(ci_auditor::check_workflow_structure(root));
-        checks_run += 1;
-        violations.extend(meson::check_ninja(root));
-        checks_run += 1;
-        violations.extend(python_build::check_install_step(root));
+        record(
+            &mut outcomes,
+            "workflow structure",
+            ci_auditor::check_workflow_structure(root),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "ninja",
+            meson::check_ninja(root),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "install step",
+            python_build::check_install_step(root),
+            &mut violations,
+        );
         let mut ci = profile.ci.clone().unwrap_or_default();
         ci.forbid_pull_request_target |= checks.forbid_pull_request_target;
         ci.forbid_untrusted_expressions |= checks.forbid_untrusted_expressions;
         if !ci.required_workflow_triggers.is_empty() {
-            checks_run += 1;
-            violations.extend(ci_auditor::check_triggers(
-                root,
-                &ci.required_workflow_triggers,
-            ));
+            record(
+                &mut outcomes,
+                "workflow triggers",
+                ci_auditor::check_triggers(root, &ci.required_workflow_triggers),
+                &mut violations,
+            );
         }
         if !ci.required_steps.is_empty() {
-            checks_run += 1;
-            violations.extend(ci_auditor::check_steps(root, &ci.required_steps));
+            record(
+                &mut outcomes,
+                "workflow steps",
+                ci_auditor::check_steps(root, &ci.required_steps),
+                &mut violations,
+            );
         }
-        checks_run += 1;
-        violations.extend(ci_auditor::check_branch_filters(root));
+        record(
+            &mut outcomes,
+            "branch filters",
+            ci_auditor::check_branch_filters(root),
+            &mut violations,
+        );
         if ci.security_enabled() {
-            checks_run += 1;
-            violations.extend(ci_auditor::check_security(root, &ci));
+            record(
+                &mut outcomes,
+                "workflow security",
+                ci_auditor::check_security(root, &ci),
+                &mut violations,
+            );
         }
-        checks_run += 1;
-        violations.extend(governance::check_scorecard_ci(root, profile));
+        record(
+            &mut outcomes,
+            "scorecard",
+            governance::check_scorecard_ci(root, profile),
+            &mut violations,
+        );
     }
 
     if filter.allows(Category::Tokens) {
         for tool in &checks.required_tools {
-            checks_run += 1;
             let found = files.find_code(tool).is_some()
                 || workspace_files
                     .as_ref()
                     .is_some_and(|files| files.find_code(tool).is_some());
-            if !found {
-                violations.push(
+            let findings = if found {
+                Vec::new()
+            } else {
+                vec![
                     Violation::new(
                         "required_tools",
                         Severity::Error,
@@ -203,17 +253,24 @@ pub fn analyze(
                         ),
                     )
                     .with_hint(format!("add \"{tool}\" to a scanned configuration file (pyproject.toml, Cargo.toml, .pre-commit-config.yaml)")),
-                );
-            }
+                ]
+            };
+            record(
+                &mut outcomes,
+                format!("required tool \"{tool}\""),
+                findings,
+                &mut violations,
+            );
         }
 
         // Hits in the workspace root belong to the root project's report, so
         // members only search their own files. Each occurrence is its own
         // finding, so an annotation suppresses only the line it sits on.
         for tool in &checks.forbidden_tools {
-            checks_run += 1;
-            for hit in files.hits(tool) {
-                violations.push(
+            let findings: Vec<Violation> = files
+                .hits(tool)
+                .into_iter()
+                .map(|hit| {
                     Violation::new(
                         "forbidden_tools",
                         Severity::Error,
@@ -222,27 +279,39 @@ pub fn analyze(
                     .with_file_line(hit.path, hit.line)
                     .with_hint(format!(
                         "replace \"{tool}\" or suppress it with `# lintlint-ignore: forbidden_tools -- <reason>`"
-                    )),
-                );
-            }
+                    ))
+                })
+                .collect();
+            record(
+                &mut outcomes,
+                format!("forbidden tool \"{tool}\""),
+                findings,
+                &mut violations,
+            );
         }
 
         for file in &checks.forbidden_files {
-            checks_run += 1;
-            if root.join(file).exists() {
-                violations.push(
+            let findings = if root.join(file).exists() {
+                vec![
                     Violation::new(
                         "forbidden_files",
                         Severity::Error,
                         format!("Forbidden file exists: {file}"),
                     )
                     .with_hint(format!("remove {file}")),
-                );
-            }
+                ]
+            } else {
+                Vec::new()
+            };
+            record(
+                &mut outcomes,
+                format!("forbidden file \"{file}\""),
+                findings,
+                &mut violations,
+            );
         }
 
         for file in &checks.required_files {
-            checks_run += 1;
             // A `.gitignore` belongs to a git repository root. Do not ask
             // exported trees or workspace members for one: the former is not
             // under git, and the latter are covered by the nearest root's
@@ -250,90 +319,187 @@ pub fn analyze(
             if file.trim() == ".gitignore" && !git_hook::is_repository_root(root) {
                 continue;
             }
-            if !root.join(file).exists() {
-                violations.push(
+            let findings = if root.join(file).exists() {
+                Vec::new()
+            } else {
+                vec![
                     Violation::new(
                         "required_files",
                         Severity::Warn,
                         format!("File missing: {file}"),
                     )
                     .with_hint(format!("create {file}")),
-                );
-            }
+                ]
+            };
+            record(
+                &mut outcomes,
+                format!("required file \"{file}\""),
+                findings,
+                &mut violations,
+            );
         }
 
         for (file, sections) in &profile.toml_sections {
-            checks_run += 1;
-            violations.extend(toml_sections::check(root, file, sections));
+            record(
+                &mut outcomes,
+                format!("TOML sections \"{file}\""),
+                toml_sections::check(root, file, sections),
+                &mut violations,
+            );
         }
 
         for (file, values) in &profile.toml_values {
-            checks_run += 1;
-            violations.extend(toml_values::check(root, file, values));
+            record(
+                &mut outcomes,
+                format!("TOML values \"{file}\""),
+                toml_values::check(root, file, values),
+                &mut violations,
+            );
         }
 
-        checks_run += 1;
-        violations.extend(python_build::check_build_backend(root));
-        checks_run += 1;
-        violations.extend(security::check_bandit_config(root, profile));
-        checks_run += 1;
-        violations.extend(security::check_gitleaks_config(root, profile));
+        record(
+            &mut outcomes,
+            "build backend",
+            python_build::check_build_backend(root),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "bandit configuration",
+            security::check_bandit_config(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "gitleaks configuration",
+            security::check_gitleaks_config(root, profile),
+            &mut violations,
+        );
     }
 
     if filter.allows(Category::Deps) {
-        checks_run += 1;
-        violations.extend(meson::check_wraps(root));
+        record(
+            &mut outcomes,
+            "Meson wraps",
+            meson::check_wraps(root),
+            &mut violations,
+        );
         if deps::is_configured(profile) {
-            checks_run += 1;
-            violations.extend(deps::check(root, profile));
+            record(
+                &mut outcomes,
+                "dependency hygiene",
+                deps::check(root, profile),
+                &mut violations,
+            );
         }
-        checks_run += 1;
-        violations.extend(supply_chain::check_vulnerability_scanner(root, profile));
-        checks_run += 1;
-        violations.extend(supply_chain::check_sbom_generation(root, profile));
-        checks_run += 1;
-        violations.extend(supply_chain::check_dependabot_config(root, profile));
-        checks_run += 1;
-        violations.extend(supply_chain::check_cargo_deny(root, profile));
+        record(
+            &mut outcomes,
+            "vulnerability scanner",
+            supply_chain::check_vulnerability_scanner(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "SBOM generation",
+            supply_chain::check_sbom_generation(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "dependabot",
+            supply_chain::check_dependabot_config(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "cargo deny",
+            supply_chain::check_cargo_deny(root, profile),
+            &mut violations,
+        );
     }
 
     if filter.allows(Category::Parity) {
         if checks.check_ci_hook_parity {
-            checks_run += 1;
-            violations.extend(parity::check_parity(root));
+            record(
+                &mut outcomes,
+                "CI/hook parity",
+                parity::check_parity(root),
+                &mut violations,
+            );
         }
         if !checks.required_hook_stages.is_empty() {
-            checks_run += 1;
-            violations.extend(parity::check_stages(root, &checks.required_hook_stages));
+            record(
+                &mut outcomes,
+                "hook stages",
+                parity::check_stages(root, &checks.required_hook_stages),
+                &mut violations,
+            );
         }
         if checks.check_toolchain_consistency {
-            checks_run += 1;
-            violations.extend(toolchain::check(root));
+            record(
+                &mut outcomes,
+                "toolchain consistency",
+                toolchain::check(root),
+                &mut violations,
+            );
         }
-        checks_run += 1;
-        violations.extend(parity::check_actions(
-            root,
-            checks.require_sha_pins || filter.requires_sha_pins(),
-        ));
-        checks_run += 1;
-        violations.extend(security::check_secret_scanner(root, profile));
+        record(
+            &mut outcomes,
+            "action pins",
+            parity::check_actions(root, checks.require_sha_pins || filter.requires_sha_pins()),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "secret scanner",
+            security::check_secret_scanner(root, profile),
+            &mut violations,
+        );
     }
 
     if filter.allows(Category::Hygiene) {
-        checks_run += 1;
-        violations.extend(meson::check_build(root));
-        checks_run += 1;
-        violations.extend(security::check_secret_hygiene(root, settings));
-        checks_run += 1;
-        violations.extend(governance::check_license_compliance(root, profile));
-        checks_run += 1;
-        violations.extend(governance::check_readme_structure(root, profile));
-        checks_run += 1;
-        violations.extend(governance::check_security_policy(root, profile));
-        checks_run += 1;
-        violations.extend(governance::check_contributing_guide(root, profile));
-        checks_run += 1;
-        violations.extend(governance::check_changelog_format(root, profile));
+        record(
+            &mut outcomes,
+            "Meson build output",
+            meson::check_build(root),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "secret hygiene",
+            security::check_secret_hygiene(root, settings),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "license compliance",
+            governance::check_license_compliance(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "README structure",
+            governance::check_readme_structure(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "security policy",
+            governance::check_security_policy(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "contributing guide",
+            governance::check_contributing_guide(root, profile),
+            &mut violations,
+        );
+        record(
+            &mut outcomes,
+            "changelog format",
+            governance::check_changelog_format(root, profile),
+            &mut violations,
+        );
 
         // `required_files` already reports a missing `.gitignore` with a
         // clearer message, so hygiene does not repeat it in that case.
@@ -341,19 +507,29 @@ pub fn analyze(
             .required_files
             .iter()
             .any(|file| file.trim() == ".gitignore");
-        checks_run += 1;
-        violations.extend(hygiene::check(
-            root,
-            settings,
-            &layout.nested,
-            gitignore_required,
-            layout.workspace.as_deref(),
-        ));
+        record(
+            &mut outcomes,
+            "gitignore hygiene",
+            hygiene::check(
+                root,
+                settings,
+                &layout.nested,
+                gitignore_required,
+                layout.workspace.as_deref(),
+            ),
+            &mut violations,
+        );
     }
 
     let stars = crate::stars::evaluate(root, profile, filter.enforced_stars());
-    if stars.is_some() {
-        checks_run += 1;
+    if let Some(report) = &stars {
+        // The ladder's own criteria are reported with the rating, not as
+        // violations, so its outcome carries the blockers it lists.
+        outcomes.push(CheckOutcome {
+            check: "star ladder".to_string(),
+            findings: report.blockers.len(),
+            severity: report.blockers.iter().map(|blocker| blocker.severity).max(),
+        });
     }
     if let (Some(report), Some(_)) = (&stars, filter.enforced_stars()) {
         if report.achieved < report.target {
@@ -427,13 +603,30 @@ pub fn analyze(
         description: profile.description.clone(),
         parent: layout.parent.clone(),
         status,
-        checks_run,
+        checks_run: outcomes.len(),
+        checks: outcomes,
         suppressed,
         detail,
         stars,
         violations,
         fixes,
     }
+}
+
+/// Record one check's findings, so the HTML report lists every check that
+/// ran rather than only the checks that failed.
+fn record(
+    outcomes: &mut Vec<CheckOutcome>,
+    check: impl Into<String>,
+    findings: Vec<Violation>,
+    violations: &mut Vec<Violation>,
+) {
+    outcomes.push(CheckOutcome {
+        check: check.into(),
+        findings: findings.len(),
+        severity: findings.iter().map(|violation| violation.severity).max(),
+    });
+    violations.extend(findings);
 }
 
 fn sort(violations: &mut [Violation]) {

@@ -141,6 +141,10 @@ pub struct Profile {
     /// strings any of which marks the file, and a directory marks the project
     /// when any file directly inside it contains one.
     pub detect_content: BTreeMap<String, Vec<String>>,
+    /// Project tree must contain a shell script: a file whose first line is a
+    /// `#!` line naming a shell. A CI job that runs `shellcheck` alone does
+    /// not make the project a shell one.
+    pub detect_shell_scripts: bool,
     pub checks: Checks,
     /// Required sections inside structured config files, e.g. `"pyproject.toml" = ["tool.ruff"]`.
     /// A section may list alternatives separated by `|`.
