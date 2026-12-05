@@ -138,8 +138,10 @@ passed marked `pass` and the others with their finding count and highest
 severity, with each non-pass check's findings listed inline under its row,
 so the table explains every row without scrolling to the findings. A filter
 box above the projects hides them by status or profile. The header is a
-big vertical logo in the left margin, rotated 180 degrees, with the app
-name, version and the tagline *Linting your linters.* in italics beside it.
+big vertical logo in the left margin at 50% opacity, rotated 180 degrees
+and anchored to the top of the page, with the app name, version and the
+tagline *Linting your linters.* in italics beside it. The title and the
+section headings use the lighter Roboto Serif cut.
 Subsets of Roboto (running text) and Roboto Serif (the title and the
 wordmark), both Apache License 2.0, are embedded as base64 data URIs with
 a few symbol glyphs, so the typography is the same on every machine

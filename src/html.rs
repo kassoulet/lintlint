@@ -20,7 +20,8 @@ const FONT_TEXT: &[u8] = include_bytes!("assets/inter-regular.woff2");
 const FONT_TEXT_BOLD: &[u8] = include_bytes!("assets/inter-semibold.woff2");
 /// Roboto Serif for the title and the wordmark, so the page opens with a
 /// display face rather than another weight of the running text.
-const FONT_DISPLAY: &[u8] = include_bytes!("assets/roboto-serif-600.woff2");
+const FONT_DISPLAY: &[u8] = include_bytes!("assets/roboto-serif-400.woff2");
+const FONT_DISPLAY_BOLD: &[u8] = include_bytes!("assets/roboto-serif-600.woff2");
 /// The star, multiplication sign and theme glyphs, from DejaVu Sans (Bitstream
 /// Vera licence), which Inter does not carry.
 const FONT_SYMBOLS: &[u8] = include_bytes!("assets/symbols.woff2");
@@ -77,11 +78,18 @@ body {
   font-variant-numeric: tabular-nums; text-rendering: optimizeLegibility;
 }
 h1 {
-  margin: 0; font-size: 1.55rem; font-weight: 600; letter-spacing: -0.01em;
+  margin: 0; font-size: 1.55rem; font-weight: 400; letter-spacing: 0;
   font-family: "lintlint display", "lintlint text", ui-serif, Georgia, serif;
 }
-h2 { font-size: 1.1rem; margin: 0 0 0.9rem; }
-h4 { margin: 1.2rem 0 0.4rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+h2 {
+  font-size: 1.12rem; margin: 0 0 0.9rem; font-weight: 400;
+  font-family: "lintlint display", "lintlint text", ui-serif, Georgia, serif;
+}
+h4 {
+  margin: 1.2rem 0 0.4rem; font-size: 0.9rem; font-weight: 400;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  font-family: "lintlint display", "lintlint text", ui-serif, Georgia, serif;
+}
 p { margin: 0.4rem 0; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
 .version { color: var(--muted); font-weight: 400; }
@@ -130,13 +138,13 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
   border-left: 1px solid var(--line); color: var(--muted);
 }
 .logo {
-  position: fixed; top: 50%;
+  position: fixed; top: 0; padding-top: 0.2rem;
   left: max(0.8rem, calc((100vw - 76rem) / 2 + 0.7rem));
-  writing-mode: vertical-rl; transform: translateY(-50%) rotate(180deg); z-index: 0;
+  writing-mode: vertical-rl; transform: rotate(180deg); z-index: 0;
   font-family: "lintlint display", "lintlint text", ui-serif, Georgia, serif;
   font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 600; line-height: 1;
   letter-spacing: 0.18em; text-transform: uppercase; color: var(--line);
-  user-select: none; pointer-events: none; opacity: 0.85;
+  user-select: none; pointer-events: none; opacity: 0.5;
 }
 @media (min-width: 1081px) { body { padding-left: 5.2rem; } }
 @media (max-width: 1080px) { .logo { display: none; } }
@@ -296,11 +304,13 @@ fn font_data() -> String {
         "@font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 400;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
          @font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 600;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
          @font-face {{ font-family: \"lintlint symbols\"; font-style: normal; font-weight: 400;\n  unicode-range: U+2605-2606, U+25D0, U+00D7;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
+         @font-face {{ font-family: \"lintlint display\"; font-style: normal; font-weight: 400;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
          @font-face {{ font-family: \"lintlint display\"; font-style: normal; font-weight: 600;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}",
         base64(FONT_TEXT),
         base64(FONT_TEXT_BOLD),
         base64(FONT_SYMBOLS),
-        base64(FONT_DISPLAY)
+        base64(FONT_DISPLAY),
+        base64(FONT_DISPLAY_BOLD)
     )
 }
 
@@ -910,7 +920,7 @@ mod tests {
             font_faces()
                 .matches("data:font/woff2;base64,d09GMg")
                 .count(),
-            4
+            5
         );
     }
 
