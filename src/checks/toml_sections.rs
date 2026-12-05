@@ -36,7 +36,7 @@ pub fn check(root: &Path, file: &str, sections: &[String]) -> Vec<Violation> {
         }
     };
 
-    let document: Value = match contents.parse() {
+    let document: Value = match toml::from_str(&contents) {
         Ok(document) => document,
         Err(err) => {
             return vec![
@@ -101,7 +101,8 @@ mod tests {
     use super::has_path;
 
     fn document() -> toml::Value {
-        r#"
+        toml::from_str::<toml::Value>(
+            r#"
 [workspace]
 members = []
 
@@ -110,8 +111,8 @@ line-length = 100
 
 [[tool.mypy.overrides]]
 module = "x"
-"#
-        .parse()
+"#,
+        )
         .unwrap()
     }
 

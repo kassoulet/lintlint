@@ -17,9 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- TOML documents are parsed with `toml::from_str`, which `toml` 1.x still
-  accepts for a whole document; `str::parse` there only parses a single
-  value, so the readers keep working with 0.8 and 1.x.
+- Every TOML document is parsed with `toml::from_str`, which `toml` 1.x
+  still accepts for a whole document; `str::parse` there only parses a
+  single value, so the readers keep working with 0.8 and 1.x.
 
 ## [0.1.1] - 2026-12-05
 

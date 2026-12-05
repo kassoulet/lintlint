@@ -705,7 +705,7 @@ fn nth_line_of(contents: &str, needle: &str, occurrence: usize) -> Option<usize>
 
 fn read_toml(path: &Path) -> Option<Value> {
     let contents = fs::read_to_string(path).ok()?;
-    contents.parse().ok()
+    toml::from_str(&contents).ok()
 }
 
 fn read_json(path: &Path) -> Option<serde_json::Value> {
@@ -728,10 +728,10 @@ mod tests {
             )
             .unwrap();
         }
-        let workspace: toml::Value =
-            "[workspace]\nmembers = [\"crates/*/*\"]\nexclude = [\"crates/skip\"]\n"
-                .parse()
-                .unwrap();
+        let workspace: toml::Value = toml::from_str(
+            "[workspace]\nmembers = [\"crates/*/*\"]\nexclude = [\"crates/skip\"]\n",
+        )
+        .unwrap();
         let table = workspace.get("workspace").unwrap().as_table().unwrap();
         let mut members: Vec<String> = super::workspace_members(dir.path(), table)
             .into_iter()

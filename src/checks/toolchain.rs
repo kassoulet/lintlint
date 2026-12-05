@@ -184,7 +184,7 @@ fn check_node(root: &Path) -> Vec<Violation> {
 
 fn cargo_rust_version(root: &Path) -> Option<Pin> {
     let contents = fs::read_to_string(root.join("Cargo.toml")).ok()?;
-    let document: toml::Value = contents.parse().ok()?;
+    let document: toml::Value = toml::from_str(&contents).ok()?;
     let raw = document.get("package")?.get("rust-version")?.as_str()?;
     Some(Pin {
         file: "Cargo.toml".to_string(),
@@ -234,7 +234,7 @@ fn toolchain_channel(contents: &str) -> Option<String> {
 
 fn python_requirement(root: &Path) -> Option<Requirement> {
     let contents = fs::read_to_string(root.join("pyproject.toml")).ok()?;
-    let document: toml::Value = contents.parse().ok()?;
+    let document: toml::Value = toml::from_str(&contents).ok()?;
     let spec = document
         .get("project")
         .and_then(|project| project.get("requires-python"))

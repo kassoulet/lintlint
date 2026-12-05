@@ -581,7 +581,7 @@ fn python_pin(root: &Path) -> Option<String> {
         }
     }
     let contents = fs::read_to_string(root.join("pyproject.toml")).ok()?;
-    let document: toml::Value = contents.parse().ok()?;
+    let document: toml::Value = toml::from_str(&contents).ok()?;
     document
         .get("project")?
         .get("requires-python")?
@@ -613,7 +613,7 @@ fn rust_pin(root: &Path) -> Option<String> {
     }
 
     let contents = fs::read_to_string(root.join("Cargo.toml")).ok()?;
-    let document: toml::Value = contents.parse().ok()?;
+    let document: toml::Value = toml::from_str(&contents).ok()?;
     document
         .get("package")?
         .get("rust-version")?

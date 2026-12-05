@@ -213,7 +213,7 @@ pub fn check_cargo_deny(root: &Path, profile: &Profile) -> Vec<Violation> {
     let display = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
     let document: TomlValue = match fs::read_to_string(&path)
         .ok()
-        .and_then(|contents| contents.parse().ok())
+        .and_then(|contents| toml::from_str(&contents).ok())
     {
         Some(document) => document,
         None => {
