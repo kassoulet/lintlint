@@ -35,7 +35,7 @@ pub fn check_build_backend(root: &Path) -> Vec<Violation> {
     let Ok(contents) = fs::read_to_string(&pyproject) else {
         return Vec::new();
     };
-    let Ok(document) = contents.parse::<Value>() else {
+    let Ok(document) = toml::from_str::<Value>(&contents) else {
         // Another check reports invalid TOML; do not duplicate it here.
         return Vec::new();
     };
