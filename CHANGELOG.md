@@ -17,9 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   devcontainer checks, and a `ci_os_matrix` check for one job covering
   Ubuntu, macOS and Windows.
 - The `rust` ladder's Robust tier requires a continuous `cargo audit`
-  advisory scan, and CI runs the pinned scanner in an `advisories` job;
-  `.github/dependabot.yml` updates the crate and action dependencies so a
-  finding can actually be fixed.
+  advisory scan and a `cargo deny` policy, and requires
+  `.github/dependabot.yml` so a finding can actually be fixed; CI runs both
+  pinned scanners in an `advisories` job.
+- `deny.toml` allows only permissive licenses, plus the `MPL-2.0` of the
+  unmodified `colored` crate, and rejects a crate resolved at two versions
+  except the Windows-only `windows-sys`/`windows-link` split.
 - `python-meson`, `meson-cpp` and `meson-rs` profiles for Meson projects,
   with Meson build, wrap and Ninja-in-CI checks.
 - Python PEP 517 backend and legacy `setup.py install` checks, plus Bandit,

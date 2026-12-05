@@ -657,11 +657,15 @@ requests:
   repository's own hook definitions. `GITLEAKS_VERSION` lives once in the
   workflow-level `env:` block, and both install steps read it, so the
   allowlist test never builds a release the history scan does not use.
-* `advisories` installs `cargo-audit` at a pinned release and runs
-  `cargo audit`, which is the continuous advisory scan the star ladder's
-  Robust tier requires. `.github/dependabot.yml` is the other half: it moves
-  the crate and action dependencies off a vulnerable release, which the scan
-  alone cannot do.
+* `advisories` installs `cargo-audit` and `cargo-deny` at pinned releases,
+  then runs `cargo audit` and `cargo deny check licenses bans`: the
+  continuous advisory scan and the dependency policy the star ladder's
+  Robust tier requires. `deny.toml` allows only permissive licenses, plus
+  `MPL-2.0` for the unmodified `colored` crate, and rejects a crate
+  resolved at two versions except the Windows-only `windows-sys` and
+  `windows-link` split that `clap` and `ignore` pin at different majors.
+  `.github/dependabot.yml` is the other half: it moves the crate and action
+  dependencies off a vulnerable release, which the scan alone cannot do.
 * `.lintlint.toml` also declares the five-tier star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
@@ -669,8 +673,9 @@ requests:
   asks for that tier explicitly.   The ladder requires `SECURITY.md`,
   `CHANGELOG.md`, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, a
   `.devcontainer/devcontainer.json`, a multi-OS CI matrix, a `cargo audit`
-  advisory scan, `gitleaks` and `syft` references, and the Scorecard
-  workflow; the repository ships all of them.
+  advisory scan, a `cargo deny` license and duplicate policy, a
+  `.github/dependabot.yml`, `gitleaks` and `syft` references, and the
+  Scorecard workflow; the repository ships all of them.
 * `platform` builds and tests on Ubuntu, macOS and Windows with `cargo test`,
   which is the multi-OS dimension the star ladder reads. `fail-fast: false`
   keeps one platform's failure from hiding the others, and the job restores
