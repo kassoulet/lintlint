@@ -137,9 +137,11 @@ expandable **Checks** panel listing every check that ran, the ones that
 passed marked `pass` and the others with their finding count and highest
 severity, with each non-pass check's findings listed inline under its row,
 so the table explains every row without scrolling to the findings. A filter
-box above the projects hides them by status or profile. The report opens
-with a vertical logo at the top of the page, beside the app name and version,
-and the tagline *Linting your linters.*
+box above the projects hides them by status or profile. The header is a
+two-column grid with a vertical logo in its own top-left cell, beside the
+app name and version, a modern system font stack and the tagline *Linting
+your linters.* in italics. A theme button switches light and dark colours
+and remembers the choice.
 
 | Flag | Description |
 | --- | --- |

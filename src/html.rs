@@ -14,7 +14,7 @@ use crate::report::{ProjectReport, Severity, StarBlocker, Status, Violation, Wor
 use crate::stars::text_glyph;
 
 const CSS: &str = r#":root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #ffffff;
   --fg: #17191d;
   --muted: #5c6470;
@@ -25,8 +25,21 @@ const CSS: &str = r#":root {
   --fail: #cf222e;
   --skip: #6e7781;
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --fg: #e6edf3;
+  --muted: #8b949e;
+  --line: #21262d;
+  --card: #161b22;
+  --pass: #3fb950;
+  --warn: #d29922;
+  --fail: #f85149;
+  --skip: #8b949e;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
+    color-scheme: dark;
     --bg: #0d1117;
     --fg: #e6edf3;
     --muted: #8b949e;
@@ -45,9 +58,13 @@ body {
   padding: 2rem 1.25rem 4rem;
   background: var(--bg);
   color: var(--fg);
-  font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Inter var", Inter, "SF Pro Display", "SF Pro Text",
+    "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue",
+    ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 15px; line-height: 1.55;
+  font-variant-numeric: tabular-nums; text-rendering: optimizeLegibility;
 }
-h1 { margin: 0; font-size: 1.5rem; }
+h1 { margin: 0; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
 h2 { font-size: 1.1rem; margin: 0 0 0.9rem; }
 h4 { margin: 1.2rem 0 0.4rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 p { margin: 0.4rem 0; }
@@ -55,7 +72,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .version { color: var(--muted); font-weight: 400; }
 .target { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 .muted { color: var(--muted); }
-header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem; }
+.masthead {
+  display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: start; column-gap: 1.25rem;
+  border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem;
+}
+.brand { display: flex; }
+.intro { min-width: 0; }
 .summary { margin-bottom: 1.5rem; }
 .tiles { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.6rem; }
 .tile {
@@ -98,17 +121,24 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
   border-left: 1px solid var(--line); color: var(--muted);
 }
 .logo {
-  float: left; writing-mode: vertical-rl;
-  margin: 0.2rem 0.9rem 0 0;
-  font-size: clamp(1.6rem, 3.5vw, 2.8rem); font-weight: 800; line-height: 1;
+  writing-mode: vertical-rl; line-height: 1;
+  font-size: clamp(1.5rem, 3.5vw, 2.6rem); font-weight: 800;
   letter-spacing: 0.24em; text-transform: uppercase; color: var(--line);
   user-select: none; pointer-events: none; opacity: 0.85;
 }
-header { overflow: hidden; }
-@media (max-width: 700px) {
-  .logo { float: none; margin: 0 0 0.6rem; font-size: 1.1rem; }
+#theme-toggle {
+  padding: 0.3rem 0.55rem; border: 1px solid var(--line); border-radius: 0.35rem;
+  background: var(--bg); color: var(--muted); font: inherit; cursor: pointer;
 }
-.tagline { margin: 0.15rem 0 0.4rem; color: var(--muted); font-size: 0.95rem; }
+#theme-toggle:hover { color: var(--fg); border-color: var(--muted); }
+@media (max-width: 700px) {
+  .masthead { grid-template-columns: minmax(0, 1fr); row-gap: 0.6rem; }
+  .logo { font-size: 1.05rem; }
+}
+.tagline {
+  margin: 0.15rem 0 0.4rem; color: var(--muted);
+  font-size: 0.95rem; font-style: italic; letter-spacing: 0.01em;
+}
 .projects { display: flex; flex-direction: column; gap: 0.6rem; }
 details.project {
   border: 1px solid var(--line); border-radius: 0.5rem; background: var(--card);
@@ -172,6 +202,17 @@ const text = document.getElementById("filter-text");
 const profile = document.getElementById("filter-profile");
 const count = document.getElementById("filter-count");
 const statuses = [...document.querySelectorAll(".filter-status")];
+const toggle = document.getElementById("theme-toggle");
+const root = document.documentElement;
+const stored = localStorage.getItem("lintlint-theme");
+if (stored === "light" || stored === "dark") root.dataset.theme = stored;
+toggle.addEventListener("click", () => {
+  const current = root.dataset.theme
+    || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const next = current === "dark" ? "light" : "dark";
+  root.dataset.theme = next;
+  localStorage.setItem("lintlint-theme", next);
+});
 const names = [...new Set(projects.flatMap((project) => project.dataset.profile.split(", ").filter(Boolean)))].sort();
 for (const name of names) {
   const option = document.createElement("option");
@@ -221,7 +262,9 @@ pub fn render(report: &WorkspaceReport) -> String {
         escape(&report.target)
     ));
 
-    html.push_str("<div class=\"logo\" aria-hidden=\"true\">lintlint</div>\n<header>\n");
+    html.push_str("<header class=\"masthead\">\n<div class=\"brand\">");
+    html.push_str("<div class=\"logo\" aria-hidden=\"true\">lintlint</div></div>\n");
+    html.push_str("<div class=\"intro\">\n");
     html.push_str(&format!(
         "<h1>lintlint <span class=\"version\">v{}</span></h1>\n<p class=\"tagline\">Linting your linters.</p>\n<p class=\"target\">{}</p>\n",
         escape(&report.version),
@@ -233,7 +276,7 @@ pub fn render(report: &WorkspaceReport) -> String {
             escape(source)
         ));
     }
-    html.push_str("</header>\n<main>\n");
+    html.push_str("</div>\n</header>\n<main>\n");
 
     html.push_str("<section class=\"summary\">\n");
     html.push_str(&format!(
@@ -289,6 +332,9 @@ pub fn render(report: &WorkspaceReport) -> String {
     html.push_str("</section>\n<section class=\"filters\">\n");
     html.push_str(
         "<input type=\"search\" id=\"filter-text\" placeholder=\"Filter by path or profile\">\n",
+    );
+    html.push_str(
+        "<button id=\"theme-toggle\" type=\"button\" aria-label=\"Toggle light and dark colours\">◐ theme</button>\n",
     );
     for (class, label) in [
         ("pass", "passed"),
