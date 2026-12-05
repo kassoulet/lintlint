@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   profile that raised a finding, with a shared finding listing every
   profile that asks for it.
 - The report's wordmark returns to the left margin as a big vertical logo
-  rotated 180 degrees, clear of the content at wide widths.
+  rotated 180 degrees, vertically centred and aligned with the content
+  column's left edge at 1440px and 1920px, clear of the projects.
 - Star blockers name the tier they unlock ("Missing for Hardened tier ★★★")
   instead of a bare star tier.
 - `scripts/corpus.sh` clones a corpus of real repositories by stack and

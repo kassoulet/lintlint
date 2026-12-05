@@ -124,8 +124,9 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
   border-left: 1px solid var(--line); color: var(--muted);
 }
 .logo {
-  position: fixed; left: 0.8rem; top: 50%; transform: translateY(-50%);
-  writing-mode: vertical-rl; rotate: 180deg; z-index: 0;
+  position: fixed; top: 50%;
+  left: max(0.8rem, calc((100vw - 76rem) / 2 + 0.7rem));
+  writing-mode: vertical-rl; transform: translateY(-50%) rotate(180deg); z-index: 0;
   font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 800; line-height: 1;
   letter-spacing: 0.24em; text-transform: uppercase; color: var(--line);
   user-select: none; pointer-events: none; opacity: 0.85;
@@ -588,9 +589,12 @@ fn render_checks(project: &ProjectReport, html: &mut String) {
                 ),
             ),
         };
+        // A check keeps the profile that ran it; a single-profile project's
+        // checks fall back to that profile, so every row names one.
         let profile = check
             .profile
             .as_deref()
+            .or(project.profile.as_deref())
             .map(|profile| format!(" <span class=\"tag\">{}</span>", escape(profile)))
             .unwrap_or_default();
         html.push_str(&format!(
@@ -835,6 +839,45 @@ mod tests {
     use crate::report::{CheckOutcome, StarReport};
 
     #[test]
+    fn every_checks_panel_row_carries_its_profile() {
+        let mut clean = project(Status::Warn, "web");
+        clean.checks = vec![
+            CheckOutcome {
+                check: "git repository".to_string(),
+                findings: 0,
+                severity: None,
+                details: Vec::new(),
+                profile: Some("repo, rust".to_string()),
+            },
+            CheckOutcome {
+                check: "license compliance".to_string(),
+                findings: 1,
+                severity: Some(Severity::Warn),
+                details: Vec::new(),
+                profile: None,
+            },
+        ];
+        let html = render(&WorkspaceReport::new(
+            None,
+            "/tmp/ws".to_string(),
+            1.0,
+            vec![clean],
+        ));
+        let rows = html
+            .split("<thead><tr><th>Check</th><th>Result</th></tr></thead>")
+            .nth(1)
+            .expect("checks table");
+        let rows = rows.split("</tbody>").next().unwrap();
+        assert_eq!(rows.matches("<tr><td>").count(), 2, "{rows}");
+        assert_eq!(rows.matches("<span class=\"tag\">").count(), 2, "{rows}");
+        assert!(
+            rows.contains("<span class=\"tag\">repo, rust</span>"),
+            "{rows}"
+        );
+        assert!(rows.contains("<span class=\"tag\">demo</span>"), "{rows}");
+    }
+
+    #[test]
     fn keeps_accented_paths_in_the_embedded_face() {
         let report = render(&WorkspaceReport::new(
             None,
@@ -933,12 +976,13 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains("<td>git repository</td><td><span class=\"sev pass\">pass</span></td>"),
+            html.contains("<td>git repository <span class=\"tag\">demo</span></td>")
+                && html.contains("<td><span class=\"sev pass\">pass</span></td>"),
             "{html}"
         );
         assert!(
             html.contains(
-                "<td>license compliance</td><td><span class=\"sev warn\">1 finding(s) · warn</span><ul class=\"hint\">"
+                "<td>license compliance <span class=\"tag\">demo</span></td><td><span class=\"sev warn\">1 finding(s) · warn</span><ul class=\"hint\">"
             ),
             "{html}"
         );
