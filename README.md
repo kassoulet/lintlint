@@ -104,7 +104,7 @@ with an average and the count of projects per level.
 | `--report-stale-suppressions` | Report annotations that match nothing even during `--only`/`--skip` scans |
 | `--ci` | Skip machine-local checks, currently installed git hooks, that cannot pass in a CI checkout |
 | `--require-sha-pins` | Require actions to use a full commit SHA for this scan, overriding `require_sha_pins = false` in the profile |
-| `--enforce-stars <LEVEL>` | Fail unless the project reaches this star level (1-5); without it, stars are reported but do not fail the scan |
+| `--enforce-stars <LEVEL>` | Fail unless the project reaches this star level (1-6); without it, stars are reported but do not fail the scan |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
 | `--dry-run` | Preview the planned fixes without writing anything |
@@ -171,13 +171,25 @@ already passes more levels reports the level it holds as its target. Each level
 requires everything below it, so a missing 4-star item caps an otherwise
 complete project at three stars.
 
-| Level | Tier | Items the level adds |
-| --- | --- | --- |
-| 1 | Minimal | a git repository and a `.gitignore` (`require_git`, `required_files`) |
-| 2 | Standard | a CI workflow (`require_ci`) |
-| 3 | Hygiene | a pre-commit or prek hook configuration (`require_pre_commit_config`) |
-| 4 | Robust | SHA-pinned actions and least-privilege CI `permissions` (`require_sha_pins`, `require_ci_permissions`) |
-| 5 | Gold OSS | `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md` and an OS matrix in CI (`required_files`, `require_matrix_dimensions`) |
+| Level | Tier | Items the level adds | Rule |
+| --- | --- | --- | --- |
+| 1 | Minimal | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
+| 2 | Standard | a CI workflow, a `timeout-minutes` bound on every job, cancelled superseded runs (`require_ci`, `require_job_timeouts`, `max_job_timeout_minutes`, `require_concurrency_cancel`) | `LL-CI-001`–`LL-CI-003` |
+| 3 | Hygiene | a pre-commit or prek hook configuration and committed lockfiles (`require_pre_commit_config`, `require_lockfile`) | `LL-HOOK-001`, `LL-DEP-001` |
+| 4 | Robust | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
+| 5 | Gold OSS | the governance documents, a licence audit, vulnerability scanning and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CI-004` |
+| 6 | Enterprise | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
+
+The `LL-*` identifiers are a documentation reference: findings, baselines and
+`lintlint-ignore` annotations keep the short check names, so an existing
+baseline still matches. `level = 6` on a profile opts it into the ladder's
+levels up to that one, with the level as the target:
+
+```toml
+[profiles.enterprise]
+level = 6
+extends = ["oss-enterprise"]
+```
 
 `oss-enterprise` and this repository's own `rust` profile declare their own,
 stricter tiers, which replace the ladder in the projects they match.
@@ -735,7 +747,7 @@ requests:
   `windows-link` split that `clap` and `ignore` pin at different majors.
   `.github/dependabot.yml` is the other half: it moves the crate and action
   dependencies off a vulnerable release, which the scan alone cannot do.
-* `.lintlint.toml` also declares the five-tier star ladder for its `rust`
+* `.lintlint.toml` also declares its own star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
   criteria that block it and the scan still passes unless `--enforce-stars`
@@ -893,7 +905,7 @@ monorepo are discovered too, and their report records the enclosing project
   are reported in the `stars` section rather than as baselined violations; only
   an explicitly enforced `star_gate` finding can be suppressed, and
   `--enforce-stars` is clamped to the highest tier in use, so a profile without
-  tiers of its own is clamped to the built-in ladder's five levels.
+  tiers of its own is clamped to the built-in ladder's six levels.
 * `devcontainer_config` accepts JSONC line comments, not block comments.
   `ci_os_matrix` requires one job whose matrix lists Ubuntu, macOS and Windows
   values; separate single-OS jobs do not count as a multi-OS matrix.

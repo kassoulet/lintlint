@@ -300,6 +300,13 @@ required_tools = ["gitleaks", "syft"]
 require_matrix_dimensions = ["os"]
 require_scorecard_ci = true
 
+[profiles.oss-enterprise.stars.6]
+require_slsa_provenance = true
+require_secret_scanning = true
+require_hermetic_builds = true
+require_ci_caching = true
+require_clean_gitignore = true
+
 # ------------------------------------------------------------------------------
 # PROFILE: Meson / Ninja C/C++ project
 # ------------------------------------------------------------------------------
@@ -415,9 +422,13 @@ default_star_target = 1
 [profiles.star-ladder.stars.1]
 require_git = true
 required_files = [".gitignore"]
+require_clean_gitignore = true
 
 [profiles.star-ladder.stars.2]
 require_ci = true
+require_job_timeouts = true
+max_job_timeout_minutes = 30
+require_concurrency_cancel = true
 
 [profiles.star-ladder.stars.3]
 require_pre_commit_config = true
@@ -425,6 +436,7 @@ require_pre_commit_config = true
 [profiles.star-ladder.stars.4]
 require_sha_pins = true
 require_ci_permissions = true
+require_ci_caching = true
 
 [profiles.star-ladder.stars.5]
 required_files = [
@@ -435,6 +447,13 @@ required_files = [
   "CODE_OF_CONDUCT.md",
 ]
 require_matrix_dimensions = ["os"]
+require_license_audit = true
+require_vulnerability_scan = true
+
+[profiles.star-ladder.stars.6]
+require_slsa_provenance = true
+require_secret_scanning = true
+require_hermetic_builds = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: fallback

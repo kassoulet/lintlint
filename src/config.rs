@@ -133,9 +133,12 @@ pub struct Profile {
     pub toml_values: BTreeMap<String, BTreeMap<String, String>>,
     pub ci: Option<CiChecks>,
     pub dependencies: Dependencies,
+    /// Shorthand for the maturity ladder: the built-in ladder's levels up to
+    /// this one are added as a baseline and the level becomes the target.
+    pub level: Option<u8>,
     /// Star tier the profile aims for; defaults to the highest defined tier.
     pub default_star_target: Option<u8>,
-    /// Progressive star criteria keyed by level (`"1"` to `"5"`).
+    /// Progressive star criteria keyed by level (`"1"` to `"6"`).
     pub stars: BTreeMap<String, StarTier>,
 }
 
@@ -153,11 +156,14 @@ pub struct StarTier {
     pub require_ci: bool,
     pub required_tools: Vec<String>,
     pub forbidden_tools: Vec<String>,
+    #[serde(alias = "required_oss_files")]
     pub required_files: Vec<String>,
     pub forbidden_files: Vec<String>,
+    #[serde(alias = "require_lockfiles")]
     pub require_lockfile: bool,
     pub check_ci_hook_parity: bool,
     pub require_sha_pins: bool,
+    #[serde(alias = "forbid_wildcard_dependencies")]
     pub forbid_wildcard_deps: bool,
     pub check_workspace_deps: bool,
     pub required_hook_stages: Vec<String>,
@@ -174,7 +180,30 @@ pub struct StarTier {
     /// The OpenSSF Scorecard action runs on main branch pushes.
     pub require_scorecard_ci: bool,
     pub lockfiles: Vec<String>,
+    /// Tools that audit dependency advisories.
     pub advisory_tools: Vec<String>,
+    /// Continuous vulnerability scanning: when `advisory_tools` is empty, a
+    /// stack-agnostic tool list is accepted instead.
+    pub require_vulnerability_scan: bool,
+    /// The `.gitignore` ignores build artefacts and dependency caches.
+    pub require_clean_gitignore: bool,
+    /// Every CI job sets `timeout-minutes`, at most `max_job_timeout_minutes`.
+    #[serde(alias = "require_timeout_minutes")]
+    pub require_job_timeouts: bool,
+    /// Upper bound for a job's `timeout-minutes`.
+    pub max_job_timeout_minutes: Option<u32>,
+    /// CI `concurrency` cancels superseded runs.
+    pub require_concurrency_cancel: bool,
+    /// A CI setup step caches dependencies and build output.
+    pub require_ci_caching: bool,
+    /// CI or hooks audit dependency licences.
+    pub require_license_audit: bool,
+    /// A secret scanner runs in CI or hooks.
+    pub require_secret_scanning: bool,
+    /// A release workflow attests build provenance (SLSA).
+    pub require_slsa_provenance: bool,
+    /// CI installs dependencies from a frozen lockfile.
+    pub require_hermetic_builds: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -236,7 +265,12 @@ pub struct CiChecks {
     /// Reject `pull_request_target` workflows that read the pull request head.
     pub forbid_pull_request_target: bool,
     /// Every CI job must set `timeout-minutes`.
+    #[serde(alias = "require_job_timeouts")]
     pub require_timeout_minutes: bool,
+    /// Upper bound for a job's `timeout-minutes`, checked with the flag above.
+    pub max_job_timeout_minutes: Option<u32>,
+    /// Workflows triggered by pushes or pull requests cancel superseded runs.
+    pub require_concurrency_cancel: bool,
     /// Reject `continue-on-error` on jobs and steps.
     pub forbid_continue_on_error: bool,
     /// Matrix dimensions that at least one job must combine, e.g. `["os"]`.
@@ -253,6 +287,8 @@ impl CiChecks {
         self.require_permissions
             || self.forbid_pull_request_target
             || self.require_timeout_minutes
+            || self.max_job_timeout_minutes.is_some()
+            || self.require_concurrency_cancel
             || self.forbid_continue_on_error
             || self.forbid_untrusted_expressions
             || self.require_concurrency
@@ -749,6 +785,31 @@ fn string_array(value: Option<&toml::Value>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ladder_aliases_and_level_are_accepted() {
+        let config = parse_str(
+            r#"
+[profiles.strict]
+level = 6
+
+[profiles.strict.stars.2]
+require_timeout_minutes = true
+require_lockfiles = true
+forbid_wildcard_dependencies = true
+required_oss_files = ["LICENSE"]
+"#,
+            "test",
+        )
+        .unwrap();
+        let profile = &config.profiles["strict"];
+        assert_eq!(profile.level, Some(6));
+        let tier = &profile.stars["2"];
+        assert!(tier.require_job_timeouts);
+        assert!(tier.require_lockfile);
+        assert!(tier.forbid_wildcard_deps);
+        assert_eq!(tier.required_files, vec!["LICENSE"]);
+    }
 
     #[test]
     fn profile_separators_are_normalized() {

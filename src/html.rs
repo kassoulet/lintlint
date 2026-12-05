@@ -226,20 +226,20 @@ fn stars_summary(report: &WorkspaceReport) -> Option<(String, String)> {
     let achieved: Vec<u8> = report
         .projects
         .iter()
-        .filter_map(|project| project.stars.as_ref().map(|stars| stars.achieved.min(5)))
+        .filter_map(|project| project.stars.as_ref().map(|stars| stars.achieved.min(6)))
         .collect();
     if achieved.is_empty() {
         return None;
     }
 
-    let mut counts = [0usize; 6];
+    let mut counts = [0usize; 7];
     for level in &achieved {
         counts[usize::from(*level)] += 1;
     }
     let spread: usize = achieved.iter().map(|level| usize::from(*level)).sum();
     let average = spread as f64 / achieved.len() as f64;
 
-    let mut levels: Vec<u8> = (1..=5).rev().collect();
+    let mut levels: Vec<u8> = (1..=6).rev().collect();
     levels.push(0);
     let distribution = levels
         .into_iter()
@@ -634,7 +634,7 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains("Stars: ⭐⭐⭐⭐⭐ ×1 · ⭐⭐☆☆☆ ×1 · ☆☆☆☆☆ ×1"),
+            html.contains("Stars: ⭐⭐⭐⭐⭐☆ ×1 · ⭐⭐☆☆☆☆ ×1 · ☆☆☆☆☆☆ ×1"),
             "{html}"
         );
     }

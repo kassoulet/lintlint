@@ -565,19 +565,38 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
             }
         }
 
-        if ci.require_timeout_minutes {
+        if ci.require_timeout_minutes || ci.max_job_timeout_minutes.is_some() {
             for (name, job) in jobs(document) {
-                if get(job, "uses").is_some() || get(job, "timeout-minutes").is_some() {
+                if get(job, "uses").is_some() {
                     continue;
                 }
-                violations.push(
-                    Violation::new(
-                        "ci_timeout",
-                        Severity::Warn,
-                        format!("CI job \"{name}\" does not set `timeout-minutes`"),
-                    )
-                    .with_file(rel.clone()),
-                );
+                let Some(timeout) = get(job, "timeout-minutes") else {
+                    if ci.require_timeout_minutes {
+                        violations.push(
+                            Violation::new(
+                                "ci_timeout",
+                                Severity::Warn,
+                                format!("CI job \"{name}\" does not set `timeout-minutes`"),
+                            )
+                            .with_file(rel.clone()),
+                        );
+                    }
+                    continue;
+                };
+                if let (Some(max), Some(minutes)) = (ci.max_job_timeout_minutes, timeout.as_u64()) {
+                    if minutes > u64::from(max) {
+                        violations.push(
+                            Violation::new(
+                                "ci_timeout",
+                                Severity::Warn,
+                                format!(
+                                    "CI job \"{name}\" sets `timeout-minutes: {minutes}`, above the {max} minute bound"
+                                ),
+                            )
+                            .with_file(rel.clone()),
+                        );
+                    }
+                }
             }
         }
 
@@ -657,10 +676,9 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
             }
         }
 
-        if ci.require_concurrency
-            && (triggers.iter().any(|trigger| trigger == "push")
-                || triggers.iter().any(|trigger| trigger == "pull_request"))
-            && get(document, "concurrency").is_none()
+        let push_or_pull_request = triggers.iter().any(|trigger| trigger == "push")
+            || triggers.iter().any(|trigger| trigger == "pull_request");
+        if ci.require_concurrency && push_or_pull_request && get(document, "concurrency").is_none()
         {
             violations.push(
                 Violation::new(
@@ -671,9 +689,108 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
                 .with_file(rel.clone()),
             );
         }
+
+        if ci.require_concurrency_cancel && push_or_pull_request && !concurrency_cancels(document) {
+            violations.push(
+                Violation::new(
+                    "ci_concurrency",
+                    Severity::Warn,
+                    "Workflow does not cancel superseded runs: add `concurrency` with `cancel-in-progress: true`",
+                )
+                .with_file(rel.clone()),
+            );
+        }
     }
 
     dedup(violations)
+}
+
+/// `concurrency.cancel-in-progress` is true.
+fn concurrency_cancels(document: &Value) -> bool {
+    get(document, "concurrency")
+        .is_some_and(|concurrency| is_true(get(concurrency, "cancel-in-progress")))
+}
+
+/// A cache step or a setup action's `cache:` input is configured.
+pub fn check_caching(root: &Path) -> Vec<Violation> {
+    const MARKERS: &[&str] = &["actions/cache", "rust-cache", "cache:"];
+    for workflow in load_workflows(root) {
+        for line in workflow.raw.lines() {
+            if is_comment_line(line) {
+                continue;
+            }
+            if MARKERS.iter().any(|marker| line.contains(marker)) {
+                return Vec::new();
+            }
+        }
+    }
+    vec![
+        Violation::new(
+            "ci_caching",
+            Severity::Warn,
+            "CI does not cache dependencies or build output: add `cache: \"uv\"`, `Swatinem/rust-cache` or `actions/cache`",
+        )
+        .with_hint("cache the package manager and build directories"),
+    ]
+}
+
+/// Release artefacts carry a build-provenance attestation (SLSA).
+pub fn check_provenance(root: &Path) -> Vec<Violation> {
+    const MARKERS: &[&str] = &[
+        "attest-build-provenance",
+        "slsa-github-generator",
+        "actions/attest",
+        "attestations:",
+    ];
+    for workflow in load_workflows(root) {
+        for line in workflow.raw.lines() {
+            if is_comment_line(line) {
+                continue;
+            }
+            if MARKERS.iter().any(|marker| line.contains(marker)) {
+                return Vec::new();
+            }
+        }
+    }
+    vec![
+        Violation::new(
+            "slsa_provenance",
+            Severity::Warn,
+            "No workflow attests build provenance: add `actions/attest-build-provenance` or the SLSA generator",
+        )
+        .with_hint("attest release artefacts from the release workflow"),
+    ]
+}
+
+/// CI installs dependencies from a frozen lockfile.
+pub fn check_hermetic_builds(root: &Path) -> Vec<Violation> {
+    const FLAGS: &[&str] = &[
+        "--frozen",
+        "--locked",
+        "--frozen-lockfile",
+        "--no-update",
+        "npm ci",
+    ];
+    for source in ci_sources(root) {
+        for command in source.commands() {
+            for line in command.lines() {
+                if is_comment_line(line) {
+                    continue;
+                }
+                if FLAGS.iter().any(|flag| line.contains(flag)) {
+                    return Vec::new();
+                }
+            }
+        }
+    }
+    vec![
+        Violation::new(
+            "hermetic_build",
+            Severity::Warn,
+            "CI installs dependencies without freezing the lockfile: add `uv sync --frozen`, `cargo build --locked` or `pnpm install --frozen-lockfile`",
+        )
+        .with_hint("freeze installs so a build cannot resolve new dependencies"),
+    ]
 }
 
 /// A single CI job runs on Ubuntu, macOS and Windows.
@@ -1041,8 +1158,64 @@ fn match_glob(pattern: &[u8], text: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_os_matrix, glob_match, runs_command, untrusted_contexts};
+    use super::{
+        check_caching, check_hermetic_builds, check_os_matrix, check_provenance, check_security,
+        glob_match, runs_command, untrusted_contexts,
+    };
+    use crate::config::CiChecks;
     use std::fs;
+
+    #[test]
+    fn enterprise_gates_read_the_workflow() {
+        let dir = std::env::temp_dir().join(format!("lintlint-enterprise-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let workflows = dir.join(".github").join("workflows");
+        fs::create_dir_all(&workflows).unwrap();
+        let workflow = workflows.join("release.yml");
+        fs::write(
+            &workflow,
+            "on: push\npermissions:\n  contents: read\nconcurrency:\n  group: release\n  cancel-in-progress: true\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/setup-python@v5\n        with:\n          cache: uv\n      - run: uv sync --frozen\n      - uses: actions/attest-build-provenance@v2\n",
+        )
+        .unwrap();
+
+        assert!(check_caching(&dir).is_empty());
+        assert!(check_hermetic_builds(&dir).is_empty());
+        assert!(check_provenance(&dir).is_empty());
+
+        let ci = CiChecks {
+            require_timeout_minutes: true,
+            max_job_timeout_minutes: Some(5),
+            require_concurrency_cancel: true,
+            ..CiChecks::default()
+        };
+        let messages: Vec<String> = check_security(&dir, &ci)
+            .into_iter()
+            .map(|violation| violation.message)
+            .collect();
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.contains("above the 5 minute bound")),
+            "{messages:?}"
+        );
+
+        fs::write(
+            &workflow,
+            "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo build\n",
+        )
+        .unwrap();
+        assert_eq!(check_caching(&dir).len(), 1);
+        assert_eq!(check_hermetic_builds(&dir).len(), 1);
+        assert_eq!(check_provenance(&dir).len(), 1);
+        assert!(
+            check_security(&dir, &ci).iter().any(|violation| violation
+                .message
+                .contains("does not cancel superseded runs")),
+            "the cancel check did not fire"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn comments_do_not_satisfy_a_required_step() {

@@ -91,9 +91,9 @@ pub struct ScanArgs {
     #[arg(long)]
     pub require_sha_pins: bool,
 
-    /// Fail unless the project reaches this star level (1-5); otherwise stars
+    /// Fail unless the project reaches this star level (1-6); otherwise stars
     /// are reported without gating the scan
-    #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(u8).range(1..=5))]
+    #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(u8).range(1..=6))]
     pub enforce_stars: Option<u8>,
 
     /// Treat warnings as errors

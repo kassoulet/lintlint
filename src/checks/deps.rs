@@ -573,7 +573,7 @@ fn is_excluded(relative: &Path, excludes: &[String]) -> bool {
 // Advisory gates
 // ---------------------------------------------------------------------------
 
-fn check_advisory(root: &Path, tools: &[String]) -> Vec<Violation> {
+pub fn check_advisory(root: &Path, tools: &[String]) -> Vec<Violation> {
     let files = ConfigFiles::load(root);
     let mut violations = Vec::new();
     for tool in tools {
@@ -589,6 +589,68 @@ fn check_advisory(root: &Path, tools: &[String]) -> Vec<Violation> {
         ));
     }
     violations
+}
+
+/// Tools that audit dependency licences.
+const LICENSE_AUDIT_TOOLS: &[&str] = &[
+    "cargo deny",
+    "cargo-about",
+    "pip-licenses",
+    "license-checker",
+    "liccheck",
+    "scancode",
+];
+
+/// Vulnerability scanners any of which satisfies `require_vulnerability_scan`.
+const VULNERABILITY_SCANNERS: &[&str] = &[
+    "cargo audit",
+    "uv audit",
+    "pip-audit",
+    "npm audit",
+    "cargo deny",
+    "pnpm audit",
+    "dependency-review",
+];
+
+/// A dependency vulnerability scanner runs in CI or hooks.
+///
+/// The tier only asks for continuous scanning, so any known scanner counts
+/// instead of one violation per missing tool.
+pub fn check_vulnerability_scan(root: &Path) -> Vec<Violation> {
+    let files = ConfigFiles::load(root);
+    if VULNERABILITY_SCANNERS
+        .iter()
+        .any(|tool| files.find_code(tool).is_some())
+    {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "advisory",
+            Severity::Error,
+            "Missing dependency vulnerability scan: no cargo audit, uv audit, pip-audit, npm audit or dependency-review step in CI or hooks",
+        )
+        .with_hint("add `cargo audit` or `uv audit` to CI or hooks"),
+    ]
+}
+
+/// A dependency licence audit runs in CI or hooks.
+pub fn check_license_audit(root: &Path) -> Vec<Violation> {
+    let files = ConfigFiles::load(root);
+    if LICENSE_AUDIT_TOOLS
+        .iter()
+        .any(|tool| files.find_code(tool).is_some())
+    {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "license_audit",
+            Severity::Error,
+            "Missing dependency licence audit: no cargo deny, pip-licenses, license-checker or cargo-about step in CI or hooks",
+        )
+        .with_hint("add a licence check such as `cargo deny check licenses` to CI or hooks"),
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -715,7 +777,23 @@ fn read_json(path: &Path) -> Option<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cargo_spec_is_loose, dep_version, python_requirement_is_loose, requirement_name};
+    use super::{
+        cargo_spec_is_loose, check_license_audit, dep_version, python_requirement_is_loose,
+        requirement_name,
+    };
+
+    #[test]
+    fn licence_audit_needs_a_configured_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(check_license_audit(dir.path()).len(), 1);
+
+        std::fs::write(
+            dir.path().join(".pre-commit-config.yaml"),
+            "repos:\n  - repo: local\n    hooks:\n      - id: licences\n        entry: cargo deny check licenses\n",
+        )
+        .unwrap();
+        assert!(check_license_audit(dir.path()).is_empty());
+    }
 
     #[test]
     fn member_globs_span_segments_and_honor_excludes() {

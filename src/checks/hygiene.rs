@@ -15,10 +15,9 @@ const VENDOR_ARTEFACTS: &[&str] = &["Cargo.toml.orig"];
 const STRAY_SUFFIXES: &[&str] = &[".pyc", ".pyo", ".orig", ".rej", ".swp", ".swo", ".tmp"];
 const MAX_STRAYS: usize = 20;
 
-pub fn check(
+/// `.gitignore` entries the detected stacks need, as warnings.
+pub fn ignore_violations(
     root: &Path,
-    settings: &Settings,
-    nested_roots: &[PathBuf],
     gitignore_required: bool,
     workspace_root: Option<&Path>,
 ) -> Vec<Violation> {
@@ -103,6 +102,19 @@ pub fn check(
             }
         }
     }
+
+    violations
+}
+
+/// Repository hygiene: missing ignore entries and stray temporary files.
+pub fn check(
+    root: &Path,
+    settings: &Settings,
+    nested_roots: &[PathBuf],
+    gitignore_required: bool,
+    workspace_root: Option<&Path>,
+) -> Vec<Violation> {
+    let mut violations = ignore_violations(root, gitignore_required, workspace_root);
 
     let strays = find_strays(root, settings, nested_roots);
     if let Some(first) = strays.first() {
@@ -243,7 +255,32 @@ fn find_strays(root: &Path, settings: &Settings, nested_roots: &[PathBuf]) -> Ve
 
 #[cfg(test)]
 mod tests {
-    use super::{entry_sample, is_ignored};
+    use super::{entry_sample, ignore_violations, is_ignored};
+
+    #[test]
+    fn ignore_entries_cover_the_detected_stack() {
+        let dir =
+            std::env::temp_dir().join(format!("lintlint-ignore-stack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"app\"\n").unwrap();
+        std::fs::write(dir.join(".gitignore"), "target\n").unwrap();
+        assert!(ignore_violations(&dir, false, None).is_empty());
+
+        std::fs::write(dir.join(".gitignore"), "dist\n").unwrap();
+        let messages: Vec<String> = ignore_violations(&dir, false, None)
+            .into_iter()
+            .map(|violation| violation.message)
+            .collect();
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.contains("\"target\"")),
+            "{messages:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn anchored_directory_and_glob_entries_are_matched() {

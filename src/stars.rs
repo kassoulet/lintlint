@@ -10,14 +10,23 @@ use crate::checks::ci_auditor;
 use crate::checks::deps;
 use crate::checks::git_hook;
 use crate::checks::governance;
+use crate::checks::hygiene;
 use crate::checks::parity;
 use crate::checks::prek;
+use crate::checks::security;
 use crate::checks::token_scanner::ConfigFiles;
 use crate::checks::toolchain;
 use crate::config::{Checks, CiChecks, Dependencies, Profile, StarTier, builtin_ladder};
 use crate::report::{Severity, StarBlocker, StarReport, Violation};
 
-pub const TIER_NAMES: [&str; 5] = ["Minimal", "Standard", "Hygiene", "Robust", "Gold OSS"];
+pub const TIER_NAMES: [&str; 6] = [
+    "Minimal",
+    "Standard",
+    "Hygiene",
+    "Robust",
+    "Gold OSS",
+    "Enterprise",
+];
 
 pub fn tier_name(level: u8) -> &'static str {
     TIER_NAMES
@@ -26,11 +35,11 @@ pub fn tier_name(level: u8) -> &'static str {
         .unwrap_or("Unknown")
 }
 
-/// `⭐⭐⭐☆☆` style glyphs for the achieved level.
+/// `⭐⭐⭐☆☆☆` style glyphs for the achieved level.
 pub fn glyph(achieved: u8) -> String {
-    let achieved = achieved.min(5);
+    let achieved = achieved.min(6);
     let mut stars = "⭐".repeat(usize::from(achieved));
-    stars.push_str(&"☆".repeat(usize::from(5 - achieved)));
+    stars.push_str(&"☆".repeat(usize::from(6 - achieved)));
     stars
 }
 
@@ -38,24 +47,31 @@ fn levels(stars: &BTreeMap<String, StarTier>) -> BTreeMap<u8, StarTier> {
     stars
         .iter()
         .filter_map(|(key, tier)| key.parse::<u8>().ok().map(|level| (level, tier.clone())))
-        .filter(|(level, _)| (1..=5).contains(level))
+        .filter(|(level, _)| (1..=6).contains(level))
         .collect()
 }
 
 /// The profile's own tiers, or the built-in ladder when it declares none, so
 /// every project is rated instead of silently dropping the section.
 fn parsed_tiers(profile: &Profile) -> (BTreeMap<u8, StarTier>, Option<&'static Profile>) {
-    let tiers = levels(&profile.stars);
-    if tiers.is_empty() {
-        let ladder = builtin_ladder();
-        if ladder.stars.is_empty() {
-            (tiers, None)
-        } else {
-            (levels(&ladder.stars), Some(ladder))
-        }
-    } else {
-        (tiers, None)
+    let mut tiers = levels(&profile.stars);
+    let ladder = builtin_ladder();
+    if ladder.stars.is_empty() {
+        return (tiers, None);
     }
+    // `level = N` opts a profile into the ladder's levels up to N, keeping
+    // the profile's own tiers for those levels.
+    if let Some(level) = profile.level {
+        for (number, tier) in levels(&ladder.stars) {
+            if number <= level {
+                tiers.entry(number).or_insert(tier);
+            }
+        }
+    }
+    if tiers.is_empty() {
+        tiers = levels(&ladder.stars);
+    }
+    (tiers, Some(ladder))
 }
 
 /// Evaluate the profile's star tiers and return `None` when neither the
@@ -67,10 +83,12 @@ fn parsed_tiers(profile: &Profile) -> (BTreeMap<u8, StarTier>, Option<&'static P
 pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> Option<StarReport> {
     let (tiers, ladder) = parsed_tiers(profile);
     let highest = *tiers.keys().next_back()?;
-    // A profile without tiers takes its ambition from the built-in ladder.
-    let default_target = ladder
-        .and_then(|ladder| ladder.default_star_target)
+    // `level` states the ambition outright; otherwise a profile without tiers
+    // takes it from the built-in ladder.
+    let default_target = profile
+        .level
         .or(profile.default_star_target)
+        .or_else(|| ladder.and_then(|ladder| ladder.default_star_target))
         .unwrap_or(highest)
         .clamp(1, highest);
 
@@ -155,6 +173,12 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
     }
     if tier.require_ci {
         blockers.extend(convert(level, ci_auditor::check_ci_present(root)));
+    }
+    if tier.require_clean_gitignore {
+        blockers.extend(convert(
+            level,
+            hygiene::ignore_violations(root, false, None),
+        ));
     }
 
     for tool in &tier.required_tools {
@@ -259,6 +283,9 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
         require_permissions: tier.require_ci_permissions,
         forbid_pull_request_target: tier.forbid_pull_request_target,
         forbid_untrusted_expressions: tier.forbid_untrusted_expressions,
+        require_timeout_minutes: tier.require_job_timeouts,
+        max_job_timeout_minutes: tier.max_job_timeout_minutes,
+        require_concurrency_cancel: tier.require_concurrency_cancel,
         require_matrix_dimensions: tier
             .require_matrix_dimensions
             .iter()
@@ -276,6 +303,25 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
         .any(|dimension| dimension == "os")
     {
         blockers.extend(convert(level, ci_auditor::check_os_matrix(root)));
+    }
+
+    if tier.require_ci_caching {
+        blockers.extend(convert(level, ci_auditor::check_caching(root)));
+    }
+    if tier.require_slsa_provenance {
+        blockers.extend(convert(level, ci_auditor::check_provenance(root)));
+    }
+    if tier.require_hermetic_builds {
+        blockers.extend(convert(level, ci_auditor::check_hermetic_builds(root)));
+    }
+    if tier.require_license_audit {
+        blockers.extend(convert(level, deps::check_license_audit(root)));
+    }
+    if tier.require_secret_scanning {
+        blockers.extend(convert(level, security::check_secret_scanning(root)));
+    }
+    if tier.require_vulnerability_scan {
+        blockers.extend(convert(level, deps::check_vulnerability_scan(root)));
     }
 
     if tier.require_suppression_reason {
@@ -388,8 +434,15 @@ fn blocker_for(star: u8, violation: Violation) -> StarBlocker {
 
 #[cfg(test)]
 mod tests {
-    use super::check_devcontainer;
+    use super::{check_devcontainer, glyph};
     use std::fs;
+
+    #[test]
+    fn glyphs_span_six_levels() {
+        assert_eq!(glyph(0), "☆☆☆☆☆☆");
+        assert_eq!(glyph(5), "⭐⭐⭐⭐⭐☆");
+        assert_eq!(glyph(6), "⭐⭐⭐⭐⭐⭐");
+    }
 
     #[test]
     fn devcontainer_config_must_exist_and_parse() {

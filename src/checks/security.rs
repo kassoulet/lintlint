@@ -41,6 +41,25 @@ const SENSITIVE_SUFFIXES: &[&str] = &[".pem", ".key"];
 /// Config files that a project may use to configure Bandit.
 const BANDIT_CONFIGS: &[&str] = &[".bandit", "bandit.yaml"];
 
+/// A secret scanner runs in CI or hooks.
+pub fn check_secret_scanning(root: &Path) -> Vec<Violation> {
+    let files = crate::checks::token_scanner::ConfigFiles::load(root);
+    if SECRET_SCANNERS
+        .iter()
+        .any(|scanner| files.find_code(scanner).is_some())
+    {
+        return Vec::new();
+    }
+    vec![
+        Violation::new(
+            "secret_scanning",
+            Severity::Error,
+            "No secret scanner configured: add gitleaks or trufflehog to hooks and CI",
+        )
+        .with_hint("add a gitleaks hook and a `gitleaks detect` CI step"),
+    ]
+}
+
 pub fn check_bandit_config(root: &Path, profile: &Profile) -> Vec<Violation> {
     let required = profile
         .checks
@@ -501,7 +520,24 @@ fn is_sensitive(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_bandit_config, check_gitleaks_config, check_secret_hygiene};
+    use super::{
+        check_bandit_config, check_gitleaks_config, check_secret_hygiene, check_secret_scanning,
+    };
+
+    #[test]
+    fn secret_scanning_needs_a_configured_scanner() {
+        let dir = temp("scanning");
+        assert_eq!(check_secret_scanning(&dir).len(), 1);
+
+        fs::write(
+            dir.join(".pre-commit-config.yaml"),
+            "repos:\n  - repo: local\n    hooks:\n      - id: gitleaks\n",
+        )
+        .unwrap();
+        assert!(check_secret_scanning(&dir).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
     use crate::config::Profile;
     use std::fs;
 

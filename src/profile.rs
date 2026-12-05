@@ -215,14 +215,36 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
             }
         }
 
-        if let Some(target) = profile.default_star_target {
-            if !(1..=5).contains(&target) {
+        if let Some(level) = profile.level {
+            if !(1..=6).contains(&level) {
                 push(
                     Severity::Error,
-                    format!("default_star_target {target} must be between 1 and 5"),
+                    format!("level {level} must be between 1 and 6"),
                 );
             }
-            if profile.stars.is_empty() {
+        }
+
+        if let Some(max) = profile
+            .ci
+            .as_ref()
+            .and_then(|ci| ci.max_job_timeout_minutes)
+        {
+            if max == 0 {
+                push(
+                    Severity::Error,
+                    "max_job_timeout_minutes must be at least 1".to_string(),
+                );
+            }
+        }
+
+        if let Some(target) = profile.default_star_target {
+            if !(1..=6).contains(&target) {
+                push(
+                    Severity::Error,
+                    format!("default_star_target {target} must be between 1 and 6"),
+                );
+            }
+            if profile.stars.is_empty() && profile.level.is_none() {
                 push(
                     Severity::Warn,
                     "default_star_target is set but no stars tiers are defined".to_string(),
@@ -233,12 +255,18 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
         let mut defined_levels = BTreeSet::new();
         for (key, tier) in &profile.stars {
             let level = key.parse::<u8>().ok();
-            if !level.is_some_and(|level| (1..=5).contains(&level)) {
+            if !level.is_some_and(|level| (1..=6).contains(&level)) {
                 push(
                     Severity::Error,
-                    format!("star tier \"{key}\" must be a level from 1 to 5"),
+                    format!("star tier \"{key}\" must be a level from 1 to 6"),
                 );
                 continue;
+            }
+            if tier.max_job_timeout_minutes == Some(0) {
+                push(
+                    Severity::Error,
+                    format!("star tier {key}: max_job_timeout_minutes must be at least 1"),
+                );
             }
             defined_levels.insert(level.unwrap());
 

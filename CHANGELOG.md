@@ -7,15 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Added
 
+- The maturity ladder has a sixth level, `Enterprise`, for build provenance
+  (`require_slsa_provenance`), secret scanning (`require_secret_scanning`) and
+  frozen installs (`require_hermetic_builds`).
+- Star criteria also cover a clean `.gitignore` (`require_clean_gitignore`),
+  a job timeout bound (`require_job_timeouts`, `max_job_timeout_minutes`),
+  cancelled superseded runs (`require_concurrency_cancel`), dependency caching
+  (`require_ci_caching`), licence audits (`require_license_audit`) and
+  vulnerability scanning (`require_vulnerability_scan`).
+- `level = N` on a profile adds the built-in ladder's levels up to N and aims
+  at N, so one line opts a project into the whole baseline.
 - A multi-project HTML report summarises the star ratings with an average tile
   and the count of projects per level, so one screen shows the distribution.
 
 ### Changed
 
-- The README's star example declares the full five-level ladder with
-  `default_star_target = 5`, so newcomers can copy the Gold OSS ambition.
+- Star glyphs show six levels, so a project at Gold OSS renders
+  `⭐⭐⭐⭐⭐☆`.
+- `require_job_timeouts`, `require_lockfiles`, `forbid_wildcard_dependencies`
+  and `required_oss_files` are accepted as aliases of
+  `require_timeout_minutes`, `require_lockfile`, `forbid_wildcard_deps` and
+  `required_files`.
+- The README documents each level with its `LL-*` rule IDs, which stay a
+  documentation reference: findings, baselines and suppressions keep the short
+  check names. Its star example declares the five-level ladder up to Gold OSS
+  with `default_star_target = 5`.
 
 ## [0.1.4] - 2026-12-05
 
