@@ -609,6 +609,21 @@ printf 'subject\n\nCo-Authored-By: A <a@example.com>\n' > /tmp/message
 scripts/no-co-authors.sh /tmp/message   # exits 1 and names the line
 ```
 
+### Bump an action pin
+
+`scripts/bump-action.sh` rewrites a pinned `uses:` line and the release
+comment that documents it in one edit, so the SHA and the tag cannot drift
+apart:
+
+```bash
+scripts/bump-action.sh actions/checkout <full-sha> v7.0.1
+```
+
+Without workflow arguments it rewrites every `.github/workflows/*.yml`; passing
+workflow paths limits it to those files. A short SHA or a release tag in the
+SHA's place is rejected before any file changes, and a workflow that does not
+pin the action is reported with exit code 1.
+
 ### Keep prek out of the fixtures
 
 prek discovers nested `.pre-commit-config.yaml` files in workspace mode, and

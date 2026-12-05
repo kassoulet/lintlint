@@ -1,0 +1,152 @@
+//! Maintenance scripts under `scripts/`. They edit files in place, so every
+//! test works on a copy of a workflow in a temporary directory.
+
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use tempfile::TempDir;
+
+const WORKFLOW: &str = "\
+name: CI
+
+on:
+  push:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@1111111111111111111111111111111111111111 # v6.0.0
+      - name: Node
+        uses: actions/setup-node@2222222222222222222222222222222222222222 # v4.0.0
+      - uses: actions/checkout@3333333333333333333333333333333333333333 # v6.0.1
+        with:
+          clean: true
+";
+
+fn workspace() -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".github").join("workflows").join("ci.yml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, WORKFLOW).unwrap();
+    dir
+}
+
+/// A POSIX shell for the scripts. Windows runners ship Git Bash, but a plain
+/// Windows developer may not have a `sh`, so those tests skip instead of
+/// failing there.
+fn shell() -> Option<&'static str> {
+    ["sh", "bash"].into_iter().find(|candidate| {
+        Command::new(candidate)
+            .arg("-c")
+            .arg(":")
+            .output()
+            .is_ok_and(|output| output.status.success())
+    })
+}
+
+fn bump(shell: &str, args: &[&str], cwd: &Path) -> Output {
+    Command::new(shell)
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("scripts")
+                .join("bump-action.sh"),
+        )
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .expect("failed to run bump-action.sh")
+}
+
+#[test]
+fn bump_script_rewrites_a_pin_and_its_release_comment_together() {
+    let Some(shell) = shell() else {
+        eprintln!("no POSIX shell is available; skipping the bump-action check");
+        return;
+    };
+    let dir = workspace();
+    let workflow = dir.path().join(".github").join("workflows").join("ci.yml");
+
+    let output = bump(
+        shell,
+        &[
+            "actions/checkout",
+            "4444444444444444444444444444444444444444",
+            "v7.0.1",
+        ],
+        dir.path(),
+    );
+    assert!(
+        output.status.success(),
+        "bump-action failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let contents = fs::read_to_string(&workflow).unwrap();
+    // Both checkout steps move, in the `- uses:` form and in the indented
+    // form, and each one carries the release comment of the new pin.
+    assert_eq!(
+        contents
+            .matches("actions/checkout@4444444444444444444444444444444444444444 # v7.0.1")
+            .count(),
+        2,
+        "{contents}"
+    );
+    // An unrelated action keeps its pin, and the rest of the step survives:
+    // only the `uses:` line changes.
+    assert!(
+        contents.contains("actions/setup-node@2222222222222222222222222222222222222222 # v4.0.0"),
+        "{contents}"
+    );
+    assert!(
+        contents.contains("        with:\n          clean: true\n"),
+        "{contents}"
+    );
+}
+
+#[test]
+fn bump_script_rejects_a_release_tag_in_place_of_a_sha() {
+    let Some(shell) = shell() else {
+        eprintln!("no POSIX shell is available; skipping the bump-action check");
+        return;
+    };
+    let dir = workspace();
+    let workflow = dir.path().join(".github").join("workflows").join("ci.yml");
+
+    let output = bump(shell, &["actions/checkout", "v7.0.1", "v7.0.1"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(&workflow).unwrap(), WORKFLOW);
+}
+
+#[test]
+fn bump_script_reports_an_action_a_workflow_does_not_pin() {
+    let Some(shell) = shell() else {
+        eprintln!("no POSIX shell is available; skipping the bump-action check");
+        return;
+    };
+    let dir = workspace();
+    let workflow = dir.path().join(".github").join("workflows").join("ci.yml");
+
+    let output = bump(
+        shell,
+        &[
+            "actions/cache",
+            "5555555555555555555555555555555555555555",
+            "v5.0.0",
+        ],
+        dir.path(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(&workflow).unwrap(), WORKFLOW);
+}

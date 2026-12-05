@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `--only` / `--skip` categories and `profile validate` diagnostics.
 - Baseline snapshots, inline `# lintlint-ignore` suppressions and
   `--dirty-only` / `--since <REF>` change selection.
+- `scripts/bump-action.sh` rewrites an action pin and its release comment
+  in one edit, so the SHA and the tag comment cannot drift apart.
 
 ### Changed
 
