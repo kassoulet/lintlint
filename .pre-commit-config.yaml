@@ -17,6 +17,20 @@ repos:
         types: [rust]
         pass_filenames: false
         stages: [pre-commit]
+      # Both walk the files themselves; actionlint finds the workflow
+      # directory, and shellcheck gets the shell files as filenames.
+      - id: actionlint
+        name: actionlint
+        entry: actionlint
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+        stages: [pre-commit]
       - id: no-co-authors
         name: no co-author trailers
         entry: scripts/no-co-authors.sh

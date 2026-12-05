@@ -23,6 +23,15 @@ jobs:
           # The pushed commit messages are inspected below, so history is needed.
           fetch-depth: 0
 
+      # prek runs the actionlint hook, which the runner image does not ship;
+      # shellcheck is already installed there.
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+        run: |
+          go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       # Runs `prek run --show-diff-on-failure --all-files` with the committed
       # `.pre-commit-config.yaml`, so machine-side hooks cannot be bypassed with
       # `git commit --no-verify` or an uninstalled hook.
@@ -63,6 +72,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+
+      # The gitleaks allowlist test runs the real scanner, so this job installs
+      # it instead of letting the test skip. The module kept its old import
+      # path after the repository moved.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          go install "github.com/zricethezav/gitleaks/v8@v${GITLEAKS_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       # Formatting and lints belong to the `prek` job, which drives the same
       # hooks from `.pre-commit-config.yaml`; this job only builds and tests.
