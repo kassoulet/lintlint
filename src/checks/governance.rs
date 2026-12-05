@@ -111,6 +111,17 @@ fn license_files(root: &Path) -> Vec<(String, PathBuf)> {
         declared.sort();
         files.extend(declared);
     }
+
+    // A `pyproject.toml` `license = { file = ... }` names a license file
+    // wherever it lives, so its text is checked with the others.
+    if let Some(file) = pyproject_license_file(root) {
+        let path = root.join(&file);
+        if path.is_file() {
+            files.push((file, path));
+        }
+    }
+    files.sort();
+    files.dedup();
     files
 }
 
@@ -203,9 +214,8 @@ fn declared_licenses(root: &Path) -> Vec<String> {
 
     if let Ok(contents) = fs::read_to_string(root.join("pyproject.toml")) {
         if let Ok(document) = toml::from_str::<toml::Value>(&contents) {
-            let license = document
-                .get("project")
-                .and_then(|project| project.get("license"));
+            let project = document.get("project");
+            let license = project.and_then(|project| project.get("license"));
             if let Some(license) = license {
                 let text = license
                     .as_str()
@@ -225,6 +235,19 @@ fn declared_licenses(root: &Path) -> Vec<String> {
                     }
                 }
             }
+            // A PEP 639 `license-files` list declares every license file
+            // its patterns match.
+            let patterns: Vec<String> = project
+                .and_then(|project| project.get("license-files"))
+                .and_then(|files| files.as_array())
+                .map(|files| {
+                    files
+                        .iter()
+                        .filter_map(|file| file.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            declared.extend(declared_license_files(root, &patterns));
         }
     }
 
@@ -247,13 +270,69 @@ fn declared_licenses(root: &Path) -> Vec<String> {
     declared
 }
 
+/// The `pyproject.toml` `license = { file = ... }` path, when one is named.
+fn pyproject_license_file(root: &Path) -> Option<String> {
+    let contents = fs::read_to_string(root.join("pyproject.toml")).ok()?;
+    let document = toml::from_str::<toml::Value>(&contents).ok()?;
+    document
+        .get("project")
+        .and_then(|project| project.get("license"))
+        .and_then(|license| license.get("file"))
+        .and_then(|file| file.as_str())
+        .map(str::to_string)
+}
+
+/// The license ids a PEP 639 `license-files` list declares.
+///
+/// Each pattern is a glob matched against the project's license files, so
+/// `["LICEN[CS]E*", "COPYING*"]` declares every file it names.
+fn declared_license_files(root: &Path, patterns: &[String]) -> Vec<String> {
+    if patterns.is_empty() {
+        return Vec::new();
+    }
+    let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
+    for pattern in patterns {
+        // An invalid pattern names no file; the configuration check reports
+        // a malformed manifest instead.
+        let _ = builder.add_line(None, pattern);
+    }
+    let Ok(matcher) = builder.build() else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for (_, path) in license_files(root) {
+        if !matcher
+            .matched_path_or_any_parents(&path, false)
+            .is_ignore()
+        {
+            continue;
+        }
+        if let Some(id) = fs::read_to_string(&path)
+            .ok()
+            .and_then(|contents| recognized_license(&contents))
+        {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
 /// The license ids the license files declare, with the file name. A REUSE
-/// file is named after its id, and a root file is identified by its
-/// recognised text.
+/// file is named after its id, a root file is identified by its recognised
+/// text, and a `pyproject.toml` `license = { file = ... }` names its own
+/// file wherever it lives.
 fn license_file_ids(root: &Path) -> Vec<(String, String)> {
-    license_files(root)
-        .into_iter()
-        .filter_map(|(name, path)| match name.strip_prefix("LICENSES/") {
+    let mut ids = Vec::new();
+    if let Some(file) = pyproject_license_file(root) {
+        if let Some(id) = fs::read_to_string(root.join(&file))
+            .ok()
+            .and_then(|contents| recognized_license(&contents))
+        {
+            ids.push((id.to_string(), file));
+        }
+    }
+    ids.extend(license_files(root).into_iter().filter_map(|(name, path)| {
+        match name.strip_prefix("LICENSES/") {
             Some(file) => {
                 let id = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
                 Some((id.to_string(), name))
@@ -263,8 +342,38 @@ fn license_file_ids(root: &Path) -> Vec<(String, String)> {
                 let id = recognized_license(&contents)?;
                 Some((id.to_string(), name))
             }
-        })
-        .collect()
+        }
+    }));
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// A `pyproject.toml` `license = { file = ... }` that cannot be read, or
+/// whose text no signature knows, is reported: an unreadable file must not
+/// silently declare nothing. A file the license scan already reads is left
+/// to its text warning.
+fn pyproject_license_file_problems(root: &Path) -> Vec<Violation> {
+    let Some(file) = pyproject_license_file(root) else {
+        return Vec::new();
+    };
+    let path = root.join(&file);
+    let inspected = license_files(root)
+        .iter()
+        .any(|(_, candidate)| *candidate == path);
+    let contents = fs::read_to_string(&path);
+    let message = match &contents {
+        Err(_) => format!("pyproject.toml license file {file} is missing or unreadable"),
+        Ok(contents) if inspected || has_recognized_license_text(contents) => return Vec::new(),
+        Ok(_) => {
+            format!("pyproject.toml license file {file} does not hold a recognised license text")
+        }
+    };
+    vec![
+        Violation::new("license_compliance", Severity::Warn, message)
+            .with_file("pyproject.toml")
+            .with_hint("point license.file at an existing license file whose text describes it"),
+    ]
 }
 
 /// The family a license id belongs to, so `BSD-3-Clause` matches the BSD
@@ -380,7 +489,14 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
     }
 
     if !has_license(root) {
-        return check_license_present(root);
+        // A manifest that points at a license file which is not there is
+        // reported by name instead of a bare missing license.
+        let missing = pyproject_license_file_problems(root);
+        return if missing.is_empty() {
+            check_license_present(root)
+        } else {
+            missing
+        };
     }
 
     // A file called `LICENSE` is not a license: each license file has to hold
@@ -405,6 +521,7 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
         );
     }
 
+    violations.extend(pyproject_license_file_problems(root));
     violations.extend(check_license_declarations(root));
 
     if root.join(".reuse/dep5").is_file() || has_spdx_header(root) {
@@ -782,6 +899,75 @@ mod tests {
         assert!(
             violations[0].message.contains("LICENSE-ISC"),
             "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn license_files_patterns_declare_their_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = license_profile();
+        fs::create_dir_all(dir.path().join(".reuse")).unwrap();
+        fs::write(dir.path().join(".reuse/dep5"), "Format: cfr\n").unwrap();
+        fs::write(dir.path().join("LICENSE-MIT"), MIT_TEXT).unwrap();
+        fs::write(dir.path().join("LICENSE-APACHE"), APACHE_TEXT).unwrap();
+
+        // The pattern declares both files, so neither is unlisted.
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\nlicense-files = [\"LICEN[CS]E*\"]\n",
+        )
+        .unwrap();
+        assert!(check_license_compliance(dir.path(), &profile).is_empty());
+
+        // A narrower list leaves the file it does not name unlisted.
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\nlicense-files = [\"LICENSE-MIT\"]\n",
+        )
+        .unwrap();
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0].message.contains("LICENSE-APACHE"),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn pyproject_license_file_must_exist_and_describe_the_license() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = license_profile();
+        fs::create_dir_all(dir.path().join(".reuse")).unwrap();
+        fs::write(dir.path().join(".reuse/dep5"), "Format: cfr\n").unwrap();
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\nlicense = { file = \"legal/MIT.txt\" }\n",
+        )
+        .unwrap();
+
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0].message.contains("missing or unreadable"),
+            "{violations:?}"
+        );
+
+        fs::create_dir_all(dir.path().join("legal")).unwrap();
+        fs::write(dir.path().join("legal/MIT.txt"), "All rights reserved.\n").unwrap();
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0].message.contains("not recognised"),
+            "{violations:?}"
+        );
+
+        // The full text resolves to the id the manifest declares, wherever
+        // the pointed file lives.
+        fs::write(dir.path().join("legal/MIT.txt"), MIT_TEXT).unwrap();
+        assert!(
+            check_license_compliance(dir.path(), &profile).is_empty(),
+            "{:?}",
+            check_license_compliance(dir.path(), &profile)
         );
     }
 

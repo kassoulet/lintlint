@@ -27,14 +27,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other text is a warning, since a custom or proprietary license can only
   say so through its SPDX header.
 - A license declared in `Cargo.toml` (`package.license`, also
-  `workspace.package.license`), `pyproject.toml` (`project.license`,
+  `workspace.package.license`),   `pyproject.toml` (`project.license`,
   including a `{ file = "LICENSE" }` table whose id is the text of that
-  file) or `package.json` has to match the license files: every declared
+  file, and a PEP 639 `license-files` list whose globs declare every file
+  they match) or `package.json` has to match the license files: every declared
   license needs a file, and every shipped file has to be one a manifest
   declares. SPDX expressions such as `MIT OR Apache-2.0` are split, and
-  ids are compared by family, so `BSD-3-Clause` matches the BSD text. The
-  `license_mismatch` fixture covers both directions of a mismatch end to
-  end.
+  ids are compared by family, so `BSD-3-Clause` matches the BSD text. A
+  `license = { file = ... }` that is missing, unreadable or unrecognised
+  is reported instead of silently declaring nothing. The `license_mismatch`
+  fixture covers both directions of a mismatch end to end.
 - `scan`, `baseline` and `workspace-report` accept `--max-depth <LEVEL>`, which
   overrides `settings.max_depth` for one run; `0` scans only the target folder
   instead of descending into nested projects.
