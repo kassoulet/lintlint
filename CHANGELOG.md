@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The built-in `repo-hygiene` profile documents the PEP 639
+  `license-files` defaults (`LICEN[CS]E*`, `COPYING*`, `NOTICE*`,
+  `AUTHORS*`), so a project that copies them knows which to drop.
 - The README leads with the introduction and the level table, then install
   and usage, so the five levels are readable before the configuration
   reference. A built-in profile table gives each profile, `sealed`

@@ -215,6 +215,12 @@ advisory_tools = ["cargo audit", "cargo deny", "uv audit", "trivy", "grype"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: repository governance and documentation completeness
+#
+# `license_compliance` requires a declared license, and reads a PEP 639
+# `license-files` list: every pattern declares the files it matches, and a
+# pattern that matches nothing is reported. The PEP 639 defaults are
+# `LICEN[CS]E*`, `COPYING*`, `NOTICE*` and `AUTHORS*`, so a project that
+# copies them should drop the patterns it ships no file for.
 # ------------------------------------------------------------------------------
 [profiles.repo-hygiene]
 description = "OpenSSF Scorecard standards, documentation completeness, and license compliance"
