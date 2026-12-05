@@ -30,9 +30,28 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           test "v$version" = "$GITHUB_REF_NAME"
 
+  release:
+    name: github release
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Creating the release writes it; the binaries below only attach to it.
+    permissions:
+      contents: write
+    steps:
+      # One job creates the release. Both architectures used to create it
+      # themselves, and whichever lost the race got `HTTP 422: Release
+      # tag_name already exists` and dropped its archive.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+
   binaries:
     name: binaries (${{ matrix.target }})
-    needs: version
+    needs: [version, release]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     # `gh release create` and `gh release upload` write the release the run
@@ -71,16 +90,13 @@ jobs:
           tar -czf "$staging.tar.gz" "$staging"
           sha256sum "$staging.tar.gz" > "$staging.tar.gz.sha256"
 
-      # Both arches attach to the same release, so the first one creates it
-      # (`--verify-tag` fails if the tag is not a tag of this repository)
-      # and the second one only uploads.
+      # The `release` job already created it, so each architecture only
+      # attaches its own archive and checksum.
       - name: Attach the archive to the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
         run: |
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
           gh release upload "$GITHUB_REF_NAME" \
             "lintlint-$GITHUB_REF_NAME-$TARGET.tar.gz" \
             "lintlint-$GITHUB_REF_NAME-$TARGET.tar.gz.sha256" \
