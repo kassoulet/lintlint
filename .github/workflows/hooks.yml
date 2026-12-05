@@ -42,7 +42,7 @@ jobs:
       # Runs `prek run --show-diff-on-failure --all-files` with the committed
       # `.pre-commit-config.yaml`, so machine-side hooks cannot be bypassed with
       # `git commit --no-verify` or an uninstalled hook.
-      - uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
+      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
 
       # GitHub never runs the local commit-msg hook for pushed commits, so the
       # same guard is applied to the messages introduced by this run.
