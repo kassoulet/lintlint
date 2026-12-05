@@ -49,8 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left and right margins stay the same width (125px at 1440, 205px at
   1600, 685px at 2560), stays a few pixels clear of the viewport edge,
   and is hidden below 1420px where the margin cannot hold it.
-- The wordmark uses Roboto Ultralight at double size, so it stays a quiet
-  text rail instead of competing with the title.
+- The wordmark uses Roboto Ultralight at double size, in lowercase, so it
+  stays a quiet text rail instead of competing with the title.
 - Star blockers name the tier they unlock ("Missing for Hardened tier ★★★")
   instead of a bare star tier.
 - `scripts/corpus.sh` clones a corpus of real repositories by stack and

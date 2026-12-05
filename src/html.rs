@@ -133,7 +133,7 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
   left: max(0.9rem, calc((100vw - 76rem) / 2 - 6.1rem));
   writing-mode: vertical-rl; transform: rotate(180deg); z-index: 0;
   font-size: clamp(4rem, 8.4vw, 6.4rem); font-weight: 100; line-height: 1;
-  letter-spacing: 0.18em; text-transform: uppercase; color: var(--line);
+  letter-spacing: 0.18em; color: var(--line);
   user-select: none; pointer-events: none; opacity: 0.5;
 }
 /* The wordmark sits in the page's left margin, never inside the content
