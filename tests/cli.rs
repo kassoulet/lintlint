@@ -240,6 +240,83 @@ fn overlapping_targets_report_each_project_once() {
 }
 
 #[test]
+fn baseline_covers_several_targets() {
+    let dir = workspace();
+    for name in ["alpha", "beta"] {
+        let repo = dir.path().join(name);
+        compliant_project(&repo);
+        fs::remove_file(repo.join("LICENSE")).unwrap();
+    }
+
+    let created = run(
+        &["baseline", "alpha", "beta", "--output", "baseline.json"],
+        dir.path(),
+    );
+    assert_eq!(
+        created.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("baseline.json")).unwrap())
+            .unwrap();
+    let projects: Vec<&str> = stored["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["project"].as_str().unwrap())
+        .collect();
+    assert!(projects.contains(&"alpha"), "entries: {stored}");
+    assert!(projects.contains(&"beta"), "entries: {stored}");
+
+    let scan = run(
+        &[
+            "scan",
+            "alpha",
+            "beta",
+            "--baseline",
+            "baseline.json",
+            "--fail-on",
+            "warn",
+        ],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&scan.stdout);
+    assert_eq!(scan.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("(2 known violation(s) suppressed, 0 resolved)"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn workspace_report_covers_several_targets() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+    compliant_project(&dir.path().join("beta"));
+
+    let output = run(
+        &["workspace-report", "alpha", "beta", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let digest: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(digest["summary"]["projects"].as_u64(), Some(2), "{digest}");
+    assert!(
+        digest["target"].as_str().unwrap().contains(", "),
+        "{digest}"
+    );
+}
+
+#[test]
 fn violations_fail_the_run() {
     let dir = workspace();
     let repo = dir.path().join("legacy");

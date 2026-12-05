@@ -635,7 +635,7 @@ fn run_workspace_report(args: WorkspaceArgs) -> Result<u8> {
     )?;
     let settings = loaded.config.settings.clone();
     let report = audit_with(&scan, Some(loaded))?;
-    let digest = workspace::build(&report, &settings, &args.path);
+    let digest = workspace::build(&report, &settings, &report.target);
 
     let mut handle = std::io::stdout().lock();
     workspace::write(&digest, args.format, &mut handle)?;

@@ -42,6 +42,8 @@ lintlint scan ~/projects --profile python-rs --format json
 
 # Audit several unrelated directories in one report
 lintlint scan ~/projects/api ~/projects/web
+lintlint baseline ~/projects/api ~/projects/web --output baseline.json
+lintlint workspace-report ~/projects/api ~/projects/web --format json
 
 # Machine readable output for CI
 lintlint scan . --format github --fail-on warn

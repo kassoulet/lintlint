@@ -89,7 +89,7 @@ pub struct Digest {
     pub projects: Vec<ProjectHealth>,
 }
 
-pub fn build(report: &WorkspaceReport, settings: &Settings, target: &Path) -> Digest {
+pub fn build(report: &WorkspaceReport, settings: &Settings, target: &str) -> Digest {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|value| value.as_secs() as i64)
@@ -151,7 +151,7 @@ pub fn build(report: &WorkspaceReport, settings: &Settings, target: &Path) -> Di
         schema_version: SCHEMA_VERSION,
         tool: "lintlint".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        target: target.display().to_string(),
+        target: target.to_string(),
         summary,
         drift,
         projects,
