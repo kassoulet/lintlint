@@ -98,13 +98,16 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bott
   border-left: 1px solid var(--line); color: var(--muted);
 }
 .logo {
-  position: fixed; left: 0.2rem; top: 50%; transform: translateY(-50%);
-  writing-mode: vertical-rl; z-index: -1;
-  font-size: clamp(1.1rem, 2vw, 1.9rem); font-weight: 800;
+  float: left; writing-mode: vertical-rl;
+  margin: 0.2rem 0.9rem 0 0;
+  font-size: clamp(1.6rem, 3.5vw, 2.8rem); font-weight: 800; line-height: 1;
   letter-spacing: 0.24em; text-transform: uppercase; color: var(--line);
-  user-select: none; pointer-events: none; opacity: 0.8;
+  user-select: none; pointer-events: none; opacity: 0.85;
 }
-@media (max-width: 1080px) { .logo { display: none; } }
+header { overflow: hidden; }
+@media (max-width: 700px) {
+  .logo { float: none; margin: 0 0 0.6rem; font-size: 1.1rem; }
+}
 .tagline { margin: 0.15rem 0 0.4rem; color: var(--muted); font-size: 0.95rem; }
 .projects { display: flex; flex-direction: column; gap: 0.6rem; }
 details.project {

@@ -137,9 +137,9 @@ expandable **Checks** panel listing every check that ran, the ones that
 passed marked `pass` and the others with their finding count and highest
 severity, with each non-pass check's findings listed inline under its row,
 so the table explains every row without scrolling to the findings. A filter
-box above the projects hides them by status or profile. The report sets the
-app name and version beside a rotated logo in the left margin, with the
-tagline *Linting your linters.*
+box above the projects hides them by status or profile. The report opens
+with a vertical logo at the top of the page, beside the app name and version,
+and the tagline *Linting your linters.*
 
 | Flag | Description |
 | --- | --- |

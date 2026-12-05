@@ -21,8 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each check's findings are listed inline in the HTML **Checks** panel, so the
   table explains every non-pass row without scrolling to the findings table.
 - The HTML report has a filter box that hides projects by status or profile.
-- The HTML report sets the app name and version beside a rotated logo in the
-  left margin, with the tagline *Linting your linters.*
+- The HTML report opens with a vertical logo at the top of the page, beside
+  the app name and version, with the tagline *Linting your linters.*
 - Star blockers name the tier they unlock ("Missing for Hardened tier ★★★")
   instead of a bare star tier.
 - `scripts/corpus.sh` clones a corpus of real repositories by stack and
