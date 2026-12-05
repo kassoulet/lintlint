@@ -128,6 +128,25 @@ jobs:
       - name: cargo deny
         run: cargo deny check licenses bans
 
+      # OSV covers every ecosystem from one advisory database. The scanner is
+      # built from a pinned release, so no unpinned action runs, and the scan
+      # reads the crate lockfile this repository ships instead of the fixture
+      # lockfiles under `tests/fixtures`.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install osv-scanner
+        env:
+          OSV_SCANNER_VERSION: 2.7.1
+        run: |
+          go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@v${OSV_SCANNER_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: osv-scanner
+        run: osv-scanner scan source --lockfile Cargo.lock
+
   platform:
     name: platform (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

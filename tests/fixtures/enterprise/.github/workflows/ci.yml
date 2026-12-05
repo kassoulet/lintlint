@@ -20,6 +20,7 @@ jobs:
         with:
           cache: uv
       - run: uv sync --frozen
+      - run: osv-scanner scan source -r .
       - run: gitleaks detect --no-git
       - uses: actions/attest-build-provenance@1c608d11d69870c20997f0783b4d2c3b60d1d0c2
         with:

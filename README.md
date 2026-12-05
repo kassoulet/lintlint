@@ -1,5 +1,7 @@
 # lintlint
 
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/kassoulet/lintlint/badge)](https://scorecard.dev/viewer/?uri=github.com/kassoulet/lintlint)
+
 Fast, local-first workspace auditor for repository hygiene, git hooks, CI workflows
 and toolchain choices. `lintlint` walks a directory containing one or many
 repositories and validates project metadata against profiles: for example
@@ -146,8 +148,8 @@ Resolution order, first match wins:
    requires advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins;
    `repo-hygiene` requires the license, README, security policy, contribution,
    changelog and dependency-update files; `oss-enterprise` extends both for the
-   strictest baseline and declares progressive star tiers that aim at the first
-   level, like the built-in ladder. Multi-word profile names use hyphens; `_` is accepted as an
+   strictest baseline and declares progressive star tiers that aim at the
+   highest level, like the built-in ladder. Multi-word profile names use hyphens; `_` is accepted as an
    alias, so `python-mypy` and
    `python_mypy` resolve to the same profile and reports use the hyphenated
    spelling.
@@ -177,9 +179,9 @@ complete project at three stars.
 | --- | --- | --- | --- |
 | 1 | Minimal | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
 | 2 | Standard | a CI workflow, a `timeout-minutes` bound on every job, cancelled superseded runs (`require_ci`, `require_job_timeouts`, `max_job_timeout_minutes`, `require_concurrency_cancel`) | `LL-CI-001`–`LL-CI-003` |
-| 3 | Hygiene | a pre-commit or prek hook configuration and committed lockfiles (`require_pre_commit_config`, `require_lockfile`) | `LL-HOOK-001`, `LL-DEP-001` |
+| 3 | Hygiene | a pre-commit or prek hook configuration (`require_pre_commit_config`) | `LL-HOOK-001` |
 | 4 | Robust | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
-| 5 | Gold OSS | the governance documents, a licence audit, vulnerability scanning and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CI-004` |
+| 5 | Gold OSS | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
 | 6 | Enterprise | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
 
 Caching and frozen installs are read wherever the project runs them: workflow
@@ -187,10 +189,11 @@ files, the local composite actions their `uses` reference, and every pipeline
 lintlint can read (GitHub, GitLab, CircleCI). A remote action's internals are
 out of reach.
 
-The security checks map onto levels 4–6 but are opt-in tier fields: the built-in
-ladder does not assume a scanner, an OSV step or a registered badge, so a
-profile enables exactly what its CI provides. This repository turns them on in
-its own `[profiles.rust.stars.4]` and `.stars.5` blocks:
+The security checks map onto levels 4–6. The built-in ladder asks for the
+stack-native scanner, the OSV scan and an OpenSSF badge at Gold OSS; the
+remaining criteria are opt-in tier fields, so a profile enables exactly what
+its CI provides. This repository turns them on in its own
+`[profiles.rust.stars.4]` and `.stars.5` blocks:
 
 | Criterion | Rule | What it checks |
 | --- | --- | --- |
@@ -200,7 +203,7 @@ its own `[profiles.rust.stars.4]` and `.stars.5` blocks:
 | `require_openssf_scorecard` | `LL-SSF-001` | the `ossf/scorecard-action` workflow runs on main branch pushes |
 | `require_token_permissions` | `LL-SSF-003` | every workflow declares a least-privilege `permissions` block instead of inheriting a write token |
 | `require_pinned_dependencies` | `LL-SSF-004` | actions are SHA-pinned and CI installs from a frozen lockfile |
-| `require_openssf_badge` | `LL-SSF-005` | the README links an OpenSSF Best Practices badge, or `.openssf-bp.json` records its id |
+| `require_openssf_badge` | `LL-SSF-005` | the README links an OpenSSF Best Practices or Scorecard badge, or `.openssf-bp.json` records the project id |
 | `require_security_policy` | `LL-SSF-006` | `SECURITY.md` explains the private reporting channel, with or without being a required file |
 
 `require_cve_scan`, `require_openssf_scorecard` and `require_token_permissions`
@@ -790,6 +793,8 @@ requests:
   `windows-link` split that `clap` and `ignore` pin at different majors.
   `.github/dependabot.yml` is the other half: it moves the crate and action
   dependencies off a vulnerable release, which the scan alone cannot do.
+  The job also builds `osv-scanner` 2.7.1 from source and scans `Cargo.lock`,
+  so the Gold OSS rung's OSV criterion is covered by the same run.
 * `.lintlint.toml` also declares its own star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
@@ -797,9 +802,10 @@ requests:
   asks for that tier explicitly.   The ladder requires `SECURITY.md`,
   `CHANGELOG.md`, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, a
   `.devcontainer/devcontainer.json`, a multi-OS CI matrix, a `cargo audit`
-  advisory scan, a `cargo deny` license and duplicate policy, a
-  `.github/dependabot.yml`, `gitleaks` and `syft` references, and the
-  Scorecard workflow; the repository ships all of them.
+  advisory scan, an `osv-scanner` step, a `cargo deny` license and duplicate
+  policy, a `.github/dependabot.yml`, `gitleaks` and `syft` references, the
+  Scorecard workflow and the badge the README shows; the repository ships all
+  of them.
 * `platform` builds and tests on Ubuntu, macOS and Windows with `cargo test`,
   which is the multi-OS dimension the star ladder reads. `fail-fast: false`
   keeps one platform's failure from hiding the others, and the job restores
@@ -863,7 +869,14 @@ toolchain, so a commit does not depend on it.
 `.github/workflows/scorecard.yml` runs OpenSSF Scorecard on `main` pushes and
 weekly, publishes the results and uploads the SARIF file to code scanning.
 `publish_results: true` needs `id-token: write`, which the job grants, and
-the repository setting that allows published results.
+the repository setting that allows published results. The README shows the
+published Scorecard badge, which is the OpenSSF badge the Gold OSS rung asks
+for; a Best Practices badge installed at
+`bestpractices.coreinfrastructure.org` also satisfies it.
+
+The `advisories` job installs `osv-scanner` 2.7.1 and scans `Cargo.lock`, so
+the OSV database covers the crate graph alongside `cargo audit` and
+`cargo deny`.
 
 ## Architecture
 

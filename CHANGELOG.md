@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The built-in star ladder requires an OSV scan and an OpenSSF badge at Gold
+  OSS: `require_osv_scanner` and `require_openssf_badge` are enabled in the
+  embedded `star-ladder`. A README that links either an OpenSSF Best
+  Practices badge or the project's Scorecard badge satisfies the badge
+  criterion, so a repository that already publishes Scorecard results can
+  meet it without a second registration.
+- The `advisories` CI job installs osv-scanner 2.7.1 and scans `Cargo.lock`,
+  and the README shows the published OpenSSF Scorecard badge, so this
+  repository meets both criteria it now asks of others.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

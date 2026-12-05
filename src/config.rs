@@ -211,8 +211,8 @@ pub struct StarTier {
     pub require_osv_scanner: bool,
     /// Advisory ignore entries carry a `reason` or an `expires` date.
     pub forbid_ignored_cves_without_reason: bool,
-    /// README shows an OpenSSF Best Practices badge, or `.openssf-bp.json`
-    /// records the project's badge id.
+    /// README shows an OpenSSF Best Practices or Scorecard badge, or
+    /// `.openssf-bp.json` records the project's Best Practices id.
     pub require_openssf_badge: bool,
     /// Actions are SHA-pinned and CI installs from a frozen lockfile.
     pub require_pinned_dependencies: bool,

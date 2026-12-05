@@ -1446,7 +1446,7 @@ fn security_criteria_check_ci_scans_ignores_and_badges() {
         "Missing dependency vulnerability scan",
         "Missing OSV scan",
         "Advisory ignore without a reason or expiry: \"RUSTSEC-0000-0000\"",
-        "Missing OpenSSF Best Practices badge",
+        "Missing OpenSSF badge",
         "Missing SECURITY.md",
     ] {
         assert!(

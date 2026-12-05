@@ -447,6 +447,10 @@ required_files = [
 require_matrix_dimensions = ["os"]
 require_license_audit = true
 require_vulnerability_scan = true
+# One multi-ecosystem scan and a displayed OpenSSF badge, so Gold OSS also
+# points at the OSV database and at a public supply-chain signal.
+require_osv_scanner = true
+require_openssf_badge = true
 
 [profiles.star-ladder.stars.6]
 require_slsa_provenance = true

@@ -81,6 +81,10 @@ require_ci = true
 check_toolchain_consistency = true
 require_matrix_dimensions = ["os"]
 require_scorecard_ci = true
+# The `advisories` job runs osv-scanner beside cargo audit, and the README
+# shows the published Scorecard badge.
+require_osv_scanner = true
+require_openssf_badge = true
 # A suppressed advisory without a reason is never revisited.
 forbid_ignored_cves_without_reason = true
 # SECURITY.md must explain the private reporting channel, not just exist.
