@@ -225,7 +225,7 @@ fn check_wildcards(root: &Path) -> Vec<Violation> {
     let mut violations = Vec::new();
 
     if let Ok(contents) = fs::read_to_string(root.join("Cargo.toml")) {
-        if let Ok(document) = contents.parse::<Value>() {
+        if let Ok(document) = toml::from_str::<Value>(&contents) {
             // One dependency declared in several sections (for example
             // `[dependencies]` and `[dev-dependencies]`) is one requirement.
             let mut reported = BTreeSet::new();
@@ -262,7 +262,7 @@ fn check_wildcards(root: &Path) -> Vec<Violation> {
     }
 
     if let Ok(contents) = fs::read_to_string(root.join("pyproject.toml")) {
-        if let Ok(document) = contents.parse::<Value>() {
+        if let Ok(document) = toml::from_str::<Value>(&contents) {
             let mut reported = BTreeSet::new();
             let mut next_line: HashMap<String, usize> = HashMap::new();
             for requirement in python_requirements(&document) {
