@@ -818,7 +818,7 @@ requests:
   deliberately varied inputs for the fixture tests, so a vulnerable pin there
   would describe test data rather than a dependency this repository releases.
 * `.lintlint.toml` also declares its own star ladder for its `rust`
-  profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
+  profile, so the self-scan rates the repository itself (`★★★★★`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
   criteria that block it and the scan still passes unless `--enforce-stars`
   asks for that tier explicitly.   The ladder requires `SECURITY.md`,

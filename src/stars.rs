@@ -28,21 +28,19 @@ pub fn tier_name(level: u8) -> &'static str {
         .unwrap_or("Unknown")
 }
 
-/// `⭐⭐⭐☆☆` style glyphs for the achieved level.
+/// `★★★☆☆` style glyphs for the achieved level. The stars use their text
+/// presentation so a filled and an empty star keep the same width, both in a
+/// terminal and in HTML, where the emoji star falls back to a wider font.
 pub fn glyph(achieved: u8) -> String {
-    let achieved = achieved.min(5);
-    let mut stars = "⭐".repeat(usize::from(achieved));
-    stars.push_str(&"☆".repeat(usize::from(5 - achieved)));
-    stars
-}
-
-/// Text-presentation glyphs, so a filled and an empty star keep the same
-/// width in HTML, where the emoji star falls back to a wider font.
-pub fn text_glyph(achieved: u8) -> String {
     let achieved = achieved.min(5);
     let mut stars = "★".repeat(usize::from(achieved));
     stars.push_str(&"☆".repeat(usize::from(5 - achieved)));
     stars
+}
+
+/// The same text-presentation glyphs, kept for the HTML report's call sites.
+pub fn text_glyph(achieved: u8) -> String {
+    glyph(achieved)
 }
 
 fn levels(stars: &BTreeMap<String, StarTier>) -> BTreeMap<u8, StarTier> {
@@ -568,7 +566,7 @@ fn blocker_for(star: u8, violation: Violation) -> StarBlocker {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_devcontainer, evaluate, glyph};
+    use super::{check_devcontainer, evaluate, glyph, text_glyph};
     use crate::config::{Profile, StarTier};
     use crate::report::Severity;
     use std::fs;
@@ -576,8 +574,9 @@ mod tests {
     #[test]
     fn glyphs_span_five_levels() {
         assert_eq!(glyph(0), "☆☆☆☆☆");
-        assert_eq!(glyph(4), "⭐⭐⭐⭐☆");
-        assert_eq!(glyph(5), "⭐⭐⭐⭐⭐");
+        assert_eq!(glyph(4), "★★★★☆");
+        assert_eq!(glyph(5), "★★★★★");
+        assert_eq!(text_glyph(4), glyph(4));
     }
 
     #[test]

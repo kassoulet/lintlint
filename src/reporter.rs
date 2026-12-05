@@ -93,7 +93,7 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
                 writeln!(
                     out,
                     "  Missing for {} ({}):",
-                    "⭐".repeat(usize::from(level)),
+                    "★".repeat(usize::from(level)),
                     tier_name(level)
                 )?;
                 for blocker in level_blockers {

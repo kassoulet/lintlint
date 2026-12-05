@@ -1587,7 +1587,7 @@ fn enterprise_fixture_reaches_the_fifth_level() {
         stdout.contains("Achieved: 5 Star(s) (Gold OSS)"),
         "stdout: {stdout}"
     );
-    assert!(stdout.contains("⭐⭐⭐⭐⭐"), "stdout: {stdout}");
+    assert!(stdout.contains("★★★★★"), "stdout: {stdout}");
 }
 
 #[test]
@@ -1691,7 +1691,7 @@ fn gold_oss_human_output_shows_the_star_gap() {
         "stdout: {stdout}"
     );
     assert!(
-        stdout.contains("Missing for ⭐⭐ (Standard):"),
+        stdout.contains("Missing for ★★ (Standard):"),
         "stdout: {stdout}"
     );
 
@@ -1716,7 +1716,7 @@ fn gold_oss_human_output_shows_the_star_gap() {
         "stdout: {stdout}"
     );
     assert!(
-        stdout.contains("Missing for ⭐⭐ (Standard):"),
+        stdout.contains("Missing for ★★ (Standard):"),
         "stdout: {stdout}"
     );
     assert!(stdout.contains("[2-Star Check]"), "stdout: {stdout}");

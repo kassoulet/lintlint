@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Human ratings use text-presentation stars (`★★★★☆`), since an emoji
+  filled star is wider than an empty one and the row no longer lines up.
 - The built-in `oss-enterprise` profile is now `gold-oss`, so the profile
   name matches the Gold OSS tier it rates projects against.
 - The star ladder has five levels instead of six: the old Hygiene level is
