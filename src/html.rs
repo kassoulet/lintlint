@@ -282,6 +282,14 @@ fn base64(bytes: &[u8]) -> String {
 /// does not carry (stars, `×` and the theme glyph).
 fn font_faces() -> String {
     format!(
+        "/* Inter, Copyright 2016 The Inter Project Authors, SIL Open Font License 1.1.\n   \
+         DejaVu Sans symbols, Copyright 2003 Bitstream Inc., Bitstream Vera license. */\n{}",
+        font_data()
+    )
+}
+
+fn font_data() -> String {
+    format!(
         "@font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 400;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
          @font-face {{ font-family: \"lintlint text\"; font-style: normal; font-weight: 600;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}\n\
          @font-face {{ font-family: \"lintlint symbols\"; font-style: normal; font-weight: 400;\n  unicode-range: U+2605-2606, U+25D0, U+00D7;\n  src: url(data:font/woff2;base64,{}) format(\"woff2\"); font-display: swap; }}",
