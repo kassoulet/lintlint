@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The star ladder has five levels instead of six: the old Hygiene level is
-  merged into Standard, and Robust, Gold OSS and Enterprise move down one
-  level. `--enforce-stars` accepts 1-5 and the reports show five glyphs.
+  merged into Standard, and the rest move down one level. The tiers are now
+  Minimal, Standard, Robust, Solid and Gold OSS, so the top level is named
+  Gold OSS. `--enforce-stars` accepts 1-5 and the reports show five glyphs.
 - Star ratings only count error-severity blockers. A warning, such as a
   missing required file, is still listed for its tier but no longer lowers
   the level or counts toward a failed `--enforce-stars` gate.

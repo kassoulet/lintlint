@@ -1246,7 +1246,7 @@ fn builtin_oss_enterprise_profile_extends_supply_and_governance() {
     // No explicit target means the whole ladder is the aim.
     assert_eq!(report["projects"][0]["stars"]["target"], 5);
     assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
-    assert_eq!(report["projects"][0]["stars"]["target_name"], "Enterprise");
+    assert_eq!(report["projects"][0]["stars"]["target_name"], "Gold OSS");
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
     assert!(
         messages_of(&report)
@@ -1576,15 +1576,15 @@ fn enterprise_fixture_reaches_the_fifth_level() {
     let stars = &report["projects"][0]["stars"];
     assert_eq!(stars["achieved"], 5, "report: {report}");
     assert_eq!(stars["target"], 5);
-    assert_eq!(stars["name"], "Enterprise");
-    assert_eq!(stars["target_name"], "Enterprise");
+    assert_eq!(stars["name"], "Gold OSS");
+    assert_eq!(stars["target_name"], "Gold OSS");
     assert!(stars.get("blockers").is_none(), "report: {report}");
 
     let output = run(&["scan", ".", "--profile", "ladder"], dir.path());
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 5 Star(s) (Enterprise)"),
+        stdout.contains("Achieved: 5 Star(s) (Gold OSS)"),
         "stdout: {stdout}"
     );
     assert!(stdout.contains("⭐⭐⭐⭐⭐"), "stdout: {stdout}");
@@ -1694,7 +1694,7 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 5 Star(s) (Enterprise)"),
+        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 5 Star(s) (Gold OSS)"),
         "stdout: {stdout}"
     );
     assert!(

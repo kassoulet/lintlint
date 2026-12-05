@@ -173,7 +173,7 @@ and `--enforce-stars` compares against the error blockers alone.
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
 `[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at
-its highest level, so the report shows the gap to Enterprise, and a project
+its highest level, so the report shows the gap to Gold OSS, and a project
 that already passes more levels reports the level it holds as its target. Each
 level requires everything below it, so a missing 4-star item caps an otherwise
 complete project at three stars.
@@ -183,8 +183,8 @@ complete project at three stars.
 | 1 | Minimal | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
 | 2 | Standard | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
 | 3 | Robust | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
-| 4 | Gold OSS | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
-| 5 | Enterprise | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
+| 4 | Solid | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
+| 5 | Gold OSS | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
 
 Caching and frozen installs are read wherever the project runs them: workflow
 files, the local composite actions their `uses` reference, and every pipeline
@@ -229,7 +229,7 @@ extends = ["oss-enterprise"]
 stricter tiers, which replace the ladder in the projects they match.
 
 The ladder reports at its first level, so a report states what the next star
-needs instead of every gap to Gold OSS. Raise the ambition in your own profile
+needs instead of every gap to the top. Raise the ambition in your own profile
 to see the full ladder, which is what this example declares:
 
 ```toml
@@ -796,13 +796,13 @@ requests:
   `.github/dependabot.yml` is the other half: it moves the crate and action
   dependencies off a vulnerable release, which the scan alone cannot do.
   The job also builds `osv-scanner` 2.7.1 from source and scans `Cargo.lock`,
-  so the Gold OSS rung's OSV criterion is covered by the same run. Only the
+  so the Gold OSS level's OSV criterion is covered by the same run. Only the
   shipped lockfile is scanned: the lockfiles under `tests/fixtures` are
   deliberately varied inputs for the fixture tests, so a vulnerable pin there
   would describe test data rather than a dependency this repository releases.
 * `.lintlint.toml` also declares its own star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
-  `Enterprise`). Stars never decide the exit code: a dropped tier lists the
+  `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
   criteria that block it and the scan still passes unless `--enforce-stars`
   asks for that tier explicitly.   The ladder requires `SECURITY.md`,
   `CHANGELOG.md`, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, a
@@ -875,7 +875,7 @@ toolchain, so a commit does not depend on it.
 weekly, publishes the results and uploads the SARIF file to code scanning.
 `publish_results: true` needs `id-token: write`, which the job grants, and
 the repository setting that allows published results. The README shows the
-published Scorecard badge, which is the OpenSSF badge the Gold OSS rung asks
+published Scorecard badge, which is the OpenSSF badge the Gold OSS level asks
 for; a Best Practices badge installed at
 `bestpractices.coreinfrastructure.org` also satisfies it.
 
