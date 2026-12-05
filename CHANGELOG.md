@@ -107,7 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `oss-enterprise` aims at the first star level by default like the built-in
+- `gold-oss` aims at the first star level by default like the built-in
   ladder, so its human report stays short; set `default_star_target = 5` in a
   project's own config or pass `--enforce-stars 5` to report the full gap to
   Gold OSS. A profile's default target is never reported below the level a
@@ -148,7 +148,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attaches `lintlint-<tag>-<target>.tar.gz` archives with their `.sha256`
   files for x86_64 and aarch64 Linux to the GitHub release, then publishes
   the crate to crates.io.
-- The built-in `oss-enterprise` profile and the five-tier star ladder, which
+- The built-in `gold-oss` profile and the five-tier star ladder, which
   `scan .` evaluates for this repository's own `rust` profile as well.
 - `--enforce-stars <LEVEL>` turns the report-only star target into a
   `star_gate` error; without it a dropped tier only lists what blocks it.
