@@ -148,6 +148,31 @@ pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Resul
         }
     }
 
+    Ok(projects_from_roots(roots))
+}
+
+/// Discover projects under several targets in one pass over each target.
+///
+/// A project that more than one target contains (a workspace and one of its
+/// repositories, say) is reported once, and its enclosing project root is
+/// resolved across the merged set rather than inside each walk on its own.
+pub fn discover_all(
+    targets: &[PathBuf],
+    settings: &Settings,
+    markers: &[String],
+) -> Result<Vec<Project>> {
+    let mut roots = Vec::new();
+    for target in targets {
+        roots.extend(
+            discover(target, settings, markers)?
+                .into_iter()
+                .map(|project| project.root),
+        );
+    }
+    Ok(projects_from_roots(roots))
+}
+
+fn projects_from_roots(mut roots: Vec<PathBuf>) -> Vec<Project> {
     roots.sort();
     roots.dedup();
 
@@ -165,9 +190,9 @@ pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Resul
         })
         .collect();
 
-    Ok(roots
+    roots
         .into_iter()
         .zip(parents)
         .map(|(root, parent)| Project { root, parent })
-        .collect())
+        .collect()
 }

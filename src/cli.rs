@@ -35,9 +35,9 @@ pub enum Command {
 
 #[derive(Args, Debug)]
 pub struct ScanArgs {
-    /// Directory to scan: a single repository or a workspace of repositories
-    #[arg(default_value = ".")]
-    pub path: PathBuf,
+    /// Directories to scan: repositories or workspaces of repositories
+    #[arg(value_name = "PATH", default_value = ".")]
+    pub path: Vec<PathBuf>,
 
     /// Force a profile instead of auto-detecting it
     #[arg(short = 'p', long)]
@@ -178,7 +178,7 @@ impl BaselineArgs {
     /// Audit options for the baseline run: full scan, human report unused.
     pub fn as_scan(&self) -> ScanArgs {
         ScanArgs {
-            path: self.path.clone(),
+            path: vec![self.path.clone()],
             profile: self.profile.clone(),
             config: self.config.clone(),
             format: OutputFormat::Human,
@@ -236,7 +236,7 @@ impl WorkspaceArgs {
     /// Audit options for the workspace report.
     pub fn as_scan(&self) -> ScanArgs {
         ScanArgs {
-            path: self.path.clone(),
+            path: vec![self.path.clone()],
             profile: self.profile.clone(),
             config: self.config.clone(),
             format: OutputFormat::Human,

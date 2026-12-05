@@ -40,6 +40,9 @@ lintlint scan
 # Audit a workspace of repositories with a specific profile
 lintlint scan ~/projects --profile python-rs --format json
 
+# Audit several unrelated directories in one report
+lintlint scan ~/projects/api ~/projects/web
+
 # Machine readable output for CI
 lintlint scan . --format github --fail-on warn
 

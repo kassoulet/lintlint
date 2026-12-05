@@ -200,6 +200,46 @@ fn compliant_project_passes() {
 }
 
 #[test]
+fn several_targets_are_scanned_together() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+    compliant_project(&dir.path().join("beta"));
+
+    let output = run(&["scan", "alpha", "beta", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let roots: Vec<&str> = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|project| project["root"].as_str().unwrap())
+        .collect();
+    assert_eq!(roots.len(), 2, "report: {report}");
+    assert!(roots.iter().any(|root| root.ends_with("/alpha")));
+    assert!(roots.iter().any(|root| root.ends_with("/beta")));
+    assert!(report["target"].as_str().unwrap().contains(", "));
+}
+
+#[test]
+fn overlapping_targets_report_each_project_once() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+
+    let output = run(&["scan", ".", "alpha", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["projects"].as_array().unwrap().len(),
+        1,
+        "report: {report}"
+    );
+}
+
+#[test]
 fn violations_fail_the_run() {
     let dir = workspace();
     let repo = dir.path().join("legacy");
