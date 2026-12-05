@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scan`, `baseline` and `workspace-report` accept several directories, so
   unrelated repositories can be audited in one report and share one exit
   code.
+- The HTML report shows each project's star rating on its collapsed row, not
+  only inside the expanded details.
 
 ## [0.1.1] - 2026-12-05
 

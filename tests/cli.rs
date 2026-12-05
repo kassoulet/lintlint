@@ -3467,3 +3467,29 @@ fn html_report_has_a_synthesis_and_expandable_details() {
     assert!(html.contains("1 warning"), "{html}");
     assert!(html.contains("File missing: LICENSE"), "{html}");
 }
+
+#[test]
+fn html_report_shows_the_star_rating() {
+    const CONFIG: &str = r#"
+[profiles.starred]
+detect_all = ["pyproject.toml"]
+default_star_target = 2
+
+[profiles.starred.stars.1]
+required_files = ["README.md"]
+
+[profiles.starred.stars.2]
+required_files = ["LICENSE"]
+"#;
+    let dir = workspace_with(CONFIG);
+    compliant_project(&dir.path().join("web-engine"));
+
+    let output = run(&["scan", ".", "--html", "report.html"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let html = fs::read_to_string(dir.path().join("report.html")).unwrap();
+    assert!(html.contains("class=\"stars\""), "{html}");
+    assert!(html.contains("2 of 2 stars (Standard)"), "{html}");
+    assert!(html.contains("⭐⭐☆☆☆"), "{html}");
+}
