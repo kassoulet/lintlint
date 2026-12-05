@@ -346,7 +346,8 @@ fn license_files_pattern_problems(root: &Path) -> Vec<Violation> {
         return Vec::new();
     }
     let files = license_files(root);
-    let mut violations = Vec::new();
+    let mut unmatched = Vec::new();
+    let mut valid = 0;
     for pattern in patterns {
         let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
         // An invalid pattern is reported by the configuration checks.
@@ -356,23 +357,46 @@ fn license_files_pattern_problems(root: &Path) -> Vec<Violation> {
         let Ok(matcher) = builder.build() else {
             continue;
         };
+        valid += 1;
         if files
             .iter()
             .any(|(_, path)| matcher.matched_path_or_any_parents(path, false).is_ignore())
         {
             continue;
         }
-        violations.push(
+        unmatched.push(pattern);
+    }
+
+    // A list whose patterns all miss leaves the project without a license
+    // file, so one finding names the whole list instead of repeating the
+    // same diagnosis for every pattern.
+    if unmatched.len() > 1 && unmatched.len() == valid {
+        return vec![
+            Violation::new(
+                "license_compliance",
+                Severity::Warn,
+                format!(
+                    "pyproject.toml license-files patterns match no license file: {}",
+                    unmatched.join(", ")
+                ),
+            )
+            .with_file("pyproject.toml")
+            .with_hint("list the license files the project actually ships"),
+        ];
+    }
+
+    unmatched
+        .into_iter()
+        .map(|pattern| {
             Violation::new(
                 "license_compliance",
                 Severity::Warn,
                 format!("pyproject.toml license-files pattern {pattern} matches no license file"),
             )
             .with_file("pyproject.toml")
-            .with_hint("drop the pattern or ship the license file it names"),
-        );
-    }
-    violations
+            .with_hint("drop the pattern or ship the license file it names")
+        })
+        .collect()
 }
 
 /// The license ids the license files declare, with the file name. A REUSE
@@ -547,9 +571,11 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
     }
 
     if !has_license(root) {
-        // A manifest that points at a license file which is not there is
-        // reported by name instead of a bare missing license.
-        let missing = pyproject_license_file_problems(root);
+        // A manifest that points at a license file which is not there, and a
+        // `license-files` list that names nothing, are reported by name
+        // instead of a bare missing license.
+        let mut missing = pyproject_license_file_problems(root);
+        missing.extend(license_files_pattern_problems(root));
         return if missing.is_empty() {
             check_license_present(root)
         } else {
@@ -1011,6 +1037,20 @@ mod tests {
             violations[0]
                 .message
                 .contains("NOTICE* matches no license file"),
+            "{violations:?}"
+        );
+
+        // A list whose patterns all miss is one finding naming the list.
+        fs::remove_file(dir.path().join("LICENSE-MIT")).unwrap();
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\nlicense-files = [\"NOTICE*\", \"AUTHORS*\"]\n",
+        )
+        .unwrap();
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0].message.contains("NOTICE*, AUTHORS*"),
             "{violations:?}"
         );
     }
