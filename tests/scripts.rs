@@ -224,10 +224,13 @@ fn stack(shell: &str, args: &[&str], cwd: &Path) -> Output {
         .expect("failed to run stack.sh")
 }
 
-const ROWS: &str = r#"{"repo_name": "octo/demo", "path": "Cargo.toml", "content": "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n"}
-{"repo_name": "octo/demo", "path": "src/main.rs", "content": "fn main() {}\n"}
-{"repo_name": "octo/../../escape", "path": "lib.rs", "content": "fn escape() {}\n"}
-"#;
+// `repository_name` is what the dataset ships with; `repo_name` is what
+// older exports call the same column.
+const ROWS: &str = r##"{"repository_name": "octo/demo", "path": "Cargo.toml", "content": "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n"}
+{"repository_name": "octo/demo", "path": "src/main.rs", "content": "fn main() {}\n"}
+{"repository_name": "octo/../../escape", "path": "lib.rs", "content": "fn escape() {}\n"}
+{"repo_name": "octo/legacy", "path": "README.md", "content": "# demo\n"}
+"##;
 
 #[test]
 fn stack_script_rebuilds_repository_trees_from_rows() {
@@ -265,15 +268,17 @@ fn stack_script_rebuilds_repository_trees_from_rows() {
         "stderr: {}\nstdout: {stdout}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // One tree is rebuilt, the row whose path escapes it is skipped, and the
-    // audit is handed to corpus.sh, which writes the HTML report.
+    // Two trees are rebuilt, the row whose path escapes a tree is skipped,
+    // and the audit is handed to corpus.sh, which writes the HTML report.
     assert!(
-        stdout.contains("stack: rebuilt 1 repo(s), 2 file(s) from 3 row(s), skipped 1"),
+        stdout.contains("stack: rebuilt 2 repo(s), 3 file(s) from 4 row(s), skipped 1"),
         "stdout: {stdout}"
     );
     assert!(out.join("octo/demo/Cargo.toml").is_file(), "{stdout}");
     assert!(out.join("octo/demo/src/main.rs").is_file(), "{stdout}");
     assert!(out.join("octo/demo/.git/config").is_file(), "{stdout}");
+    assert!(out.join("octo/legacy/README.md").is_file(), "{stdout}");
+    assert!(out.join("octo/legacy/.git/config").is_file(), "{stdout}");
     assert!(!out.join("escape").exists(), "{stdout}");
     assert!(stdout.contains("corpus: auditing"), "stdout: {stdout}");
     assert!(out.join("lintlint-report.html").is_file(), "{stdout}");

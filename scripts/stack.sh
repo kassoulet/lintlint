@@ -11,14 +11,20 @@
 # (default 20000) is downloaded; `--from FILE` reads a JSONL file that was
 # downloaded earlier instead and needs no token.
 #
-# Each row is one file: its `repo_name` and `path` rebuild the tree under
-# `DEST_DIR`, which defaults to `$HOME/lintlint-stack-<language>`, outside
+# Each row is one file: its `repository_name` (older exports call it
+# `repo_name`) and `path` rebuild the tree under `DEST_DIR`, which defaults to `$HOME/lintlint-stack-<language>`, outside
 # this checkout on purpose, like `scripts/corpus.sh`. A `.git` directory is
 # created for every rebuilt tree, because the audit treats it as the project
 # marker. A path that escapes the tree, a file over the size cap
 # (`LINTLINT_STACK_MAX_FILE`, default 1 MiB) or a row without content is
 # skipped. The audit is handed to `scripts/corpus.sh --scan-only`, so it
 # writes `DEST_DIR/lintlint-report.html` and tolerates findings.
+#
+# The subset samples individual files rather than repositories: about four
+# rows in five come from a repository that appears once, so a rebuilt tree
+# usually holds one file and no project marker, and the audit skips it. Use
+# `scripts/corpus.sh` to audit real repositories; this script audits the
+# files of The Stack only when a sample happens to include a project root.
 set -eu
 
 usage() {
@@ -82,9 +88,10 @@ else
 fi
 
 python3 - "$DEST_DIR" "$limit" "$source" <<'PY'
-"""Rebuild s repository tree per `bigcode/the-stack-smol` row.
+"""Rebuilds a repository tree per `bigcode/the-stack-smol` row.
 
-Each row holds one file: `repo_name`, `path` and `content`. Rows arrive as
+Each row holds one file: `repository_name`, `path` and `content`, and older
+exports call the repository `repo_name`. Rows arrive as
 JSON Lines in a file, so a streamed download is complete before the rebuild
 starts. Paths that escape the tree, content that is not text and files over
 the size cap are skipped.
@@ -111,7 +118,7 @@ with open(source, "rb") as handle:
             continue
 
         content = row.get("content")
-        repo = (row.get("repo_name") or "").split("/")
+        repo = (row.get("repo_name") or row.get("repository_name") or "").split("/")
         parts = (row.get("path") or "").split("/")
         if (
             not isinstance(content, str)

@@ -16,7 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/stack.sh` streams one language of `bigcode/the-stack-smol`,
   rebuilds a repository tree per row and audits the trees; the dataset is
   gated, so it reads `HF_TOKEN` and `--from` accepts a JSONL file that was
-  downloaded earlier.
+  downloaded earlier. The subset samples individual files, so most rebuilt
+  trees hold one file and no project marker, and `scripts/corpus.sh` stays
+  the project-level corpus.
 - Built-in profiles for the stacks the corpus skipped: `go`
   (`golangci-lint` with a `go.sum` lockfile), `cmake-cpp` (CMake and
   CTest), `shell` (shellcheck) and `kotlin` (ktlint).
