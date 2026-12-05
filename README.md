@@ -85,8 +85,8 @@ the configuration is resolved from the first target, and baseline keys stay
 relative to the deepest directory containing every target.
 
 The HTML report shows the date it was generated next to the tool version, and
-each project's star rating on its collapsed row; the tooltip names the achieved
-tier and the target. A report with several projects also summarises the ratings
+each project's star rating leading its collapsed row so the ratings line up; the
+tooltip names the achieved tier and the target. A report with several projects also summarises the ratings
 with an average and the count of projects per level.
 
 | Flag | Description |
@@ -180,6 +180,11 @@ complete project at three stars.
 | 5 | Gold OSS | the governance documents, a licence audit, vulnerability scanning and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CI-004` |
 | 6 | Enterprise | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
 
+Caching and frozen installs are read wherever the project runs them: workflow
+files, the local composite actions their `uses` reference, and every pipeline
+lintlint can read (GitHub, GitLab, CircleCI). A remote action's internals are
+out of reach.
+
 The `LL-*` identifiers are a documentation reference: findings, baselines and
 `lintlint-ignore` annotations keep the short check names, so an existing
 baseline still matches. `level = 6` on a profile opts it into the ladder's
@@ -219,6 +224,16 @@ require_sha_pins = true
 [profiles.example.stars.5]
 required_files = ["CONTRIBUTING.md", "CODE_OF_CONDUCT.md"]
 ```
+
+A project can hold several stacks, so auto-detection applies every profile
+whose detection markers it meets: a Python package that also ships a Node
+package is audited by `python-fast` and `node`, and the report names both
+(`Profile: python-fast, node`). A profile whose markers are already covered
+by a more specific match describes the same stack, so `pyproject.toml` plus
+`Cargo.toml` stays one `python-rs` project rather than `python-rs` and
+`rust`. Findings are merged and deduped, the largest check count is kept, and
+the weakest rating wins, since a project is only as mature as the profile it
+satisfies least. `--profile` still forces one profile.
 
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`

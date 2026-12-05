@@ -22,7 +22,9 @@ use rayon::prelude::*;
 
 use crate::cli::{BaselineArgs, Cli, Command, ProfileCommand, ScanArgs, WorkspaceArgs};
 use crate::config::{Config, Profile, Result};
-use crate::report::{BaselineReport, ProjectReport, Severity, Violation, WorkspaceReport};
+use crate::report::{
+    BaselineReport, ProjectReport, Severity, ShaPinMode, Violation, WorkspaceReport,
+};
 use crate::reporter::OutputFormat;
 
 fn main() -> ExitCode {
@@ -340,20 +342,45 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 // from the workspace config, which drove traversal).
                 let config = nested.as_ref().unwrap_or(config);
 
-                let matched: Option<(String, &Profile)> = match forced_profile {
+                let matched: Vec<(String, &Profile)> = match forced_profile {
                     Some(name) => config
                         .profile(name)
-                        .map(|(canonical, profile)| (canonical.to_string(), profile)),
-                    None => match profile::detect(&project.root, &config.profiles) {
-                        Some((name, profile)) => Some((name.to_string(), profile)),
-                        None => config
-                            .profile(&config.settings.default_profile)
-                            .map(|(canonical, profile)| (canonical.to_string(), profile)),
-                    },
+                        .map(|(canonical, profile)| vec![(canonical.to_string(), profile)])
+                        .unwrap_or_default(),
+                    None => {
+                        // A project can hold several stacks, so every profile
+                        // that looks at a different one applies.
+                        let matches: Vec<(String, &Profile)> =
+                            profile::detect_matches(&project.root, &config.profiles)
+                                .into_iter()
+                                .map(|(name, profile)| (name.to_string(), profile))
+                                .collect();
+                        if !matches.is_empty() {
+                            matches
+                        } else {
+                            config
+                                .profile(&config.settings.default_profile)
+                                .map(|(canonical, profile)| vec![(canonical.to_string(), profile)])
+                                .unwrap_or_default()
+                        }
+                    }
                 };
 
-                match matched {
-                    Some((name, profile)) => {
+                if matched.is_empty() {
+                    let mut skipped = ProjectReport::skipped(&project.root);
+                    skipped.parent = layout.parent.clone();
+                    skipped.violations.push(Violation::new(
+                        "profile",
+                        Severity::Info,
+                        "no profile matched (adjust the detect rules or pass --profile)",
+                    ));
+                    return skipped;
+                }
+
+                let names: Vec<String> = matched.iter().map(|(name, _)| name.clone()).collect();
+                let reports: Vec<ProjectReport> = matched
+                    .iter()
+                    .map(|(name, profile)| {
                         if verbose {
                             eprintln!("{} -> {name}", project.root.display());
                             let profile_sha = profile.checks.require_sha_pins;
@@ -371,24 +398,15 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                         checks::analyze(
                             &project.root,
                             layout,
-                            &name,
+                            name,
                             profile,
                             &config.settings,
                             &filter,
                             plan_fixes,
                         )
-                    }
-                    None => {
-                        let mut skipped = ProjectReport::skipped(&project.root);
-                        skipped.parent = layout.parent.clone();
-                        skipped.violations.push(Violation::new(
-                            "profile",
-                            Severity::Info,
-                            "no profile matched (adjust the detect rules or pass --profile)",
-                        ));
-                        skipped
-                    }
-                }
+                    })
+                    .collect();
+                merge_reports(reports, &names)
             })
             .collect()
     });
@@ -641,6 +659,58 @@ fn run_workspace_report(args: WorkspaceArgs) -> Result<u8> {
     workspace::write(&digest, args.format, &mut handle)?;
     handle.flush()?;
     Ok(0)
+}
+
+/// Merge the reports of every profile a project matches.
+///
+/// Findings are deduped because the global checks run for each profile, the
+/// largest check count is kept rather than doubled, and the weakest rating
+/// wins: a project is only as mature as the profile it satisfies least.
+fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> ProjectReport {
+    let mut merged = reports.remove(0);
+    merged.profile = Some(profiles.join(", "));
+    for report in reports {
+        merged.checks_run = merged.checks_run.max(report.checks_run);
+        merged.suppressed = merged.suppressed.max(report.suppressed);
+        if report.sha_pin_mode == Some(ShaPinMode::FullSha) {
+            merged.sha_pin_mode = Some(ShaPinMode::FullSha);
+        }
+        let weaker = match (&merged.stars, &report.stars) {
+            (Some(mine), Some(theirs)) => theirs.achieved < mine.achieved,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        if weaker {
+            merged.stars = report.stars.clone();
+        }
+        merged.violations.extend(report.violations);
+        merged.fixes.extend(report.fixes);
+    }
+
+    merged.violations.sort_by(|left, right| {
+        right
+            .severity
+            .cmp(&left.severity)
+            .then(left.check.cmp(&right.check))
+            .then(left.message.cmp(&right.message))
+            .then(left.file.cmp(&right.file))
+            .then(left.line.cmp(&right.line))
+    });
+    merged.violations.dedup_by(|left, right| {
+        left.check == right.check
+            && left.severity == right.severity
+            && left.message == right.message
+            && left.file == right.file
+            && left.line == right.line
+    });
+    merged
+        .fixes
+        .sort_by(|left, right| left.description.cmp(&right.description));
+    merged.fixes.dedup_by(|left, right| {
+        left.description == right.description && left.applied == right.applied
+    });
+    merged.refresh_status();
+    merged
 }
 
 fn run_profile_validate(config_path: Option<PathBuf>) -> Result<u8> {

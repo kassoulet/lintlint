@@ -1,0 +1,4 @@
+# Rated against the built-in six-level ladder: this profile declares no tiers.
+[profiles.ladder]
+detect_all = ["README.md"]
+description = "Fixture whose cache and frozen install live in a composite action"

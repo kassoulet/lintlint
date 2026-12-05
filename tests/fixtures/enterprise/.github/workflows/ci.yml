@@ -1,0 +1,26 @@
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@0b93645e9fe7316fa44c1159f17e3de5f2a32ba9
+        with:
+          cache: uv
+      - run: uv sync --frozen
+      - run: gitleaks detect --no-git
+      - uses: actions/attest-build-provenance@1c608d11d69870c20997f0783b4d2c3b60d1d0c2
+        with:
+          subject-path: dist/*

@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A project that holds several stacks is audited by every profile it
+  matches: a Python package that also ships a Node package reports
+  `Profile: python-fast, node`. A more specific profile still supersedes
+  the one whose markers it covers, so `pyproject.toml` plus `Cargo.toml`
+  stays a single `python-rs` project.
 - The maturity ladder has a sixth level, `Enterprise`, for build provenance
   (`require_slsa_provenance`), secret scanning (`require_secret_scanning`) and
   frozen installs (`require_hermetic_builds`).
@@ -27,7 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Star glyphs show six levels, so a project at Gold OSS renders
-  `⭐⭐⭐⭐⭐☆`.
+  `⭐⭐⭐⭐⭐☆`, and they lead each HTML row so every project's rating lines
+  up with the status pill below it.
+- The caching and frozen-install criteria read the local composite actions a
+  workflow calls, not just its own steps.
 - `require_job_timeouts`, `require_lockfiles`, `forbid_wildcard_dependencies`
   and `required_oss_files` are accepted as aliases of
   `require_timeout_minutes`, `require_lockfile`, `forbid_wildcard_deps` and

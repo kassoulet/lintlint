@@ -78,29 +78,59 @@ fn configured_tools(root: &Path, profile: &Profile) -> usize {
         .count()
 }
 
-/// Pick the highest scoring matching profile; equal marker scores prefer the
-/// profile whose tools are configured, then the name for deterministic output.
-pub fn detect<'a>(
+/// Every profile that applies to `root`, most specific first.
+///
+/// A project can hold several stacks, so profiles that look at different
+/// markers all apply. A profile whose `detect_all` markers are already
+/// covered by a more specific match describes the same stack, so only that
+/// one applies: `pyproject.toml` + `Cargo.toml` is audited once by
+/// `python-rs`, not again by `rust`.
+///
+/// Equal marker sets prefer the profile whose tools are configured, then the
+/// name, for deterministic output.
+pub fn detect_matches<'a>(
     root: &Path,
     profiles: &'a BTreeMap<String, Profile>,
-) -> Option<(&'a str, &'a Profile)> {
-    let mut best: Option<(&str, &Profile, (usize, usize))> = None;
-    for (name, profile) in profiles {
-        if !matches(root, profile) {
+) -> Vec<(&'a str, &'a Profile)> {
+    let mut candidates: Vec<(usize, usize, &str, &Profile)> = profiles
+        .iter()
+        .filter(|(_, profile)| !profile.detect_all.is_empty() || !profile.detect_any.is_empty())
+        .filter(|(_, profile)| matches(root, profile))
+        .map(|(name, profile)| {
+            (
+                score(profile),
+                configured_tools(root, profile),
+                name.as_str(),
+                profile,
+            )
+        })
+        .collect();
+    candidates.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then(right.1.cmp(&left.1))
+            .then(left.2.cmp(right.2))
+    });
+
+    let mut selected: Vec<(&str, &Profile)> = Vec::new();
+    for (_, _, name, profile) in candidates {
+        if selected.iter().any(|(_, chosen)| covers(chosen, profile)) {
             continue;
         }
-        let candidate = (score(profile), configured_tools(root, profile));
-        let replace = match best {
-            None => true,
-            Some((best_name, _, best_score)) => {
-                candidate > best_score || (candidate == best_score && name.as_str() < best_name)
-            }
-        };
-        if replace {
-            best = Some((name.as_str(), profile, candidate));
-        }
+        selected.push((name, profile));
     }
-    best.map(|(name, profile, _)| (name, profile))
+    selected
+}
+
+/// `outer` requires every marker `inner` requires, so both describe the same
+/// stack.
+fn covers(outer: &Profile, inner: &Profile) -> bool {
+    let markers: BTreeSet<&str> = outer.detect_all.iter().map(String::as_str).collect();
+    inner
+        .detect_all
+        .iter()
+        .all(|marker| markers.contains(marker.as_str()))
 }
 
 /// Profile name used for issues that belong to `[settings]` rather than to a
@@ -392,6 +422,41 @@ mod tests {
     }
 
     #[test]
+    fn different_stacks_are_all_matched() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pyproject.toml"), "").unwrap();
+        std::fs::write(dir.path().join("package.json"), "{}").unwrap();
+        let mut profiles = BTreeMap::new();
+        profiles.insert("python".to_string(), profile(&["pyproject.toml"], &[]));
+        profiles.insert("node".to_string(), profile(&["package.json"], &[]));
+
+        let names: Vec<&str> = detect_matches(dir.path(), &profiles)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, vec!["node", "python"]);
+    }
+
+    #[test]
+    fn a_covered_stack_is_matched_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pyproject.toml"), "").unwrap();
+        std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+        let mut profiles = BTreeMap::new();
+        profiles.insert("rust".to_string(), profile(&["Cargo.toml"], &[]));
+        profiles.insert(
+            "python-rs".to_string(),
+            profile(&["pyproject.toml", "Cargo.toml"], &[]),
+        );
+
+        let names: Vec<&str> = detect_matches(dir.path(), &profiles)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, vec!["python-rs"]);
+    }
+
+    #[test]
     fn higher_score_wins() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("pyproject.toml"), "").unwrap();
@@ -403,7 +468,9 @@ mod tests {
             profile(&["pyproject.toml", "Cargo.toml"], &[]),
         );
         assert_eq!(
-            detect(dir.path(), &profiles).map(|(name, _)| name),
+            detect_matches(dir.path(), &profiles)
+                .first()
+                .map(|(name, _)| *name),
             Some("python-rs")
         );
     }

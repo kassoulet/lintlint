@@ -64,13 +64,45 @@ pub fn workflow_files(root: &Path) -> Vec<PathBuf> {
 pub fn load_workflows(root: &Path) -> Vec<Workflow> {
     workflow_files(root)
         .into_iter()
-        .map(|path| {
-            let raw = fs::read_to_string(&path).unwrap_or_default();
-            let doc = serde_norway::from_str::<Value>(&raw).ok();
-            let rel = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
-            Workflow { rel, raw, doc }
-        })
+        .map(|path| load(root, path))
         .collect()
+}
+
+/// Local action definitions a workflow runs with `uses: ./.github/actions/...`.
+pub fn action_files(root: &Path) -> Vec<PathBuf> {
+    let dir = root.join(".github").join("actions");
+    let mut files = Vec::new();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return files;
+    };
+    for entry in entries.flatten() {
+        let action = entry.path();
+        if !action.is_dir() {
+            continue;
+        }
+        for name in ["action.yml", "action.yaml"] {
+            let path = action.join(name);
+            if path.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+pub fn load_actions(root: &Path) -> Vec<Workflow> {
+    action_files(root)
+        .into_iter()
+        .map(|path| load(root, path))
+        .collect()
+}
+
+fn load(root: &Path, path: PathBuf) -> Workflow {
+    let raw = fs::read_to_string(&path).unwrap_or_default();
+    let doc = serde_norway::from_str::<Value>(&raw).ok();
+    let rel = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
+    Workflow { rel, raw, doc }
 }
 
 /// The CI systems whose pipelines lintlint reads statically.
@@ -711,10 +743,11 @@ fn concurrency_cancels(document: &Value) -> bool {
         .is_some_and(|concurrency| is_true(get(concurrency, "cancel-in-progress")))
 }
 
-/// A cache step or a setup action's `cache:` input is configured.
+/// A cache step or a setup action's `cache:` input is configured, in a
+/// workflow or in a local action the workflow runs.
 pub fn check_caching(root: &Path) -> Vec<Violation> {
     const MARKERS: &[&str] = &["actions/cache", "rust-cache", "cache:"];
-    for workflow in load_workflows(root) {
+    for workflow in load_workflows(root).into_iter().chain(load_actions(root)) {
         for line in workflow.raw.lines() {
             if is_comment_line(line) {
                 continue;
@@ -762,7 +795,38 @@ pub fn check_provenance(root: &Path) -> Vec<Violation> {
     ]
 }
 
-/// CI installs dependencies from a frozen lockfile.
+/// Every command the project runs in CI, including the steps of the local
+/// composite actions its workflows call.
+fn ci_commands(root: &Path) -> Vec<String> {
+    let mut commands: Vec<String> = ci_sources(root)
+        .into_iter()
+        .flat_map(|source| source.commands())
+        .collect();
+    for action in load_actions(root) {
+        if let Some(document) = &action.doc {
+            commands.extend(action_commands(document));
+        }
+    }
+    commands
+}
+
+/// The `run` scripts of a composite action's steps.
+fn action_commands(document: &Value) -> Vec<String> {
+    let mut commands = Vec::new();
+    let Some(Value::Sequence(steps)) = get(document, "runs").and_then(|runs| get(runs, "steps"))
+    else {
+        return commands;
+    };
+    for step in steps {
+        if let Some(Value::String(script)) = get(step, "run") {
+            commands.push(script.clone());
+        }
+    }
+    commands
+}
+
+/// CI installs dependencies from a frozen lockfile, directly or in a local
+/// composite action.
 pub fn check_hermetic_builds(root: &Path) -> Vec<Violation> {
     const FLAGS: &[&str] = &[
         "--frozen",
@@ -771,15 +835,13 @@ pub fn check_hermetic_builds(root: &Path) -> Vec<Violation> {
         "--no-update",
         "npm ci",
     ];
-    for source in ci_sources(root) {
-        for command in source.commands() {
-            for line in command.lines() {
-                if is_comment_line(line) {
-                    continue;
-                }
-                if FLAGS.iter().any(|flag| line.contains(flag)) {
-                    return Vec::new();
-                }
+    for command in ci_commands(root) {
+        for line in command.lines() {
+            if is_comment_line(line) {
+                continue;
+            }
+            if FLAGS.iter().any(|flag| line.contains(flag)) {
+                return Vec::new();
             }
         }
     }

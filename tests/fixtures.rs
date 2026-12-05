@@ -1331,6 +1331,168 @@ fn one_star_fixture_meets_its_target() {
     assert!(messages_of(&report).is_empty(), "report: {report}");
 }
 
+/// The `check` name of every star blocker in a single-project report.
+fn blocker_checks(report: &serde_json::Value) -> Vec<String> {
+    report["projects"][0]["stars"]["blockers"]
+        .as_array()
+        .map(|blockers| {
+            blockers
+                .iter()
+                .filter_map(|blocker| blocker["check"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_project_with_two_stacks_runs_both_profiles() {
+    let dir = fixture("multi_stack");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report = json(&output);
+    let project = &report["projects"][0];
+    let profile = project["profile"].as_str().unwrap_or_default();
+    assert!(profile.contains("python-fast"), "{profile}");
+    assert!(profile.contains("node"), "{profile}");
+
+    // The Python stack's tool requirements apply alongside the Node rules.
+    let checks = checks_of(&report);
+    assert!(
+        checks.iter().any(|check| check == "required_tools"),
+        "{checks:?}"
+    );
+    assert!(checks.iter().any(|check| check == "ci"), "{checks:?}");
+}
+
+#[test]
+fn a_project_with_one_combined_stack_uses_one_profile() {
+    // `python-meson` covers `python-fast` and `meson-cpp`, so the project is
+    // audited once instead of by three profiles.
+    let dir = fixture("python_meson");
+    let report = json(&run(&["scan", ".", "--format", "json"], dir.path()));
+    let profile = report["projects"][0]["profile"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(profile, "python-meson", "{report}");
+}
+
+#[test]
+fn enterprise_fixture_reaches_the_sixth_level() {
+    let dir = fixture("enterprise");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &["scan", ".", "--profile", "ladder", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+    let report = json(&output);
+    let stars = &report["projects"][0]["stars"];
+    assert_eq!(stars["achieved"], 6, "report: {report}");
+    assert_eq!(stars["target"], 6);
+    assert_eq!(stars["name"], "Enterprise");
+    assert_eq!(stars["target_name"], "Enterprise");
+    assert!(stars.get("blockers").is_none(), "report: {report}");
+
+    let output = run(&["scan", ".", "--profile", "ladder"], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Achieved: 6 Star(s) (Enterprise)"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("⭐⭐⭐⭐⭐⭐"), "stdout: {stdout}");
+}
+
+#[test]
+fn enterprise_gap_reports_each_new_criterion() {
+    let dir = fixture("enterprise_gap");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "ladder",
+            "--enforce-stars",
+            "6",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    let stars = &report["projects"][0]["stars"];
+    assert_eq!(stars["achieved"], 1, "report: {report}");
+    assert_eq!(stars["target"], 6);
+
+    let checks = blocker_checks(&report);
+    for check in [
+        "ci_timeout",
+        "pre_commit_config",
+        "ci_caching",
+        "license_audit",
+        "advisory",
+        "slsa_provenance",
+        "hermetic_build",
+        "secret_scanning",
+    ] {
+        assert!(checks.iter().any(|found| found == check), "{checks:?}");
+    }
+
+    let timeout = stars["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|blocker| blocker["check"] == "ci_timeout")
+        .unwrap();
+    assert!(
+        timeout["message"]
+            .as_str()
+            .unwrap()
+            .contains("above the 30 minute bound"),
+        "{timeout}"
+    );
+}
+
+#[test]
+fn composite_actions_supply_the_cache_and_frozen_install() {
+    let dir = fixture("enterprise_action");
+    write(&dir.path().join(".git/config"), "");
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--profile",
+            "ladder",
+            "--enforce-stars",
+            "6",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    let report = json(&output);
+    let checks = blocker_checks(&report);
+    assert!(
+        !checks.iter().any(|check| check == "ci_caching"),
+        "{checks:?}"
+    );
+    assert!(
+        !checks.iter().any(|check| check == "hermetic_build"),
+        "{checks:?}"
+    );
+    assert!(
+        checks.iter().any(|check| check == "slsa_provenance"),
+        "{checks:?}"
+    );
+}
+
 #[test]
 fn oss_enterprise_human_output_shows_the_star_gap() {
     let dir = fixture("repo_hygiene");

@@ -1,0 +1,6 @@
+[project]
+name = "enterprise-gap"
+version = "1.0.0"
+
+[tool.ruff]
+line-length = 100

@@ -94,7 +94,7 @@ details.project[open] > summary { border-bottom: 1px solid var(--line); }
   font-size: 0.75rem; color: var(--muted); background: var(--bg);
 }
 .synthesis { flex: 1 1 20rem; color: var(--muted); font-size: 0.88rem; }
-.stars { letter-spacing: 0.08em; font-size: 0.85rem; }
+.stars { letter-spacing: 0.08em; font-size: 0.85rem; min-width: 6.4rem; }
 .body { padding: 0.2rem 0.9rem 0.9rem; }
 .sev { font-weight: 700; font-size: 0.8rem; text-transform: uppercase; }
 .sev.fail { color: var(--fail); }
@@ -254,18 +254,7 @@ fn stars_summary(report: &WorkspaceReport) -> Option<(String, String)> {
 fn render_project(project: &ProjectReport, html: &mut String) {
     let class = status_class(project.status);
     html.push_str("<details class=\"project\">\n<summary>\n");
-    html.push_str(&format!(
-        "<span class=\"pill {class}\">{}</span>\n",
-        status_label(project.status)
-    ));
-    html.push_str(&format!(
-        "<span class=\"path\">{}</span>\n",
-        escape(&project.root)
-    ));
-    if let Some(profile) = &project.profile {
-        html.push_str(&format!("<span class=\"tag\">{}</span>\n", escape(profile)));
-    }
-    // The rating shows on the collapsed row, next to the status it explains.
+    // The rating leads the row, so every project's glyphs line up.
     if let Some(stars) = &project.stars {
         html.push_str(&format!(
             "<span class=\"stars\" title=\"{} of {} stars ({}); target {} ({})\">{}</span>\n",
@@ -276,6 +265,17 @@ fn render_project(project: &ProjectReport, html: &mut String) {
             escape(&stars.target_name),
             glyph(stars.achieved)
         ));
+    }
+    html.push_str(&format!(
+        "<span class=\"pill {class}\">{}</span>\n",
+        status_label(project.status)
+    ));
+    html.push_str(&format!(
+        "<span class=\"path\">{}</span>\n",
+        escape(&project.root)
+    ));
+    if let Some(profile) = &project.profile {
+        html.push_str(&format!("<span class=\"tag\">{}</span>\n", escape(profile)));
     }
     html.push_str(&format!(
         "<span class=\"synthesis\">{}</span>\n</summary>\n<div class=\"body\">\n",
@@ -637,6 +637,20 @@ mod tests {
             html.contains("Stars: ⭐⭐⭐⭐⭐☆ ×1 · ⭐⭐☆☆☆☆ ×1 · ☆☆☆☆☆☆ ×1"),
             "{html}"
         );
+    }
+
+    #[test]
+    fn the_rating_leads_the_project_row() {
+        let report = WorkspaceReport::new(
+            None,
+            "/tmp/ws".to_string(),
+            4.0,
+            vec![rated(Status::Pass, "solo", 3)],
+        );
+        let html = render(&report);
+        let stars = html.find("class=\"stars\"").expect("stars row");
+        let pill = html.find("class=\"pill").expect("status pill");
+        assert!(stars < pill, "{html}");
     }
 
     #[test]

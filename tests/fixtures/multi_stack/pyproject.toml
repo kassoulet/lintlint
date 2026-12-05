@@ -1,0 +1,6 @@
+[project]
+name = "multi-stack"
+version = "1.0.0"
+
+[tool.ruff]
+line-length = 100

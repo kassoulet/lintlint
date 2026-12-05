@@ -1,0 +1,12 @@
+name: Setup
+description: Cache the package manager and install from the lockfile
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@6849a6489940f00c2f108c0ce8da5c77b21c00e0
+      with:
+        path: ~/.cache/uv
+        key: uv-${{ hashFiles('uv.lock') }}
+    - run: uv sync --frozen
+      shell: bash
