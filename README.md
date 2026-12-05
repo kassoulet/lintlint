@@ -214,8 +214,8 @@ Resolution order, first match wins:
 | `jvm` | JVM projects built with Gradle or Maven |
 | `go` | Go modules using `golangci-lint`, with a `go.sum` lockfile |
 | `cmake-cpp` | C / C++ projects built and tested with CMake and CTest |
-| `shell` | shell scripts checked with `shellcheck` |
-| `kotlin` | Kotlin projects using `ktlint`, detected from the Kotlin DSL or a Kotlin lint config; a Groovy Gradle build is rated as `jvm` |
+| `shell` | shell scripts checked with `shellcheck`, detected from a shellcheck config or a CI job that runs `shellcheck` |
+| `kotlin` | Kotlin projects using `ktlint`, detected from the Kotlin DSL, a Kotlin lint config or the Kotlin plugin in `build.gradle` |
 | `star-ladder` | the ladder that rates profiles declaring no tiers of their own |
 | `generic` | fallback for repositories without a specialised profile |
 
@@ -320,6 +320,13 @@ LICENSE`), and a profile that passes a level another blocks adds a
 `star_ladder` warning naming both, so a ladder that drifted out of step is
 easy to spot. `--profile python,node` forces a list of profiles instead.
 
+Detection can read a file's content as well as its name: `detect_content`
+maps a file to the strings any of which marks it, so a `build.gradle` that
+names the Kotlin plugin is a Kotlin marker while the same file name alone is
+a JVM one. A directory key such as `.github/workflows` matches when any
+file directly inside it contains one of the strings, so a CI job that runs
+`shellcheck` marks a shell project. A mention in a comment is not a marker.
+
 Nested configurations apply per project: a discovered project root that
 contains its own `.lintlint.toml` uses that file's profiles, `default_profile`
 and settings. The configuration resolved for the scan still drives traversal
@@ -377,6 +384,7 @@ extends = ["base"]                       # inherit rules from one or more profil
 description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]   # all must be present
 detect_any = []                                  # optional: at least one must be present
+# detect_content = { "build.gradle" = ["org.jetbrains.kotlin.jvm"] }  # optional: a marker inside a file
 
 [profiles.python-rs.checks]
 require_git = true

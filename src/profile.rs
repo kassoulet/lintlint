@@ -28,30 +28,59 @@ pub fn marker_present(root: &Path, marker: &str) -> bool {
 }
 
 /// A profile matches when every `detect_all` entry exists and, if `detect_any`
-/// is given, at least one of its entries exists. A profile without any
-/// detection rule acts as a catch-all fallback.
+/// is given, at least one of its entries exists, or when a `detect_content`
+/// entry names a marker inside its file. A profile without any detection
+/// rule acts as a catch-all fallback.
 pub fn matches(root: &Path, profile: &Profile) -> bool {
-    let catch_all = profile.detect_all.is_empty() && profile.detect_any.is_empty();
+    let catch_all = profile.detect_all.is_empty()
+        && profile.detect_any.is_empty()
+        && profile.detect_content.is_empty();
     if catch_all {
         return true;
     }
-    if !profile
-        .detect_all
-        .iter()
-        .all(|marker| marker_present(root, marker))
-    {
-        return false;
-    }
-    profile.detect_any.is_empty()
-        || profile
-            .detect_any
+    let by_file = (!profile.detect_all.is_empty() || !profile.detect_any.is_empty())
+        && profile
+            .detect_all
             .iter()
-            .any(|marker| marker_present(root, marker))
+            .all(|marker| marker_present(root, marker))
+        && (profile.detect_any.is_empty()
+            || profile
+                .detect_any
+                .iter()
+                .any(|marker| marker_present(root, marker)));
+    by_file
+        || profile
+            .detect_content
+            .iter()
+            .any(|(path, needles)| content_matches(root, path, needles))
+}
+
+/// The file `path` names one of `needles` on a line that is not a comment.
+fn content_matches(root: &Path, path: &str, needles: &[String]) -> bool {
+    let target = root.join(path);
+    if target.is_dir() {
+        let Ok(entries) = std::fs::read_dir(&target) else {
+            return false;
+        };
+        return entries.flatten().any(|entry| {
+            entry.path().is_file()
+                && std::fs::read_to_string(entry.path())
+                    .is_ok_and(|text| names_needle(&text, needles))
+        });
+    }
+    std::fs::read_to_string(&target).is_ok_and(|text| names_needle(&text, needles))
+}
+
+fn names_needle(text: &str, needles: &[String]) -> bool {
+    text.lines().any(|line| {
+        !crate::checks::token_scanner::is_comment_line(line)
+            && needles.iter().any(|needle| line.contains(needle.as_str()))
+    })
 }
 
 /// Specificity of a profile: more detection rules means a stronger claim.
 pub fn score(profile: &Profile) -> usize {
-    profile.detect_all.len() * 2 + profile.detect_any.len()
+    profile.detect_all.len() * 2 + profile.detect_any.len() + profile.detect_content.len()
 }
 
 /// How many of a profile's required tools appear in `pyproject.toml`.
@@ -94,7 +123,11 @@ pub fn detect_matches<'a>(
 ) -> Vec<(&'a str, &'a Profile)> {
     let mut candidates: Vec<(usize, usize, &str, &Profile)> = profiles
         .iter()
-        .filter(|(_, profile)| !profile.detect_all.is_empty() || !profile.detect_any.is_empty())
+        .filter(|(_, profile)| {
+            !profile.detect_all.is_empty()
+                || !profile.detect_any.is_empty()
+                || !profile.detect_content.is_empty()
+        })
         .filter(|(_, profile)| matches(root, profile))
         .map(|(name, profile)| {
             (
@@ -210,6 +243,21 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
                         ),
                     );
                 }
+            }
+        }
+
+        for (path, needles) in &profile.detect_content {
+            if path.starts_with('/') || path.contains("..") {
+                push(
+                    Severity::Error,
+                    format!("detect content path \"{path}\" escapes the project root"),
+                );
+            }
+            if needles.is_empty() {
+                push(
+                    Severity::Warn,
+                    format!("detect content path \"{path}\" lists no marker"),
+                );
             }
         }
 

@@ -2176,9 +2176,14 @@ fn builtin_profiles_cover_the_corpus_stacks() {
         ("jvm_project", "jvm"),
         ("cmake_project", "cmake-cpp"),
         ("shell_project", "shell"),
+        ("shell_ci_project", "shell"),
         ("kotlin_project", "kotlin"),
+        ("kotlin_gradle_project", "kotlin"),
     ] {
         let dir = fixture(fixture_name);
+        // Fixtures cannot ship `.git` trees, and the stack detection needs
+        // a project marker: a scan of a fixture without one has no project.
+        fs::create_dir_all(dir.path().join(".git")).unwrap();
         // A fixture that misses a check exits 1; a usage or configuration
         // error exits 2 and is a real failure.
         let output = run(&["scan", ".", "--format", "json"], dir.path());

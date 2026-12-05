@@ -136,6 +136,11 @@ pub struct Profile {
     pub detect_all: Vec<String>,
     /// Project root must contain at least one of these files.
     pub detect_any: Vec<String>,
+    /// Files whose content names the marker, e.g. the Kotlin plugin inside a
+    /// `build.gradle` that a plain JVM project shares. The value lists the
+    /// strings any of which marks the file, and a directory marks the project
+    /// when any file directly inside it contains one.
+    pub detect_content: BTreeMap<String, Vec<String>>,
     pub checks: Checks,
     /// Required sections inside structured config files, e.g. `"pyproject.toml" = ["tool.ruff"]`.
     /// A section may list alternatives separated by `|`.

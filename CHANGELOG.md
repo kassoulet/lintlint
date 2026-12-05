@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/stack.sh` reports how many rebuilt trees hold a profile's
   detection marker before the audit, so a single-file sample is obvious
   instead of looking like a broken audit.
+- `detect_content` marks a project by a file's content as well as its name:
+  a `build.gradle` that names the Kotlin plugin is rated as `kotlin` rather
+  than as the `jvm` project its file name suggests, and a CI job that runs
+  `shellcheck` marks a shell project, so a shell-heavy repository is
+  audited for shell hygiene whatever its primary language.
 
 ## [0.2.0] - 2026-12-05
 

@@ -529,6 +529,9 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
         )?;
         writeln!(out, "  detect all:   {}", join_or(&profile.detect_all))?;
         writeln!(out, "  detect any:   {}", join_or(&profile.detect_any))?;
+        for (path, needles) in &profile.detect_content {
+            writeln!(out, "  detect in:    {path}: {}", join_or(needles))?;
+        }
         writeln!(out, "  require git:  {}", profile.checks.require_git)?;
         writeln!(
             out,

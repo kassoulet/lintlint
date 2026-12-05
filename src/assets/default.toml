@@ -442,9 +442,13 @@ required_tools = ["cmake", "ctest"]
 # ------------------------------------------------------------------------------
 # PROFILE: shell scripts
 # ------------------------------------------------------------------------------
+# A shell project has no marker of its own, so a CI job that runs
+# `shellcheck` marks it too: the repository keeps shell scripts and checks
+# them, whatever its primary language. A commented mention is not a marker.
 [profiles.shell]
 description = "Shell scripts checked with shellcheck"
 detect_any = [".shellcheckrc", "shellcheckrc"]
+detect_content = { ".github/workflows" = ["shellcheck"] }
 
 [profiles.shell.checks]
 require_git = true
@@ -461,6 +465,9 @@ required_tools = ["shellcheck"]
 [profiles.kotlin]
 description = "Kotlin project using ktlint"
 detect_any = ["build.gradle.kts", "settings.gradle.kts", ".ktlint", "detekt.yml"]
+# The Groovy Gradle DSL shares `build.gradle` with plain JVM projects, so
+# the Kotlin plugin inside it is a content marker rather than a file name.
+detect_content = { "build.gradle" = ["org.jetbrains.kotlin.jvm", "kotlin-dsl", "apply plugin: 'kotlin'", "kotlin(\"jvm\")"] }
 
 [profiles.kotlin.checks]
 require_git = true
