@@ -246,10 +246,10 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
         }
 
         if let Some(level) = profile.level {
-            if !(1..=6).contains(&level) {
+            if !(1..=5).contains(&level) {
                 push(
                     Severity::Error,
-                    format!("level {level} must be between 1 and 6"),
+                    format!("level {level} must be between 1 and 5"),
                 );
             }
         }
@@ -268,10 +268,10 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
         }
 
         if let Some(target) = profile.default_star_target {
-            if !(1..=6).contains(&target) {
+            if !(1..=5).contains(&target) {
                 push(
                     Severity::Error,
-                    format!("default_star_target {target} must be between 1 and 6"),
+                    format!("default_star_target {target} must be between 1 and 5"),
                 );
             }
             if profile.stars.is_empty() && profile.level.is_none() {
@@ -285,10 +285,10 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
         let mut defined_levels = BTreeSet::new();
         for (key, tier) in &profile.stars {
             let level = key.parse::<u8>().ok();
-            if !level.is_some_and(|level| (1..=6).contains(&level)) {
+            if !level.is_some_and(|level| (1..=5).contains(&level)) {
                 push(
                     Severity::Error,
-                    format!("star tier \"{key}\" must be a level from 1 to 6"),
+                    format!("star tier \"{key}\" must be a level from 1 to 5"),
                 );
                 continue;
             }

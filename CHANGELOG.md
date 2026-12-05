@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The star ladder has five levels instead of six: the old Hygiene level is
+  merged into Standard, and Robust, Gold OSS and Enterprise move down one
+  level. `--enforce-stars` accepts 1-5 and the reports show five glyphs.
+- Star ratings only count error-severity blockers. A warning, such as a
+  missing required file, is still listed for its tier but no longer lowers
+  the level or counts toward a failed `--enforce-stars` gate.
 - The built-in star ladder requires every CI job to declare a
   `timeout-minutes` value but no longer caps it at 30 minutes;
   `max_job_timeout_minutes` remains an opt-in tier field for projects that

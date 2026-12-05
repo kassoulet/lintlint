@@ -19,14 +19,7 @@ use crate::checks::toolchain;
 use crate::config::{Checks, CiChecks, Dependencies, Profile, StarTier, builtin_ladder};
 use crate::report::{Severity, StarBlocker, StarReport, Violation};
 
-pub const TIER_NAMES: [&str; 6] = [
-    "Minimal",
-    "Standard",
-    "Hygiene",
-    "Robust",
-    "Gold OSS",
-    "Enterprise",
-];
+pub const TIER_NAMES: [&str; 5] = ["Minimal", "Standard", "Robust", "Gold OSS", "Enterprise"];
 
 pub fn tier_name(level: u8) -> &'static str {
     TIER_NAMES
@@ -35,20 +28,20 @@ pub fn tier_name(level: u8) -> &'static str {
         .unwrap_or("Unknown")
 }
 
-/// `⭐⭐⭐☆☆☆` style glyphs for the achieved level.
+/// `⭐⭐⭐☆☆` style glyphs for the achieved level.
 pub fn glyph(achieved: u8) -> String {
-    let achieved = achieved.min(6);
+    let achieved = achieved.min(5);
     let mut stars = "⭐".repeat(usize::from(achieved));
-    stars.push_str(&"☆".repeat(usize::from(6 - achieved)));
+    stars.push_str(&"☆".repeat(usize::from(5 - achieved)));
     stars
 }
 
 /// Text-presentation glyphs, so a filled and an empty star keep the same
 /// width in HTML, where the emoji star falls back to a wider font.
 pub fn text_glyph(achieved: u8) -> String {
-    let achieved = achieved.min(6);
+    let achieved = achieved.min(5);
     let mut stars = "★".repeat(usize::from(achieved));
-    stars.push_str(&"☆".repeat(usize::from(6 - achieved)));
+    stars.push_str(&"☆".repeat(usize::from(5 - achieved)));
     stars
 }
 
@@ -56,7 +49,7 @@ fn levels(stars: &BTreeMap<String, StarTier>) -> BTreeMap<u8, StarTier> {
     stars
         .iter()
         .filter_map(|(key, tier)| key.parse::<u8>().ok().map(|level| (level, tier.clone())))
-        .filter(|(level, _)| (1..=6).contains(level))
+        .filter(|(level, _)| (1..=5).contains(level))
         .collect()
 }
 
@@ -150,10 +143,14 @@ fn evaluate_named(
                 continue;
             };
             let mut level_blockers = tier_blockers(root, level, tier);
-            if level_blockers.is_empty() {
-                passing.push(profiles[index].0.unwrap_or("profile"));
-            } else {
+            // Warnings are tolerated: only an error holds a level back.
+            if level_blockers
+                .iter()
+                .any(|blocker| blocker.severity == Severity::Error)
+            {
                 failing.push(profiles[index].0.unwrap_or("profile"));
+            } else {
+                passing.push(profiles[index].0.unwrap_or("profile"));
             }
             if merged {
                 if let Some(name) = profiles[index].0 {
@@ -206,11 +203,17 @@ fn evaluate_named(
 
     let mut achieved = 0;
     for level in 1..=highest {
-        if blockers_by_level.get(&level).is_some_and(Vec::is_empty) {
-            achieved = level;
-        } else {
+        // Warnings are reported for the tier but do not lower the rating; an
+        // error-severity blocker is what stops the ladder here.
+        let blocked = blockers_by_level.get(&level).is_some_and(|blockers| {
+            blockers
+                .iter()
+                .any(|blocker| blocker.severity == Severity::Error)
+        });
+        if blocked {
             break;
         }
+        achieved = level;
     }
 
     // A default target never sits below the level a project already holds, so
@@ -250,7 +253,7 @@ pub fn gate_violation(report: &StarReport) -> Violation {
     let unresolved = report
         .blockers
         .iter()
-        .filter(|blocker| blocker.star > report.achieved)
+        .filter(|blocker| blocker.star > report.achieved && blocker.severity == Severity::Error)
         .count();
     Violation::new(
         "star_gate",
@@ -565,14 +568,57 @@ fn blocker_for(star: u8, violation: Violation) -> StarBlocker {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_devcontainer, glyph};
+    use super::{check_devcontainer, evaluate, glyph};
+    use crate::config::{Profile, StarTier};
+    use crate::report::Severity;
     use std::fs;
 
     #[test]
-    fn glyphs_span_six_levels() {
-        assert_eq!(glyph(0), "☆☆☆☆☆☆");
-        assert_eq!(glyph(5), "⭐⭐⭐⭐⭐☆");
-        assert_eq!(glyph(6), "⭐⭐⭐⭐⭐⭐");
+    fn glyphs_span_five_levels() {
+        assert_eq!(glyph(0), "☆☆☆☆☆");
+        assert_eq!(glyph(4), "⭐⭐⭐⭐☆");
+        assert_eq!(glyph(5), "⭐⭐⭐⭐⭐");
+    }
+
+    #[test]
+    fn warnings_are_tolerated_and_errors_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = Profile::default();
+        profile.stars.insert(
+            "1".to_string(),
+            StarTier {
+                required_files: vec!["LICENSE".to_string()],
+                ..StarTier::default()
+            },
+        );
+        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        assert_eq!(report.achieved, 1, "{report:?}");
+        assert!(
+            report
+                .blockers
+                .iter()
+                .any(|blocker| blocker.check == "required_files"
+                    && blocker.severity == Severity::Warn),
+            "{report:?}"
+        );
+
+        profile.stars.insert(
+            "2".to_string(),
+            StarTier {
+                required_tools: vec!["definitely-absent-tool".to_string()],
+                ..StarTier::default()
+            },
+        );
+        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        assert_eq!(report.achieved, 1, "{report:?}");
+        assert!(
+            report
+                .blockers
+                .iter()
+                .any(|blocker| blocker.check == "required_tools"
+                    && blocker.severity == Severity::Error),
+            "{report:?}"
+        );
     }
 
     #[test]

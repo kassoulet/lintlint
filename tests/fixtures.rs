@@ -1244,7 +1244,7 @@ fn builtin_oss_enterprise_profile_extends_supply_and_governance() {
         "report: {report}"
     );
     // No explicit target means the whole ladder is the aim.
-    assert_eq!(report["projects"][0]["stars"]["target"], 6);
+    assert_eq!(report["projects"][0]["stars"]["target"], 5);
     assert_eq!(report["projects"][0]["stars"]["name"], "Minimal");
     assert_eq!(report["projects"][0]["stars"]["target_name"], "Enterprise");
     assert_eq!(report["projects"][0]["status"], "pass", "report: {report}");
@@ -1386,32 +1386,38 @@ fn star_ladders_are_merged_across_profiles() {
         .collect();
     // Each profile's second level blocks the merged level.
     assert!(
-        messages.iter().any(|message| message.contains("LICENSE")),
+        messages
+            .iter()
+            .any(|message| message.contains("alpha-tool")),
         "{messages:?}"
     );
     assert!(
-        messages
-            .iter()
-            .any(|message| message.contains("SECURITY.md")),
+        messages.iter().any(|message| message.contains("beta-tool")),
         "{messages:?}"
     );
 
     // Every blocker names the profile it comes from.
-    let licence = blockers
+    let alpha = blockers
         .iter()
-        .find(|blocker| blocker["message"] == "Missing required file: LICENSE")
-        .expect("licence blocker");
-    assert_eq!(licence["profile"], "alpha", "{licence}");
-    let security = blockers
+        .find(|blocker| {
+            blocker["message"]
+                == "Missing required tool: \"alpha-tool\" not referenced in configuration"
+        })
+        .expect("alpha blocker");
+    assert_eq!(alpha["profile"], "alpha", "{alpha}");
+    let beta = blockers
         .iter()
-        .find(|blocker| blocker["message"] == "Missing required file: SECURITY.md")
-        .expect("security blocker");
-    assert_eq!(security["profile"], "beta", "{security}");
+        .find(|blocker| {
+            blocker["message"]
+                == "Missing required tool: \"beta-tool\" not referenced in configuration"
+        })
+        .expect("beta blocker");
+    assert_eq!(beta["profile"], "beta", "{beta}");
 
     let human = run(&["scan", "."], dir.path());
     let stdout = String::from_utf8_lossy(&human.stdout);
     assert!(
-        stdout.contains("(alpha) Missing required file: LICENSE"),
+        stdout.contains("(alpha) Missing required tool: \"alpha-tool\" not referenced"),
         "{stdout}"
     );
 
@@ -1529,11 +1535,14 @@ fn profiles_that_disagree_on_a_level_are_flagged() {
     assert!(message.contains("beta"), "{message}");
     assert!(message.contains("level 1"), "{message}");
 
-    let licence = blockers
+    let failing = blockers
         .iter()
-        .find(|blocker| blocker["message"] == "Missing required file: LICENSE")
-        .expect("licence blocker");
-    assert_eq!(licence["profile"], "alpha", "{licence}");
+        .find(|blocker| {
+            blocker["message"]
+                == "Missing required tool: \"alpha-tool\" not referenced in configuration"
+        })
+        .expect("alpha blocker");
+    assert_eq!(failing["profile"], "alpha", "{failing}");
 
     let human = run(&["scan", "."], dir.path());
     let stdout = String::from_utf8_lossy(&human.stdout);
@@ -1553,7 +1562,7 @@ fn a_project_with_one_combined_stack_uses_one_profile() {
 }
 
 #[test]
-fn enterprise_fixture_reaches_the_sixth_level() {
+fn enterprise_fixture_reaches_the_fifth_level() {
     let dir = fixture("enterprise");
     write(&dir.path().join(".git/config"), "");
 
@@ -1565,8 +1574,8 @@ fn enterprise_fixture_reaches_the_sixth_level() {
     assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
     let report = json(&output);
     let stars = &report["projects"][0]["stars"];
-    assert_eq!(stars["achieved"], 6, "report: {report}");
-    assert_eq!(stars["target"], 6);
+    assert_eq!(stars["achieved"], 5, "report: {report}");
+    assert_eq!(stars["target"], 5);
     assert_eq!(stars["name"], "Enterprise");
     assert_eq!(stars["target_name"], "Enterprise");
     assert!(stars.get("blockers").is_none(), "report: {report}");
@@ -1575,10 +1584,10 @@ fn enterprise_fixture_reaches_the_sixth_level() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 6 Star(s) (Enterprise)"),
+        stdout.contains("Achieved: 5 Star(s) (Enterprise)"),
         "stdout: {stdout}"
     );
-    assert!(stdout.contains("⭐⭐⭐⭐⭐⭐"), "stdout: {stdout}");
+    assert!(stdout.contains("⭐⭐⭐⭐⭐"), "stdout: {stdout}");
 }
 
 #[test]
@@ -1593,7 +1602,7 @@ fn enterprise_gap_reports_each_new_criterion() {
             "--profile",
             "ladder",
             "--enforce-stars",
-            "6",
+            "5",
             "--format",
             "json",
         ],
@@ -1602,9 +1611,10 @@ fn enterprise_gap_reports_each_new_criterion() {
     assert_eq!(output.status.code(), Some(1));
     let report = json(&output);
     let stars = &report["projects"][0]["stars"];
-    // The 45-minute job no longer blocks level 2, so the gap starts at hooks.
-    assert_eq!(stars["achieved"], 2, "report: {report}");
-    assert_eq!(stars["target"], 6);
+    // The 45-minute job is a warning now, so the gap starts at the missing
+    // hook configuration in Standard.
+    assert_eq!(stars["achieved"], 1, "report: {report}");
+    assert_eq!(stars["target"], 5);
 
     let checks = blocker_checks(&report);
     for check in [
@@ -1612,6 +1622,8 @@ fn enterprise_gap_reports_each_new_criterion() {
         "ci_caching",
         "license_audit",
         "advisory",
+        "osv_scanner",
+        "openssf_badge",
         "slsa_provenance",
         "hermetic_build",
         "secret_scanning",
@@ -1639,7 +1651,7 @@ fn composite_actions_supply_the_cache_and_frozen_install() {
             "--profile",
             "ladder",
             "--enforce-stars",
-            "6",
+            "5",
             "--format",
             "json",
         ],
@@ -1682,7 +1694,7 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 6 Star(s) (Enterprise)"),
+        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 5 Star(s) (Enterprise)"),
         "stdout: {stdout}"
     );
     assert!(
@@ -1707,7 +1719,7 @@ fn oss_enterprise_human_output_shows_the_star_gap() {
     assert_eq!(output.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 3 Star(s) (Hygiene)"),
+        stdout.contains("Achieved: 1 Star(s) (Minimal) | Target: 3 Star(s) (Robust)"),
         "stdout: {stdout}"
     );
     assert!(
@@ -1903,6 +1915,10 @@ fn html_report_shows_a_passing_and_a_failing_project() {
     assert!(passing.contains("Missing for ★★★ star tier"), "{passing}");
     assert!(
         passing.contains("Missing required file: SECURITY.md"),
+        "{passing}"
+    );
+    assert!(
+        passing.contains("Missing required tool: &quot;syft&quot;"),
         "{passing}"
     );
 

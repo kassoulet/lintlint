@@ -276,20 +276,18 @@ require_pre_commit_config = true
 require_installed_hooks = ["pre-commit"]
 required_tools = ["uv", "ruff", "ty"]
 require_lockfile = true
-
-[profiles.oss-enterprise.stars.3]
 forbidden_tools = ["black", "mypy", "setup.py"]
 check_ci_hook_parity = true
 require_suppression_reason = true
 advisory_tools = ["cargo audit", "uv audit"]
 
-[profiles.oss-enterprise.stars.4]
+[profiles.oss-enterprise.stars.3]
 required_files = ["LICENSE", "SECURITY.md", "CHANGELOG.md"]
 require_sha_pins = true
 forbid_wildcard_deps = true
 require_ci_permissions = true
 
-[profiles.oss-enterprise.stars.5]
+[profiles.oss-enterprise.stars.4]
 required_files = [
   "CONTRIBUTING.md",
   "CODE_OF_CONDUCT.md",
@@ -299,7 +297,7 @@ required_tools = ["gitleaks", "syft"]
 require_matrix_dimensions = ["os"]
 require_scorecard_ci = true
 
-[profiles.oss-enterprise.stars.6]
+[profiles.oss-enterprise.stars.5]
 require_slsa_provenance = true
 require_secret_scanning = true
 require_hermetic_builds = true
@@ -426,16 +424,14 @@ require_clean_gitignore = true
 require_ci = true
 require_job_timeouts = true
 require_concurrency_cancel = true
-
-[profiles.star-ladder.stars.3]
 require_pre_commit_config = true
 
-[profiles.star-ladder.stars.4]
+[profiles.star-ladder.stars.3]
 require_sha_pins = true
 require_ci_permissions = true
 require_ci_caching = true
 
-[profiles.star-ladder.stars.5]
+[profiles.star-ladder.stars.4]
 required_files = [
   "LICENSE",
   "SECURITY.md",
@@ -451,7 +447,7 @@ require_vulnerability_scan = true
 require_osv_scanner = true
 require_openssf_badge = true
 
-[profiles.star-ladder.stars.6]
+[profiles.star-ladder.stars.5]
 require_slsa_provenance = true
 require_secret_scanning = true
 require_hermetic_builds = true

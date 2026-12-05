@@ -8,7 +8,7 @@ default_star_target = 2
 require_git = true
 
 [profiles.alpha.stars.2]
-required_files = ["LICENSE"]
+required_tools = ["alpha-tool"]
 
 [profiles.beta]
 detect_all = ["package.json"]
@@ -18,4 +18,4 @@ default_star_target = 2
 require_git = true
 
 [profiles.beta.stars.2]
-required_files = ["SECURITY.md"]
+required_tools = ["beta-tool"]

@@ -19,3 +19,4 @@ required_files = ["LICENSE"]
 
 [profiles.demo.stars.3]
 required_files = ["SECURITY.md"]
+required_tools = ["syft"]

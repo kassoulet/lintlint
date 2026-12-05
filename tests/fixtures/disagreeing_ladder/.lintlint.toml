@@ -4,7 +4,7 @@
 detect_all = ["README.md"]
 
 [profiles.alpha.stars.1]
-required_files = ["LICENSE"]
+required_tools = ["alpha-tool"]
 
 [profiles.beta]
 detect_all = ["package.json"]

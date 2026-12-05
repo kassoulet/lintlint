@@ -226,20 +226,20 @@ fn stars_summary(report: &WorkspaceReport) -> Option<(String, String)> {
     let achieved: Vec<u8> = report
         .projects
         .iter()
-        .filter_map(|project| project.stars.as_ref().map(|stars| stars.achieved.min(6)))
+        .filter_map(|project| project.stars.as_ref().map(|stars| stars.achieved.min(5)))
         .collect();
     if achieved.is_empty() {
         return None;
     }
 
-    let mut counts = [0usize; 7];
+    let mut counts = [0usize; 6];
     for level in &achieved {
         counts[usize::from(*level)] += 1;
     }
     let spread: usize = achieved.iter().map(|level| usize::from(*level)).sum();
     let average = spread as f64 / achieved.len() as f64;
 
-    let mut levels: Vec<u8> = (1..=6).rev().collect();
+    let mut levels: Vec<u8> = (1..=5).rev().collect();
     levels.push(0);
     let distribution = levels
         .into_iter()
@@ -255,7 +255,7 @@ fn render_project(project: &ProjectReport, html: &mut String) {
     let class = status_class(project.status);
     html.push_str("<details class=\"project\">\n<summary>\n");
     // The rating leads the row, so every project's glyphs line up, including
-    // a skipped project, which shows six empty stars.
+    // a skipped project, which shows five empty stars.
     match &project.stars {
         Some(stars) => html.push_str(&format!(
             "<span class=\"stars\" title=\"{} of {} stars ({}); target {} ({})\">{}</span>\n",
@@ -266,7 +266,7 @@ fn render_project(project: &ProjectReport, html: &mut String) {
             escape(&stars.target_name),
             text_glyph(stars.achieved)
         )),
-        None => html.push_str("<span class=\"stars\" title=\"not rated\">☆☆☆☆☆☆</span>\n"),
+        None => html.push_str("<span class=\"stars\" title=\"not rated\">☆☆☆☆☆</span>\n"),
     }
     html.push_str(&format!(
         "<span class=\"pill {class}\">{}</span>\n",
@@ -637,7 +637,7 @@ mod tests {
         );
         // Text glyphs keep a filled and an empty star the same width.
         assert!(
-            html.contains("Stars: ★★★★★☆ ×1 · ★★☆☆☆☆ ×1 · ☆☆☆☆☆☆ ×1"),
+            html.contains("Stars: ★★★★★ ×1 · ★★☆☆☆ ×1 · ☆☆☆☆☆ ×1"),
             "{html}"
         );
     }

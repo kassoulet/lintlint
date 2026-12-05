@@ -138,7 +138,7 @@ pub struct Profile {
     pub level: Option<u8>,
     /// Star tier the profile aims for; defaults to the highest defined tier.
     pub default_star_target: Option<u8>,
-    /// Progressive star criteria keyed by level (`"1"` to `"6"`).
+    /// Progressive star criteria keyed by level (`"1"` to `"5"`).
     pub stars: BTreeMap<String, StarTier>,
 }
 
@@ -805,7 +805,7 @@ mod tests {
         let config = parse_str(
             r#"
 [profiles.strict]
-level = 6
+level = 5
 
 [profiles.strict.stars.2]
 require_timeout_minutes = true
@@ -817,7 +817,7 @@ required_oss_files = ["LICENSE"]
         )
         .unwrap();
         let profile = &config.profiles["strict"];
-        assert_eq!(profile.level, Some(6));
+        assert_eq!(profile.level, Some(5));
         let tier = &profile.stars["2"];
         assert!(tier.require_job_timeouts);
         assert!(tier.require_lockfile);
