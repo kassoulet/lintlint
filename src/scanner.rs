@@ -76,18 +76,33 @@ fn exclusion_matcher(root: &Path, settings: &Settings) -> Option<Gitignore> {
     builder.build().ok()
 }
 
+/// Depth for checks that inspect a project's own files. A discovery depth of
+/// `0` means "the target folder only", so the project it selects is still
+/// walked normally up to `cap` levels.
+pub fn file_depth(settings: &Settings, cap: usize) -> usize {
+    match settings.max_depth {
+        0 => cap,
+        depth => depth.clamp(1, cap),
+    }
+}
+
 /// Walk `target` and return every directory that looks like a project root,
 /// sorted by path. `.gitignore` rules are respected and heavy build
 /// directories are pruned.
 ///
 /// The walk never stops at a repository root: sub-projects inside a monorepo
-/// are discovered too, and their enclosing project root is recorded.
+/// are discovered too, and their enclosing project root is recorded. A
+/// `max_depth` of `0` skips the walk and returns the target itself, so only
+/// that folder is audited.
 pub fn discover(target: &Path, settings: &Settings, markers: &[String]) -> Result<Vec<Project>> {
     let root = target
         .canonicalize()
         .map_err(|err| format!("cannot access {}: {err}", target.display()))?;
     if !root.is_dir() {
         return Err(format!("{} is not a directory", root.display()).into());
+    }
+    if settings.max_depth == 0 {
+        return Ok(vec![Project { root, parent: None }]);
     }
 
     let ignores = ignore_set(settings);

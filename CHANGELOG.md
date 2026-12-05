@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `scan --max-depth <LEVEL>` overrides `settings.max_depth` for one run, and
+  `0` scans only the target folder instead of descending into nested
+  projects.
+
 ### Changed
 
 - The built-in `oss-enterprise` profile is now `gold-oss`, so the profile

@@ -201,7 +201,7 @@ fn find_strays(root: &Path, settings: &Settings, nested_roots: &[PathBuf]) -> Ve
         .git_ignore(true)
         .git_global(false)
         .git_exclude(false)
-        .max_depth(Some(4));
+        .max_depth(Some(crate::scanner::file_depth(settings, 4)));
 
     // `filter_entry` requires a `'static` closure, so the roots are cloned.
     let nested: Vec<PathBuf> = nested_roots.to_vec();

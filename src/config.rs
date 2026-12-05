@@ -58,7 +58,8 @@ pub struct Settings {
     /// matched as gitignore patterns, so `tests/fixtures` prunes one tree
     /// without excluding every directory called `fixtures`.
     pub exclude: Vec<String>,
-    /// Maximum traversal depth relative to the scan target.
+    /// Maximum traversal depth relative to the scan target. `0` scans only the
+    /// target folder itself, without descending into nested projects.
     pub max_depth: usize,
     /// Repositories without a commit for this many days are reported as stale
     /// by `workspace-report`.

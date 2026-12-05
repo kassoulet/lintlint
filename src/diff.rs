@@ -431,7 +431,7 @@ fn untracked(project: &Path, settings: &Settings, repo: &Repo) -> Vec<String> {
         .git_ignore(true)
         .git_global(false)
         .git_exclude(false)
-        .max_depth(Some(8));
+        .max_depth(Some(crate::scanner::file_depth(settings, 8)));
 
     let walker = builder.filter_entry(move |entry| {
         if entry.depth() == 0 {

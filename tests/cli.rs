@@ -200,6 +200,50 @@ fn compliant_project_passes() {
 }
 
 #[test]
+fn max_depth_zero_scans_only_the_target_folder() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--max-depth",
+            "0",
+            "--profile",
+            "demo",
+            "--only",
+            "hygiene",
+            "--format",
+            "json",
+        ],
+        dir.path(),
+    );
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1, "report: {report}");
+    assert_eq!(projects[0]["root"], report["target"], "report: {report}");
+
+    // Without the override the walk descends into alpha's own project root.
+    let output = run(
+        &["scan", ".", "--profile", "demo", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let projects = report["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1, "report: {report}");
+    assert!(
+        projects[0]["root"].as_str().unwrap().ends_with("alpha"),
+        "report: {report}"
+    );
+}
+
+#[test]
 fn several_targets_are_scanned_together() {
     let dir = workspace();
     compliant_project(&dir.path().join("alpha"));

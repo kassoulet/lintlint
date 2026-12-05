@@ -206,7 +206,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
         }
     }
 
-    let loaded = match loaded {
+    let mut loaded = match loaded {
         Some(loaded) => loaded,
         // Configuration comes from the first target: it drives the workspace
         // settings, while projects may still carry their own nested config.
@@ -218,6 +218,10 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 .unwrap_or(Path::new(".")),
         )?,
     };
+    if let Some(depth) = args.max_depth {
+        loaded.config.settings.max_depth = depth;
+    }
+
     let config_source = loaded.source_label();
     let config = loaded.config;
     if args.verbose {
@@ -280,7 +284,8 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
 
     // A nested `.lintlint.toml` applies to the project that contains it. An
     // explicit `--config` or `--profile` is a global override and wins.
-    let nested_configs: Vec<Option<Config>> = if args.config.is_some() || args.profile.is_some() {
+    let mut nested_configs: Vec<Option<Config>> = if args.config.is_some() || args.profile.is_some()
+    {
         vec![None; projects.len()]
     } else {
         projects
@@ -288,6 +293,11 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
             .map(|project| load_nested_config(&project.root))
             .collect::<Result<_>>()?
     };
+    if let Some(depth) = args.max_depth {
+        for nested in nested_configs.iter_mut().flatten() {
+            nested.settings.max_depth = depth;
+        }
+    }
 
     let layouts: Vec<checks::Layout> = projects
         .iter()

@@ -98,6 +98,7 @@ with an average and the count of projects per level.
 | `-f, --format <FORMAT>` | `human` (default), `json`, `junit`, `github` |
 | `--fail-on <SEVERITY>` | Exit 1 threshold: `error` (default), `warn`, `info` |
 | `-j, --jobs <N>` | Worker threads for project analysis (default: logical CPUs) |
+| `--max-depth <LEVEL>` | Traversal depth below each target; `0` scans only the target folder (default: `settings.max_depth`, 8) |
 | `--baseline <PATH>` | Compare findings with a baseline: known violations are suppressed and resolved ones reported |
 | `--since <GIT_REF>` | Only audit projects with changes since a git ref (branch, tag, remote ref, `HEAD~N`/`HEAD^`, short or full SHA); an unresolvable ref exits 2 |
 | `--dirty-only` | Only audit projects with uncommitted, staged or untracked changes (`--changed-only` is an alias) |
@@ -279,7 +280,7 @@ disables nested resolution for every project.
 default_profile = "auto"                # or a profile name used when nothing matches
 ignore_directories = [".git", "node_modules", "target", ".venv"]
 exclude = ["tests/fixtures"]           # paths pruned from traversal (gitignore patterns)
-max_depth = 8
+max_depth = 8                           # 0 scans only the target folder
 stale_after_days = 180                   # workspace-report staleness threshold
 
 [settings.scoring]

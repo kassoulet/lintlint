@@ -412,7 +412,7 @@ pub fn check_secret_hygiene(root: &Path, settings: &Settings) -> Vec<Violation> 
     builder.hidden(false);
     // The audit can run before `git init`; `.gitignore` still applies.
     builder.require_git(false);
-    builder.max_depth(Some(settings.max_depth.max(1)));
+    builder.max_depth(Some(crate::scanner::file_depth(settings, 8)));
     let walk_root = root.to_path_buf();
     let excludes = settings.exclude.clone();
     let walker = builder.filter_entry(move |entry| {

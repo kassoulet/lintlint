@@ -9,7 +9,7 @@ ignore_directories = [
   "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".next", ".turbo",
   "vendor", "patches",
 ]
-max_depth = 8
+max_depth = 8  # 0 scans only the target folder, without nested projects
 
 # ------------------------------------------------------------------------------
 # PROFILE: baseline repository security and secret prevention

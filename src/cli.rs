@@ -59,6 +59,11 @@ pub struct ScanArgs {
     #[arg(short = 'j', long)]
     pub jobs: Option<usize>,
 
+    /// Traversal depth below each target: `0` scans only the target folder
+    /// (default: settings.max_depth)
+    #[arg(long, value_name = "LEVEL")]
+    pub max_depth: Option<usize>,
+
     /// Compare findings against a baseline and report new or resolved violations
     #[arg(long, value_name = "PATH")]
     pub baseline: Option<PathBuf>,
@@ -184,6 +189,7 @@ impl BaselineArgs {
             format: OutputFormat::Human,
             fail_on: FailOn::Error,
             jobs: self.jobs,
+            max_depth: None,
             baseline: None,
             since: None,
             dirty_only: false,
@@ -242,6 +248,7 @@ impl WorkspaceArgs {
             format: OutputFormat::Human,
             fail_on: FailOn::Error,
             jobs: self.jobs,
+            max_depth: None,
             baseline: None,
             since: None,
             dirty_only: false,
