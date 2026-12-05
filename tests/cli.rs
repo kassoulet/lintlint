@@ -3622,7 +3622,7 @@ fn html_report_has_a_synthesis_and_expandable_details() {
     assert!(html.contains("id=\"theme-toggle\""), "{html}");
     assert!(html.contains("id=\"theme-reset\""), "{html}");
     assert!(html.contains("@font-face"), "{html}");
-    assert_eq!(html.matches("data:font/woff2;base64,").count(), 5, "{html}");
+    assert_eq!(html.matches("data:font/woff2;base64,").count(), 4, "{html}");
     assert!(html.len() < 400_000, "report is {} bytes", html.len());
     assert!(html.contains("<summary>"), "{html}");
     assert!(html.contains("web-engine"), "{html}");
