@@ -60,6 +60,10 @@ require_sha_pins = true
 require_ci_permissions = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
+# A continuous dependency advisory scan, so a release with a RustSec
+# advisory fails CI instead of shipping silently. The `advisories` job runs
+# the pinned scanner; `.github/dependabot.yml` is what moves off a finding.
+advisory_tools = ["cargo audit"]
 
 [profiles.rust.stars.5]
 required_files = [

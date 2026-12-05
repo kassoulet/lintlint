@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenSSF Scorecard, changelog, contribution, code of conduct and
   devcontainer checks, and a `ci_os_matrix` check for one job covering
   Ubuntu, macOS and Windows.
+- The `rust` ladder's Robust tier requires a continuous `cargo audit`
+  advisory scan, and CI runs the pinned scanner in an `advisories` job;
+  `.github/dependabot.yml` updates the crate and action dependencies so a
+  finding can actually be fixed.
 - `python-meson`, `meson-cpp` and `meson-rs` profiles for Meson projects,
   with Meson build, wrap and Ninja-in-CI checks.
 - Python PEP 517 backend and legacy `setup.py install` checks, plus Bandit,
@@ -50,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scanner reads, so the fixture credentials stay suppressed in CI.
 - The `platform` job installs gitleaks, so the allowlist test runs on macOS
   and Windows instead of skipping outside Linux.
+- The gitleaks version is pinned once in the workflow-level `env:` block:
+  both install steps and `gitleaks/gitleaks-action` read it, so the
+  allowlist test and the history scan cannot drift onto two releases.
+- A unit test drives the Windows path normalization with Windows paths, so
+  it runs on every platform instead of only on the Windows runner.
 
 ### Fixed
 

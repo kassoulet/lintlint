@@ -935,6 +935,61 @@ fn scorecard_and_supply_chain_actions_stay_sha_pinned() {
 }
 
 #[test]
+fn every_gitleaks_scan_pins_the_same_version() {
+    let workflow = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".github")
+        .join("workflows")
+        .join("hooks.yml");
+    let contents = fs::read_to_string(&workflow)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", workflow.display()));
+
+    // The version is written out once, in the workflow-level `env:` block,
+    // and every install step and the action read that variable, so the
+    // allowlist test and the history scan cannot drift onto two releases.
+    // A workflow-level mapping value sits at one indent level; a step's own
+    // `env:` is nested deeper inside its job.
+    let mut pinned = Vec::new();
+    let mut overrides = Vec::new();
+    for line in contents.lines() {
+        let rest = line.trim_start();
+        let Some(value) = rest.strip_prefix("GITLEAKS_VERSION:") else {
+            continue;
+        };
+        if line.len() - rest.len() == 2 {
+            pinned.push(value.trim());
+        } else {
+            overrides.push(value.trim());
+        }
+    }
+    assert_eq!(
+        pinned.len(),
+        1,
+        "gitleaks version must be pinned once at the top level: {pinned:?}"
+    );
+    let version = pinned[0];
+    assert!(
+        is_release_comment(&format!("v{version}")),
+        "{version:?} does not name a release"
+    );
+    for value in overrides {
+        assert_eq!(
+            value, "${{ env.GITLEAKS_VERSION }}",
+            "a step overrides the pinned gitleaks version"
+        );
+    }
+
+    assert_eq!(
+        contents.matches("gitleaks/v8@v${GITLEAKS_VERSION}").count(),
+        2,
+        "every gitleaks install must build the pinned version"
+    );
+    assert!(
+        contents.contains("GITLEAKS_VERSION: ${{ env.GITLEAKS_VERSION }}"),
+        "gitleaks-action must download the pinned version instead of its own"
+    );
+}
+
+#[test]
 fn commented_ci_steps_do_not_satisfy_a_required_step() {
     let dir = fixture("commented_ci_steps");
 

@@ -12,6 +12,13 @@ concurrency:
   group: hooks-${{ github.ref }}
   cancel-in-progress: true
 
+# One gitleaks version for every scan this pipeline runs. The tests install
+# the binary themselves; `gitleaks/gitleaks-action` downloads the version it
+# is given instead of the one it bundles. The action takes the plain number,
+# so the `go install` steps add the `v` prefix.
+env:
+  GITLEAKS_VERSION: 8.30.1
+
 jobs:
   prek:
     name: prek
@@ -79,8 +86,6 @@ jobs:
       # a POSIX path that `GITHUB_PATH` could carry. The module kept its old
       # import path after the repository moved.
       - name: Install gitleaks
-        env:
-          GITLEAKS_VERSION: 8.30.1
         run: |
           go install "github.com/zricethezav/gitleaks/v8@v${GITLEAKS_VERSION}"
           echo "GITLEAKS=$(go env GOPATH)/bin/gitleaks" >> "$GITHUB_ENV"
@@ -94,6 +99,26 @@ jobs:
       # that stops holding here fails the build.
       - name: Self-scan
         run: cargo run --quiet -- scan . --fail-on warn
+
+  advisories:
+    name: advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The star ladder's Robust tier requires a continuous advisory scan,
+      # so this job runs the `cargo audit` that rung asks for. The release
+      # is pinned to the one the rung was verified against; the advisory
+      # database is fetched fresh, so there is nothing else worth caching.
+      - name: Install cargo-audit
+        env:
+          CARGO_AUDIT_VERSION: 0.22.2
+        run: cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+
+      # Fails on a vulnerability in `Cargo.lock` that has a RustSec advisory.
+      - name: cargo audit
+        run: cargo audit
 
   platform:
     name: platform (${{ matrix.os }})
@@ -125,8 +150,6 @@ jobs:
       # install` writes outside `PATH`, so `GITLEAKS` points the test at it.
       - name: Install gitleaks
         shell: bash
-        env:
-          GITLEAKS_VERSION: 8.30.1
         run: |
           go install "github.com/zricethezav/gitleaks/v8@v${GITLEAKS_VERSION}"
           echo "GITLEAKS=$(go env GOPATH)/bin/gitleaks" >> "$GITHUB_ENV"
@@ -155,6 +178,9 @@ jobs:
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without this the action downloads the version it bundles, which
+          # drifts from the binary the tests run.
+          GITLEAKS_VERSION: ${{ env.GITLEAKS_VERSION }}
 
       # anchore/sbom-action runs syft and uploads the SPDX document, so the
       # SBOM the supply-chain checks ask for is produced on every push.

@@ -635,7 +635,7 @@ fixtures.
 
 ### CI
 
-`.github/workflows/hooks.yml` runs four jobs on `main` pushes and on pull
+`.github/workflows/hooks.yml` runs five jobs on `main` pushes and on pull
 requests:
 
 * `prek` runs `prek run --all-files --show-diff-on-failure` through
@@ -654,16 +654,23 @@ requests:
   `cargo run -- scan . --fail-on warn`: the repository audits itself with its
   own `.lintlint.toml`, which excludes the fixture trees. Formatting and lints
   are not repeated here: the `prek` job already runs them from the
-  repository's own hook definitions.
+  repository's own hook definitions. `GITLEAKS_VERSION` lives once in the
+  workflow-level `env:` block, and both install steps read it, so the
+  allowlist test never builds a release the history scan does not use.
+* `advisories` installs `cargo-audit` at a pinned release and runs
+  `cargo audit`, which is the continuous advisory scan the star ladder's
+  Robust tier requires. `.github/dependabot.yml` is the other half: it moves
+  the crate and action dependencies off a vulnerable release, which the scan
+  alone cannot do.
 * `.lintlint.toml` also declares the five-tier star ladder for its `rust`
   profile, so the self-scan rates the repository itself (`⭐⭐⭐⭐⭐`,
   `Gold OSS`). Stars never decide the exit code: a dropped tier lists the
   criteria that block it and the scan still passes unless `--enforce-stars`
-  asks for that tier explicitly. The ladder requires `SECURITY.md`,
+  asks for that tier explicitly.   The ladder requires `SECURITY.md`,
   `CHANGELOG.md`, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, a
-  `.devcontainer/devcontainer.json`, a multi-OS CI matrix, `gitleaks` and
-  `syft` references, and the Scorecard workflow; the repository ships all of
-  them.
+  `.devcontainer/devcontainer.json`, a multi-OS CI matrix, a `cargo audit`
+  advisory scan, `gitleaks` and `syft` references, and the Scorecard
+  workflow; the repository ships all of them.
 * `platform` builds and tests on Ubuntu, macOS and Windows with `cargo test`,
   which is the multi-OS dimension the star ladder reads. `fail-fast: false`
   keeps one platform's failure from hiding the others, and the job restores
@@ -676,7 +683,8 @@ requests:
 * `supply-chain` scans the pushed history for secrets with
   `gitleaks/gitleaks-action` and writes an SPDX SBOM with
   `anchore/sbom-action`, which runs `syft`. Both actions are pinned to a full
-  commit SHA.
+  commit SHA, and the secret scan downloads the pinned `GITLEAKS_VERSION`
+  instead of the release the action bundles.
 
 `.github/workflows/scorecard.yml` runs `ossf/scorecard-action` on `main`
 pushes and weekly, then uploads the SARIF results; it is the workflow the
@@ -706,6 +714,9 @@ that proof runs on every CI platform instead of being skipped.
 
 The `supply-chain` job runs `gitleaks/gitleaks-action` over the pushed
 history and writes an SPDX SBOM with `anchore/sbom-action` (`syft`).
+`GITLEAKS_VERSION` is declared once in `.github/workflows/hooks.yml` and
+read by both install steps and the action, so `cargo test`, the platform
+matrix and the history scan all scan with the same release.
 `GITLEAKS_LICENSE` is only needed for organization-owned repositories; a
 repository owned by a user runs the action without one.
 `prek run --hook-stage manual gitleaks` runs the same secret scan locally:

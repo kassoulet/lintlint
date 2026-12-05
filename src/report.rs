@@ -339,20 +339,26 @@ fn strip_verbatim(display: &str) -> String {
     }
 }
 
-pub fn display_path(path: &Path) -> String {
-    let display = strip_verbatim(&path.display().to_string());
-    // Reports, baselines and inline annotations use `/` on every platform so
-    // one written on Windows still matches the same tree on a Unix checkout.
-    if cfg!(windows) {
+/// Report path for one platform. `windows` says whether `\` separates
+/// directories there, so a Unix checkout keeps a backslash that is part of a
+/// filename instead of turning it into a directory.
+fn portable(display: &str, windows: bool) -> String {
+    if windows {
         display.replace('\\', "/")
     } else {
-        display
+        display.to_string()
     }
+}
+
+pub fn display_path(path: &Path) -> String {
+    // Reports, baselines and inline annotations use `/` on every platform so
+    // one written on Windows still matches the same tree on a Unix checkout.
+    portable(&strip_verbatim(&path.display().to_string()), cfg!(windows))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::strip_verbatim;
+    use super::{portable, strip_verbatim};
 
     #[test]
     fn windows_verbatim_prefixes_are_dropped() {
@@ -362,5 +368,25 @@ mod tests {
             r"\\server\share\app"
         );
         assert_eq!(strip_verbatim("/work/app"), "/work/app");
+    }
+
+    /// The Windows runner resolves paths with `\`, and its `canonicalize`
+    /// adds a verbatim prefix. Both are handled by the platform argument, so
+    /// this test drives the Windows branch on any OS instead of needing a
+    /// Windows runner for it.
+    #[test]
+    fn windows_report_paths_are_portable_on_any_platform() {
+        for (path, expected) in [
+            (r"\\?\C:\work\app", "C:/work/app"),
+            (r"\\?\UNC\server\share\app", "//server/share/app"),
+            (r"C:\work\app", "C:/work/app"),
+            (r".\sub\dir", "./sub/dir"),
+        ] {
+            assert_eq!(portable(&strip_verbatim(path), true), expected, "{path}");
+        }
+        // A Unix filename may hold a real backslash, and the same function
+        // has to leave it alone there.
+        assert_eq!(portable(r"/work/back\slash", false), r"/work/back\slash");
+        assert_eq!(portable("/work/app", false), "/work/app");
     }
 }
