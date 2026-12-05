@@ -107,18 +107,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The star ladder's Robust tier requires a continuous advisory scan,
-      # so this job runs the `cargo audit` that rung asks for. The release
-      # is pinned to the one the rung was verified against; the advisory
-      # database is fetched fresh, so there is nothing else worth caching.
-      - name: Install cargo-audit
+      # The star ladder's Robust tier requires a continuous advisory scan
+      # and a dependency policy, so this job runs the `cargo audit` and
+      # `cargo deny` checks that rung asks for. Both releases are pinned to
+      # the ones the rung was verified against; the advisory database is
+      # fetched fresh, so there is nothing else worth caching.
+      - name: Install scanners
         env:
           CARGO_AUDIT_VERSION: 0.22.2
-        run: cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+          CARGO_DENY_VERSION: 0.20.2
+        run: |
+          cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+          cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
 
       # Fails on a vulnerability in `Cargo.lock` that has a RustSec advisory.
       - name: cargo audit
         run: cargo audit
+
+      # Enforces `deny.toml`: the license allowlist and one version per crate.
+      - name: cargo deny
+        run: cargo deny check licenses bans
 
   platform:
     name: platform (${{ matrix.os }})

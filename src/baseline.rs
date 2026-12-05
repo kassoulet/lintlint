@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -293,10 +293,48 @@ fn relative(root: &str, target: &Path) -> String {
     crate::report::display_path(path.strip_prefix(target).unwrap_or(path))
 }
 
+/// Directory baseline project keys are relative to. One scan target is its own
+/// base; several targets use the deepest directory containing all of them, so
+/// a key does not depend on which target a project was found through.
+pub fn base(targets: &[PathBuf]) -> PathBuf {
+    let mut targets: Vec<PathBuf> = targets
+        .iter()
+        .map(|target| {
+            target
+                .canonicalize()
+                .unwrap_or_else(|_| target.to_path_buf())
+        })
+        .collect();
+    let mut base = targets.pop().unwrap_or_else(|| PathBuf::from("."));
+    while !targets.iter().all(|target| target.starts_with(&base)) {
+        if !base.pop() {
+            break;
+        }
+    }
+    // Keys are written the way reports render paths: `/` separators and no
+    // Windows verbatim prefix, which is also how project roots are stored.
+    PathBuf::from(crate::report::display_path(&base))
+}
+
 #[cfg(test)]
 mod tests {
     use super::relative;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn several_targets_share_their_common_base() {
+        assert_eq!(
+            super::base(&[
+                PathBuf::from("/work/projects/api"),
+                PathBuf::from("/work/projects/web"),
+            ]),
+            PathBuf::from("/work/projects")
+        );
+        assert_eq!(
+            super::base(&[PathBuf::from("/work/projects")]),
+            PathBuf::from("/work/projects")
+        );
+    }
 
     #[test]
     fn project_keys_are_relative_to_the_target() {

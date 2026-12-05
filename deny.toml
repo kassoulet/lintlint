@@ -1,0 +1,40 @@
+# `cargo deny` policy for the dependencies this repository ships. The
+# `advisories` job runs `cargo deny check licenses bans` next to
+# `cargo audit`, so a license this project cannot redistribute or a crate
+# resolved at two versions fails CI instead of shipping silently.
+
+[licenses]
+# Every dependency must declare one of these licenses. A crate whose license
+# cannot be determined is rejected too, because its terms are unknown.
+# `MPL-2.0` covers `colored`, which is linked unmodified: its file-level
+# copyleft obligations stay with that crate and do not reach this source.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+[bans]
+# One version of each crate keeps the graph readable and avoids compiling a
+# library twice. An unavoidable duplicate is skipped with its reason below
+# instead of widening the rule.
+multiple-versions = "deny"
+
+# `clap`/`anstream` and `ignore`/`tempfile` pin different `windows-sys`
+# majors, and each major pins its own `windows-link`. Both crates are
+# Windows-only, and upgrading either side is upstream's call, so the split is
+# allowed and named here rather than hidden behind a blanket `allow`.
+[[bans.skip]]
+name = "windows-sys"
+reason = "clap/anstream and ignore/tempfile pin different majors"
+
+[[bans.skip]]
+name = "windows-link"
+reason = "each windows-sys major pins its own windows-link"
+
+[advisories]
+# The `advisories` job runs `cargo audit` against the same RustSec
+# database, so this policy only decides how a yanked release is reported.
+yanked = "warn"

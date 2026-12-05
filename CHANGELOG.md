@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scan`, `baseline` and `workspace-report` accept several directories, so
+  unrelated repositories can be audited in one report and share one exit
+  code.
+- The HTML report shows each project's star rating on its collapsed row, not
+  only inside the expanded details.
+
+### Changed
+
+- TOML documents are parsed with `toml::from_str`, which `toml` 1.x still
+  accepts for a whole document; `str::parse` there only parses a single
+  value, so the readers keep working with 0.8 and 1.x.
+
+## [0.1.1] - 2026-12-05
+
+### Added
+
+- `cargo install lintlint` installs the published crate, and a `release`
+  workflow checks that a `v*` tag matches the version in `Cargo.toml`,
+  attaches `lintlint-<tag>-<target>.tar.gz` archives with their `.sha256`
+  files for x86_64 and aarch64 Linux to the GitHub release, then publishes
+  the crate to crates.io.
 - The built-in `oss-enterprise` profile and the five-tier star ladder, which
   `scan .` evaluates for this repository's own `rust` profile as well.
 - `--enforce-stars <LEVEL>` turns the report-only star target into a
@@ -17,9 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   devcontainer checks, and a `ci_os_matrix` check for one job covering
   Ubuntu, macOS and Windows.
 - The `rust` ladder's Robust tier requires a continuous `cargo audit`
-  advisory scan, and CI runs the pinned scanner in an `advisories` job;
-  `.github/dependabot.yml` updates the crate and action dependencies so a
-  finding can actually be fixed.
+  advisory scan and a `cargo deny` policy, and requires
+  `.github/dependabot.yml` so a finding can actually be fixed; CI runs both
+  pinned scanners in an `advisories` job.
+- `deny.toml` allows only permissive licenses, plus the `MPL-2.0` of the
+  unmodified `colored` crate, and rejects a crate resolved at two versions
+  except the Windows-only `windows-sys`/`windows-link` split.
 - `python-meson`, `meson-cpp` and `meson-rs` profiles for Meson projects,
   with Meson build, wrap and Ninja-in-CI checks.
 - Python PEP 517 backend and legacy `setup.py install` checks, plus Bandit,
@@ -59,12 +83,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allowlist test and the history scan cannot drift onto two releases.
 - A unit test drives the Windows path normalization with Windows paths, so
   it runs on every platform instead of only on the Windows runner.
-
-### Fixed
-
 - A commented-out `# shellcheck disable=SC2086` line no longer counts as a
   configured hook tool during hook/CI parity.
 - Repeated findings with the same rule, message and file keep one entry per
   line, so an inline suppression covers only the line it annotates.
 
-[Unreleased]: https://github.com/lintlint/lintlint/commits/main
+[Unreleased]: https://github.com/lintlint/lintlint/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/lintlint/lintlint/releases/tag/v0.1.1

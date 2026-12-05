@@ -11,6 +11,7 @@ use std::io;
 use std::path::Path;
 
 use crate::report::{ProjectReport, Severity, StarBlocker, Status, Violation, WorkspaceReport};
+use crate::stars::glyph;
 
 const CSS: &str = r#":root {
   color-scheme: light dark;
@@ -93,6 +94,7 @@ details.project[open] > summary { border-bottom: 1px solid var(--line); }
   font-size: 0.75rem; color: var(--muted); background: var(--bg);
 }
 .synthesis { flex: 1 1 20rem; color: var(--muted); font-size: 0.88rem; }
+.stars { letter-spacing: 0.08em; font-size: 0.85rem; }
 .body { padding: 0.2rem 0.9rem 0.9rem; }
 .sev { font-weight: 700; font-size: 0.8rem; text-transform: uppercase; }
 .sev.fail { color: var(--fail); }
@@ -214,6 +216,18 @@ fn render_project(project: &ProjectReport, html: &mut String) {
     ));
     if let Some(profile) = &project.profile {
         html.push_str(&format!("<span class=\"tag\">{}</span>\n", escape(profile)));
+    }
+    // The rating shows on the collapsed row, next to the status it explains.
+    if let Some(stars) = &project.stars {
+        html.push_str(&format!(
+            "<span class=\"stars\" title=\"{} of {} stars ({}); target {} ({})\">{}</span>\n",
+            stars.achieved,
+            stars.target,
+            escape(&stars.name),
+            stars.target,
+            escape(&stars.target_name),
+            glyph(stars.achieved)
+        ));
     }
     html.push_str(&format!(
         "<span class=\"synthesis\">{}</span>\n</summary>\n<div class=\"body\">\n",

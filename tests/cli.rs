@@ -200,6 +200,123 @@ fn compliant_project_passes() {
 }
 
 #[test]
+fn several_targets_are_scanned_together() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+    compliant_project(&dir.path().join("beta"));
+
+    let output = run(&["scan", "alpha", "beta", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let roots: Vec<&str> = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|project| project["root"].as_str().unwrap())
+        .collect();
+    assert_eq!(roots.len(), 2, "report: {report}");
+    assert!(roots.iter().any(|root| root.ends_with("/alpha")));
+    assert!(roots.iter().any(|root| root.ends_with("/beta")));
+    assert!(report["target"].as_str().unwrap().contains(", "));
+}
+
+#[test]
+fn overlapping_targets_report_each_project_once() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+
+    let output = run(&["scan", ".", "alpha", "--format", "json"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["projects"].as_array().unwrap().len(),
+        1,
+        "report: {report}"
+    );
+}
+
+#[test]
+fn baseline_covers_several_targets() {
+    let dir = workspace();
+    for name in ["alpha", "beta"] {
+        let repo = dir.path().join(name);
+        compliant_project(&repo);
+        fs::remove_file(repo.join("LICENSE")).unwrap();
+    }
+
+    let created = run(
+        &["baseline", "alpha", "beta", "--output", "baseline.json"],
+        dir.path(),
+    );
+    assert_eq!(
+        created.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("baseline.json")).unwrap())
+            .unwrap();
+    let projects: Vec<&str> = stored["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["project"].as_str().unwrap())
+        .collect();
+    assert!(projects.contains(&"alpha"), "entries: {stored}");
+    assert!(projects.contains(&"beta"), "entries: {stored}");
+
+    let scan = run(
+        &[
+            "scan",
+            "alpha",
+            "beta",
+            "--baseline",
+            "baseline.json",
+            "--fail-on",
+            "warn",
+        ],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&scan.stdout);
+    assert_eq!(scan.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("(2 known violation(s) suppressed, 0 resolved)"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn workspace_report_covers_several_targets() {
+    let dir = workspace();
+    compliant_project(&dir.path().join("alpha"));
+    compliant_project(&dir.path().join("beta"));
+
+    let output = run(
+        &["workspace-report", "alpha", "beta", "--format", "json"],
+        dir.path(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let digest: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(digest["summary"]["projects"].as_u64(), Some(2), "{digest}");
+    assert!(
+        digest["target"].as_str().unwrap().contains(", "),
+        "{digest}"
+    );
+}
+
+#[test]
 fn violations_fail_the_run() {
     let dir = workspace();
     let repo = dir.path().join("legacy");
@@ -3349,4 +3466,30 @@ fn html_report_has_a_synthesis_and_expandable_details() {
     assert!(html.contains("web-engine"), "{html}");
     assert!(html.contains("1 warning"), "{html}");
     assert!(html.contains("File missing: LICENSE"), "{html}");
+}
+
+#[test]
+fn html_report_shows_the_star_rating() {
+    const CONFIG: &str = r#"
+[profiles.starred]
+detect_all = ["pyproject.toml"]
+default_star_target = 2
+
+[profiles.starred.stars.1]
+required_files = ["README.md"]
+
+[profiles.starred.stars.2]
+required_files = ["LICENSE"]
+"#;
+    let dir = workspace_with(CONFIG);
+    compliant_project(&dir.path().join("web-engine"));
+
+    let output = run(&["scan", ".", "--html", "report.html"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let html = fs::read_to_string(dir.path().join("report.html")).unwrap();
+    assert!(html.contains("class=\"stars\""), "{html}");
+    assert!(html.contains("2 of 2 stars (Standard)"), "{html}");
+    assert!(html.contains("⭐⭐☆☆☆"), "{html}");
 }

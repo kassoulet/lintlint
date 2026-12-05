@@ -89,7 +89,7 @@ pub struct Digest {
     pub projects: Vec<ProjectHealth>,
 }
 
-pub fn build(report: &WorkspaceReport, settings: &Settings, target: &Path) -> Digest {
+pub fn build(report: &WorkspaceReport, settings: &Settings, target: &str) -> Digest {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|value| value.as_secs() as i64)
@@ -151,7 +151,7 @@ pub fn build(report: &WorkspaceReport, settings: &Settings, target: &Path) -> Di
         schema_version: SCHEMA_VERSION,
         tool: "lintlint".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        target: target.display().to_string(),
+        target: target.to_string(),
         summary,
         drift,
         projects,
@@ -594,7 +594,7 @@ fn rust_pin(root: &Path) -> Option<String> {
         let Ok(contents) = fs::read_to_string(root.join(name)) else {
             continue;
         };
-        if let Ok(document) = contents.parse::<toml::Value>() {
+        if let Ok(document) = toml::from_str::<toml::Value>(&contents) {
             if let Some(channel) = document
                 .get("toolchain")
                 .and_then(|toolchain| toolchain.get("channel"))
@@ -665,7 +665,7 @@ fn lockfile_versions(root: &Path) -> BTreeMap<String, String> {
         let Ok(contents) = fs::read_to_string(root.join(file)) else {
             continue;
         };
-        let Ok(document) = contents.parse::<toml::Value>() else {
+        let Ok(document) = toml::from_str::<toml::Value>(&contents) else {
             continue;
         };
         if let Some(version) = document.get(key).and_then(toml_scalar) {

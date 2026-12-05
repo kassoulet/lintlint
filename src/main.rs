@@ -57,7 +57,7 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
     }
 
     let mut report = audit(&args)?;
-    apply_baseline(&mut report, args.baseline.as_deref())?;
+    apply_baseline(&mut report, args.baseline.as_deref(), &args.path)?;
     let mut fix_failed = false;
     let mut repaired = false;
 
@@ -115,7 +115,7 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         }
         fresh.elapsed_ms += previous.elapsed_ms;
         fresh.refresh_summary();
-        apply_baseline(&mut fresh, args.baseline.as_deref())?;
+        apply_baseline(&mut fresh, args.baseline.as_deref(), &args.path)?;
         report = fresh;
     }
 
@@ -152,13 +152,17 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
 }
 
 /// Apply the baseline file to `report`, recording the comparison for output.
-fn apply_baseline(report: &mut WorkspaceReport, path: Option<&Path>) -> Result<()> {
+fn apply_baseline(
+    report: &mut WorkspaceReport,
+    path: Option<&Path>,
+    targets: &[PathBuf],
+) -> Result<()> {
     let Some(path) = path else {
         return Ok(());
     };
     let loaded =
         baseline::Baseline::load(path).map_err(|err| format!("{}: {err}", path.display()))?;
-    let target = PathBuf::from(&report.target);
+    let target = baseline::base(targets);
     let diff = loaded.apply(report, &target);
     report.baseline = Some(BaselineReport {
         path: path.display().to_string(),
@@ -170,9 +174,9 @@ fn apply_baseline(report: &mut WorkspaceReport, path: Option<&Path>) -> Result<(
 }
 
 fn run_baseline(args: BaselineArgs) -> Result<u8> {
-    let report = audit(&args.as_scan())?;
-    let target = PathBuf::from(&report.target);
-    let snapshot = baseline::Baseline::from_report(&report, &target);
+    let scan = args.as_scan();
+    let report = audit(&scan)?;
+    let snapshot = baseline::Baseline::from_report(&report, &baseline::base(&scan.path));
     snapshot.save(&args.output)?;
     let count = snapshot.entries.len();
     println!(
@@ -191,16 +195,26 @@ fn audit(args: &ScanArgs) -> Result<WorkspaceReport> {
 /// Audit with an already resolved configuration, so callers that need the
 /// settings themselves do not parse it twice.
 fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<WorkspaceReport> {
-    if !args.path.exists() {
-        return Err(format!("target path does not exist: {}", args.path.display()).into());
-    }
-    if !args.path.is_dir() {
-        return Err(format!("target is not a directory: {}", args.path.display()).into());
+    for path in &args.path {
+        if !path.exists() {
+            return Err(format!("target path does not exist: {}", path.display()).into());
+        }
+        if !path.is_dir() {
+            return Err(format!("target is not a directory: {}", path.display()).into());
+        }
     }
 
     let loaded = match loaded {
         Some(loaded) => loaded,
-        None => config::resolve(args.config.as_deref(), &args.path)?,
+        // Configuration comes from the first target: it drives the workspace
+        // settings, while projects may still carry their own nested config.
+        None => config::resolve(
+            args.config.as_deref(),
+            args.path
+                .first()
+                .map(PathBuf::as_path)
+                .unwrap_or(Path::new(".")),
+        )?,
     };
     let config_source = loaded.source_label();
     let config = loaded.config;
@@ -232,7 +246,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
 
     let started = Instant::now();
     let markers = profile::detection_markers(&config.profiles);
-    let mut projects = scanner::discover(&args.path, &config.settings, &markers)?;
+    let mut projects = scanner::discover_all(&args.path, &config.settings, &markers)?;
 
     let filtering = args.since.is_some() || args.dirty_only;
     if filtering {
@@ -380,7 +394,12 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
     });
 
     if reports.is_empty() {
-        let mut skipped = ProjectReport::skipped(&args.path);
+        let mut skipped = ProjectReport::skipped(
+            args.path
+                .first()
+                .map(PathBuf::as_path)
+                .unwrap_or(Path::new(".")),
+        );
         let (check, message) = if filtering {
             (
                 "diff",
@@ -399,12 +418,12 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
     }
 
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let target = report::display_path(
-        &args
-            .path
-            .canonicalize()
-            .unwrap_or_else(|_| args.path.clone()),
-    );
+    let target = args
+        .path
+        .iter()
+        .map(|path| report::display_path(&path.canonicalize().unwrap_or_else(|_| path.clone())))
+        .collect::<Vec<_>>()
+        .join(", ");
     Ok(WorkspaceReport::new(
         Some(config_source),
         target,
@@ -607,10 +626,16 @@ fn run_profile_list(name: Option<String>, config_path: Option<PathBuf>) -> Resul
 
 fn run_workspace_report(args: WorkspaceArgs) -> Result<u8> {
     let scan = args.as_scan();
-    let loaded = config::resolve(scan.config.as_deref(), &scan.path)?;
+    let loaded = config::resolve(
+        scan.config.as_deref(),
+        scan.path
+            .first()
+            .map(PathBuf::as_path)
+            .unwrap_or(Path::new(".")),
+    )?;
     let settings = loaded.config.settings.clone();
     let report = audit_with(&scan, Some(loaded))?;
-    let digest = workspace::build(&report, &settings, &args.path);
+    let digest = workspace::build(&report, &settings, &report.target);
 
     let mut handle = std::io::stdout().lock();
     workspace::write(&digest, args.format, &mut handle)?;
