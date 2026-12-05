@@ -51,7 +51,6 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
     for project in &report.projects {
         let label = match project.status {
             Status::Pass => "PASS".green().bold().to_string(),
-            Status::Warn => "WARN".yellow().bold().to_string(),
             Status::Fail => "FAIL".red().bold().to_string(),
             Status::Skipped => "SKIP".dimmed().bold().to_string(),
         };
@@ -167,9 +166,8 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "{rule}")?;
     writeln!(
         out,
-        "Summary: {} Passed | {} Warning | {} Failed | {} Skipped (Elapsed: {})",
+        "Summary: {} Passed | {} Failed | {} Skipped (Elapsed: {})",
         report.summary.projects_passed.to_string().green(),
-        report.summary.projects_warn.to_string().yellow(),
         report.summary.projects_failed.to_string().red(),
         report.summary.projects_skipped,
         format_elapsed(report.elapsed_ms)
@@ -368,9 +366,8 @@ fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
 
     writeln!(
         out,
-        "::notice title=lintlint::{} passed, {} warning, {} failed, {} skipped ({} error(s), {} warning(s))",
+        "::notice title=lintlint::{} passed, {} failed, {} skipped ({} error(s), {} warning(s))",
         report.summary.projects_passed,
-        report.summary.projects_warn,
         report.summary.projects_failed,
         report.summary.projects_skipped,
         report.summary.violations_error,

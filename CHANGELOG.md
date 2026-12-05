@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A check is either ok or a finding, and every finding blocks the star level
+  it is attached to; a check outside the ladder (a missing `shellcheck`, for
+  example) caps the rating as well, so five stars can no longer sit next to a
+  failed project. Project statuses are pass, fail or skipped: the `warn` status
+  and the per-project warning count are gone.
+- Only the repository-level profiles (`repo`, `sealed`, `star-ladder`) rate a
+  project. Language profiles check their own rules and no longer repeat the
+  repository's files, so `SECURITY.md` is the `repo` profile's finding alone
+  and not a `(repo, rust, shell)` one.
+
 ### Added
 
 - The `repo` profile treats a folder with `.git` as the repository root and

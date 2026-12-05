@@ -25,11 +25,13 @@ Every project earns 1 to 5 stars, and each level requires everything below it,
 so a missing 4-star item caps an otherwise complete project at three stars. The
 built-in `star-ladder` profile rates every repository root against these levels,
 while `sealed` and this repository's own `rust` profile declare stricter tiers that
-replace the ladder in the projects they match. Only an error-severity blocker
-stops the ladder: a warning such as a missing required file is reported but
-tolerated, so a project can hold a level while the report still lists what
-would improve it. Aiming higher is only reporting, and `--enforce-stars <LEVEL>`
-is what turns the aim into a failure.
+replace the ladder in the projects they match. A check is either ok or a finding:
+any finding blocks the level it is attached to, so a missing required file caps
+the rating instead of being tolerated, and the project status is either pass or
+fail. The repository profile answers for the shared files (`SECURITY.md`, licence,
+`.gitignore`, CI); a language profile only checks its language rules, so it does
+not repeat the repository's requirements. Aiming higher is only reporting, and
+`--enforce-stars <LEVEL>` is what turns the aim into a failure.
 
 | Level | Tier | Items the level adds | Rule |
 | --- | --- | --- | --- |
@@ -251,13 +253,12 @@ defines, so the report states the distance to the best tier. `default_star_targe
 overrides that aim, and a default target never sits below the level a project
 already holds, so a target of the first level reports `2 of 2` stars for a
 project that passes two levels. Aiming high is only reporting: the blockers
-stay warnings, and `--enforce-stars <LEVEL>` is what turns the target into a
+stay report-only, and `--enforce-stars <LEVEL>` is what turns the target into a
 `star_gate` error. The JSON report carries `stars` with the
 achieved level and every blocker, and human output groups the missing items by
-the tiers they unlock. Only an error-severity blocker stops the ladder: a
-warning such as a missing required file is reported but tolerated, so a
-project can hold a level while the report still lists what would improve it,
-and `--enforce-stars` compares against the error blockers alone.
+the tiers they unlock. Every finding blocks its level, so a missing required
+file stops the ladder there rather than leaving the rating untouched, and
+the project status follows: any finding fails it.
 
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
@@ -342,8 +343,12 @@ the ladders are combined: a level counts only when every matched profile
 passes it, so the blockers list each profile's missing criteria. Each blocker
 names the profile it comes from (`(python-fast) Missing required file:
 LICENSE`), and a profile that passes a level another blocks adds a
-`star_ladder` warning naming both, so a ladder that drifted out of step is
-easy to spot. `--profile python,node` forces a list of profiles instead.
+`star_ladder` finding naming both, so the level is not awarded and a ladder
+that drifted out of step is easy to spot. `--profile python,node` forces a
+list of profiles instead. Only the repository (and the `sealed` and
+`star-ladder` profiles) rate a project; `rust`, `shell` and the other stack
+profiles check their own language rules without repeating the repository's
+files.
 
 Detection can read a file's content as well as its name: `detect_content`
 maps a file to the strings any of which marks it, so a `build.gradle` that
@@ -766,7 +771,7 @@ Target: /home/user/projects (2 projects scanned)
   ✓ All 12 checks passed (hooks active, uv/ruff/ty/cargo clippy/cargo fmt enforced)
 
 --------------------------------------------------------------------------------
-Summary: 1 Passed | 0 Warning | 1 Failed | 0 Skipped (Elapsed: 14.2ms)
+Summary: 1 Passed | 1 Failed | 0 Skipped (Elapsed: 14.2ms)
 Violations: 3 error(s), 0 warning(s), 0 info
 Checks executed: 24
 ```

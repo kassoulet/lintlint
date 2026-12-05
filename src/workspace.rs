@@ -73,7 +73,6 @@ pub struct DigestSummary {
     pub average_score: i64,
     pub grade: String,
     pub failing: usize,
-    pub warning: usize,
     pub stale: usize,
     pub drift_dimensions: usize,
 }
@@ -116,7 +115,6 @@ pub fn build(report: &WorkspaceReport, settings: &Settings, target: &str) -> Dig
         let health = health_of(project, settings, now);
         match project.status {
             Status::Fail => summary.failing += 1,
-            Status::Warn => summary.warning += 1,
             Status::Skipped | Status::Pass => {}
         }
         if health.stale {
@@ -181,7 +179,6 @@ fn human(digest: &Digest, out: &mut impl Write) -> io::Result<()> {
     for project in &digest.projects {
         let status = match project.status {
             Status::Pass => "PASS",
-            Status::Warn => "WARN",
             Status::Fail => "FAIL",
             Status::Skipped => "SKIP",
         };
@@ -220,11 +217,8 @@ fn human(digest: &Digest, out: &mut impl Write) -> io::Result<()> {
     writeln!(out)?;
     writeln!(
         out,
-        "Summary: {} failing, {} warning, {} stale, {} drifted dimension(s)",
-        digest.summary.failing,
-        digest.summary.warning,
-        digest.summary.stale,
-        digest.summary.drift_dimensions
+        "Summary: {} failing, {} stale, {} drifted dimension(s)",
+        digest.summary.failing, digest.summary.stale, digest.summary.drift_dimensions
     )
 }
 

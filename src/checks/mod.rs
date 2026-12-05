@@ -521,7 +521,10 @@ pub fn analyze(
         );
     }
 
-    let stars = crate::stars::evaluate(root, profile, filter.enforced_stars());
+    let mut stars = crate::stars::evaluate(root, profile, filter.enforced_stars());
+    if let Some(report) = &mut stars {
+        crate::stars::cap(report, &outcomes);
+    }
     if let Some(report) = &stars {
         // The ladder's own criteria are reported with the rating, not as
         // violations, so its outcome carries the blockers it lists.
@@ -559,18 +562,12 @@ pub fn analyze(
     violations.extend(annotation_problems);
     sort(&mut violations);
 
-    let status = if violations
-        .iter()
-        .any(|violation| violation.severity == Severity::Error)
-    {
-        Status::Fail
-    } else if violations
-        .iter()
-        .any(|violation| violation.severity == Severity::Warn)
-    {
-        Status::Warn
-    } else {
+    // A check is either ok or not, so any finding fails the project; the
+    // rating carries the nuance of how far it got.
+    let status = if violations.is_empty() {
         Status::Pass
+    } else {
+        Status::Fail
     };
 
     let detail = if status == Status::Pass {

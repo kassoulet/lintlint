@@ -21,6 +21,67 @@ use crate::report::{Severity, StarBlocker, StarReport, Violation};
 
 pub const TIER_NAMES: [&str; 5] = ["Base", "Wired", "Hardened", "Audited", "Sealed"];
 
+/// Whether the profile owns the star rating: a profile with its own tiers, or
+/// one of the repository-level profiles the built-in ladder is written for. A
+/// language profile only checks its language rules, so it never repeats the
+/// repository's files (a missing `SECURITY.md` is the `repo` profile's job).
+pub fn rates(name: &str, profile: &Profile) -> bool {
+    !profile.stars.is_empty() || matches!(name, "repo" | "repo-hygiene" | "sealed" | "star-ladder")
+}
+
+/// The star level a check's finding blocks, so every check is attached to a
+/// level and a finding lowers the rating. `None` when the check is not part of
+/// the rating.
+pub fn check_level(check: &str) -> Option<u8> {
+    let check = check.trim().to_ascii_lowercase();
+    let level = if check.starts_with("git repository")
+        || check.contains("license")
+        || check.contains("gitignore")
+        || check.starts_with("required file")
+        || check.starts_with("required tool")
+        || check.starts_with("forbidden")
+    {
+        1
+    } else if check.starts_with("ci configuration")
+        || check.contains("hook")
+        || check.contains("prek")
+        || check.contains("ci step")
+        || check.contains("ci trigger")
+    {
+        2
+    } else if check.contains("sha pin")
+        || check.contains("permission")
+        || check.contains("caching")
+        || check.contains("toolchain")
+    {
+        3
+    } else if check.contains("vulnerability")
+        || check.contains("osv")
+        || check.contains("licence audit")
+        || check.contains("matrix")
+        || check.contains("badge")
+        || check.contains("scorecard")
+        || check.contains("security policy")
+        || check.contains("readme")
+        || check.contains("changelog")
+        || check.contains("contributing")
+        || check.contains("code of conduct")
+        || check.contains("secret hygiene")
+    {
+        4
+    } else if check.contains("provenance")
+        || check.contains("secret scanner")
+        || check.contains("frozen")
+        || check.contains("hermetic")
+        || check.contains("devcontainer")
+    {
+        5
+    } else {
+        return None;
+    };
+    Some(level)
+}
+
 pub fn tier_name(level: u8) -> &'static str {
     TIER_NAMES
         .get(usize::from(level).saturating_sub(1))
@@ -94,10 +155,21 @@ pub fn evaluate_profiles(
     profiles: &[(&str, &Profile)],
     enforced_target: Option<u8>,
 ) -> Option<StarReport> {
-    let named: Vec<(Option<&str>, &Profile)> = profiles
+    // A language profile is not rated next to the repository profile: the
+    // repository already answers for its shared files. When no profile owns a
+    // rating (a lone custom profile, for instance), every profile is rated
+    // against the built-in ladder as before.
+    let mut named: Vec<(Option<&str>, &Profile)> = profiles
         .iter()
+        .filter(|(name, profile)| rates(name, profile))
         .map(|(name, profile)| (Some(*name), *profile))
         .collect();
+    if named.is_empty() {
+        named = profiles
+            .iter()
+            .map(|(name, profile)| (Some(*name), *profile))
+            .collect();
+    }
     evaluate_named(root, &named, enforced_target)
 }
 
@@ -146,11 +218,9 @@ fn evaluate_named(
                 continue;
             };
             let mut level_blockers = tier_blockers(root, level, tier);
-            // Warnings are tolerated: only an error holds a level back.
-            if level_blockers
-                .iter()
-                .any(|blocker| blocker.severity == Severity::Error)
-            {
+            // A check is either ok or a finding, so any finding blocks the
+            // level it is attached to.
+            if !level_blockers.is_empty() {
                 failing.push(profiles[index].0.unwrap_or("profile"));
             } else {
                 passing.push(profiles[index].0.unwrap_or("profile"));
@@ -223,13 +293,11 @@ fn evaluate_named(
 
     let mut achieved = 0;
     for level in 1..=highest {
-        // Warnings are reported for the tier but do not lower the rating; an
-        // error-severity blocker is what stops the ladder here.
-        let blocked = blockers_by_level.get(&level).is_some_and(|blockers| {
-            blockers
-                .iter()
-                .any(|blocker| blocker.severity == Severity::Error)
-        });
+        // A check is either ok or a finding, so any finding blocks the level
+        // it is attached to and the ladder stops here.
+        let blocked = blockers_by_level
+            .get(&level)
+            .is_some_and(|blockers| !blockers.is_empty());
         if blocked {
             break;
         }
@@ -268,12 +336,56 @@ fn evaluate_named(
     })
 }
 
+/// Hold the rating back by the findings whose check sits outside the ladder.
+///
+/// Every check is either ok or a finding, so a failing `required tool` or a
+/// per-language rule caps the rating at the level it belongs to, even when the
+/// ladder itself is happy; the blockers explain the cap in the report.
+pub fn cap(report: &mut StarReport, outcomes: &[crate::report::CheckOutcome]) {
+    for outcome in outcomes {
+        if outcome.check == "star ladder" || outcome.severity.is_none() {
+            continue;
+        }
+        let Some(level) = check_level(&outcome.check) else {
+            continue;
+        };
+        if level > report.target {
+            continue;
+        }
+        report.achieved = report.achieved.min(level - 1);
+        report.name = tier_name(report.achieved).to_string();
+        let message = outcome.details.first().cloned().unwrap_or_else(|| {
+            format!(
+                "{} finding(s) attached to the {} level",
+                outcome.findings,
+                tier_name(level)
+            )
+        });
+        if !report
+            .blockers
+            .iter()
+            .any(|blocker| blocker.message == message)
+        {
+            report.blockers.push(StarBlocker {
+                star: level,
+                check: outcome.check.clone(),
+                severity: outcome.severity.unwrap_or(Severity::Warn),
+                message,
+                profile: outcome.profile.clone(),
+                file: None,
+                line: None,
+            });
+        }
+    }
+    report.blockers.sort_by_key(|blocker| blocker.star);
+}
+
 /// The `star_gate` finding when the target tier is not reached.
 pub fn gate_violation(report: &StarReport) -> Violation {
     let unresolved = report
         .blockers
         .iter()
-        .filter(|blocker| blocker.star > report.achieved && blocker.severity == Severity::Error)
+        .filter(|blocker| blocker.star > report.achieved)
         .count();
     Violation::new(
         "star_gate",
@@ -637,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn warnings_are_tolerated_and_errors_block() {
+    fn every_finding_blocks_its_level() {
         let dir = tempfile::tempdir().unwrap();
         let mut profile = Profile::default();
         profile.stars.insert(
@@ -647,8 +759,10 @@ mod tests {
                 ..StarTier::default()
             },
         );
+        // A check is either ok or a finding: the missing file is attached to
+        // the first level, so it holds the rating at zero.
         let report = evaluate(dir.path(), &profile, None).expect("rating");
-        assert_eq!(report.achieved, 1, "{report:?}");
+        assert_eq!(report.achieved, 0, "{report:?}");
         assert!(
             report
                 .blockers
@@ -658,6 +772,7 @@ mod tests {
             "{report:?}"
         );
 
+        fs::write(dir.path().join("LICENSE"), "MIT License\n").unwrap();
         profile.stars.insert(
             "2".to_string(),
             StarTier {

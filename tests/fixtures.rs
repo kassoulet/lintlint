@@ -361,7 +361,7 @@ fn go_fixture_reports_hook_stage_and_hook_ci_parity() {
     assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
 
     let report = json(&output);
-    assert_eq!(report["projects"][0]["status"], "warn", "report: {report}");
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
     let messages = messages_of(&report);
     for needle in [
         "Hook/CI parity: \"gofmt\" is configured in .pre-commit-config.yaml but no CI configuration runs it",
@@ -387,7 +387,7 @@ fn ruby_fixture_requires_ci_steps_and_reports_the_missing_stage() {
 
     let output = run(&["scan", ".", "--format", "json"], dir.path());
     let report = json(&output);
-    assert_eq!(report["projects"][0]["status"], "warn", "report: {report}");
+    assert_eq!(report["projects"][0]["status"], "fail", "report: {report}");
     let messages = messages_of(&report);
     assert_eq!(messages.len(), 1, "messages: {messages:?}");
     assert!(
@@ -1412,7 +1412,9 @@ fn star_ladders_are_merged_across_profiles() {
     assert_eq!(project["profile"], "alpha, beta", "{project}");
 
     let stars = &project["stars"];
-    assert_eq!(stars["achieved"], 1, "{stars}");
+    // A missing .gitignore is a finding at the first level, so it blocks the
+    // merged level instead of being tolerated.
+    assert_eq!(stars["achieved"], 0, "{stars}");
     assert_eq!(stars["target"], 2);
     let blockers = stars["blockers"].as_array().unwrap();
     let messages: Vec<&str> = blockers
@@ -2108,11 +2110,10 @@ fn mixed_workspace_separates_pass_warn_and_fail() {
     let report = json(&output);
 
     assert_eq!(project_status(&report, "clean-service"), "pass");
-    assert_eq!(project_status(&report, "warned-service"), "warn");
+    assert_eq!(project_status(&report, "warned-service"), "fail");
     assert_eq!(project_status(&report, "broken-service"), "fail");
     assert_eq!(report["summary"]["projects_passed"], 1);
-    assert_eq!(report["summary"]["projects_warn"], 1);
-    assert_eq!(report["summary"]["projects_failed"], 1);
+    assert_eq!(report["summary"]["projects_failed"], 2);
 
     let warned = report["projects"]
         .as_array()

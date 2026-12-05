@@ -349,7 +349,6 @@ pub fn render(report: &WorkspaceReport) -> String {
     ));
     for (label, count, class) in [
         ("passed", report.summary.projects_passed, "pass"),
-        ("warning", report.summary.projects_warn, "warn"),
         ("failed", report.summary.projects_failed, "fail"),
         ("skipped", report.summary.projects_skipped, "skip"),
     ] {
@@ -402,12 +401,7 @@ pub fn render(report: &WorkspaceReport) -> String {
     html.push_str(
         "<button id=\"theme-reset\" type=\"button\" title=\"Follow the system theme\">auto</button>\n",
     );
-    for (class, label) in [
-        ("pass", "passed"),
-        ("warn", "warning"),
-        ("fail", "failed"),
-        ("skip", "skipped"),
-    ] {
+    for (class, label) in [("pass", "passed"), ("fail", "failed"), ("skip", "skipped")] {
         html.push_str(&format!(
             "<label><input type=\"checkbox\" class=\"filter-status\" value=\"{class}\" checked> {label}</label>\n"
         ));
@@ -588,16 +582,11 @@ fn render_checks(project: &ProjectReport, html: &mut String) {
     ));
     html.push_str("<table>\n<thead><tr><th>Check</th><th>Result</th></tr></thead>\n<tbody>\n");
     for check in &project.checks {
+        // A check is either ok or a finding: the row says so outright
+        // instead of grading the finding as an error or a warning.
         let (class, label) = match check.severity {
-            None => ("pass", "pass".to_string()),
-            Some(severity) => (
-                severity_class(severity),
-                format!(
-                    "{} finding(s) · {}",
-                    check.findings,
-                    severity_label(severity)
-                ),
-            ),
+            None => ("pass", "ok".to_string()),
+            Some(_) => ("fail", format!("{} finding(s)", check.findings)),
         };
         // A check keeps the profile that ran it; a single-profile project's
         // checks fall back to that profile, so every row names one.
@@ -759,7 +748,6 @@ fn failing_checks(project: &ProjectReport) -> Vec<String> {
 fn status_label(status: Status) -> &'static str {
     match status {
         Status::Pass => "PASS",
-        Status::Warn => "WARN",
         Status::Fail => "FAIL",
         Status::Skipped => "SKIP",
     }
@@ -768,7 +756,6 @@ fn status_label(status: Status) -> &'static str {
 fn status_class(status: Status) -> &'static str {
     match status {
         Status::Pass => "pass",
-        Status::Warn => "warn",
         Status::Fail => "fail",
         Status::Skipped => "skip",
     }
@@ -850,7 +837,7 @@ mod tests {
 
     #[test]
     fn every_checks_panel_row_carries_its_profile() {
-        let mut clean = project(Status::Warn, "web");
+        let mut clean = project(Status::Fail, "web");
         clean.checks = vec![
             CheckOutcome {
                 check: "git repository".to_string(),
@@ -958,7 +945,7 @@ mod tests {
 
     #[test]
     fn checks_panel_lists_every_check_and_its_result() {
-        let mut clean = project(Status::Warn, "web");
+        let mut clean = project(Status::Fail, "web");
         clean.checks = vec![
             CheckOutcome {
                 check: "git repository".to_string(),
@@ -987,12 +974,12 @@ mod tests {
         );
         assert!(
             html.contains("<td>git repository <span class=\"tag\">demo</span></td>")
-                && html.contains("<td><span class=\"sev pass\">pass</span></td>"),
+                && html.contains("<td><span class=\"sev pass\">ok</span></td>"),
             "{html}"
         );
         assert!(
             html.contains(
-                "<td>license compliance <span class=\"tag\">demo</span></td><td><span class=\"sev warn\">1 finding(s) · warn</span><ul class=\"hint\">"
+                "<td>license compliance <span class=\"tag\">demo</span></td><td><span class=\"sev fail\">1 finding(s)</span><ul class=\"hint\">"
             ),
             "{html}"
         );
@@ -1040,7 +1027,7 @@ mod tests {
             vec![
                 rated(Status::Pass, "gold", 5),
                 rated(Status::Pass, "ok", 2),
-                rated(Status::Warn, "bare", 0),
+                rated(Status::Fail, "bare", 0),
             ],
         );
         let html = render(&report);

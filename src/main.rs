@@ -429,6 +429,9 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                     .collect();
                 report.stars =
                     stars::evaluate_profiles(&project.root, &profiles, filter.enforced_stars());
+                if let Some(merged) = report.stars.as_mut() {
+                    stars::cap(merged, &report.checks);
+                }
                 // The per-profile star gates are recomputed from the merged
                 // rating below.
                 report

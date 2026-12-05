@@ -34,7 +34,6 @@
       "type": "object",
       "required": [
         "projects_passed",
-        "projects_warn",
         "projects_failed",
         "projects_skipped",
         "violations_error",
@@ -49,7 +48,6 @@
       ],
       "properties": {
         "projects_passed": { "type": "integer" },
-        "projects_warn": { "type": "integer" },
         "projects_failed": { "type": "integer" },
         "projects_skipped": { "type": "integer" },
         "violations_error": { "type": "integer" },
@@ -77,7 +75,7 @@
           },
           "description": { "type": "string" },
           "parent": { "type": "string", "description": "Enclosing project root for monorepo sub-projects." },
-          "status": { "enum": ["pass", "warn", "fail", "skipped"] },
+          "status": { "enum": ["pass", "fail", "skipped"] },
           "checks_run": { "type": "integer" },
           "suppressed": { "type": "integer" },
           "detail": { "type": "string" },

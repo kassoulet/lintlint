@@ -475,7 +475,7 @@ fn fail_on_threshold_controls_exit_code() {
     let default_run = run(&["scan", "."], dir.path());
     let stdout = String::from_utf8_lossy(&default_run.stdout);
     assert_eq!(default_run.status.code(), Some(0), "stdout: {stdout}");
-    assert!(stdout.contains("WARN"), "stdout: {stdout}");
+    assert!(stdout.contains("[FAIL]"), "stdout: {stdout}");
     assert!(stdout.contains("File missing: LICENSE"), "stdout: {stdout}");
 
     let strict = run(&["scan", ".", "--fail-on", "warn"], dir.path());
@@ -3579,7 +3579,7 @@ fn a_project_matching_several_profiles_lists_each_finding_once() {
         .filter(|line| line.contains("[1-Star Check]") && line.contains("Missing license"))
         .count();
     assert_eq!(star_blockers, 1, "{stdout}");
-    assert!(stdout.contains("(repo, rust, shell)"), "{stdout}");
+    assert!(stdout.contains("(repo)"), "{stdout}");
 
     run(&["scan", ".", "--html", "report.html"], dir.path());
     let page = std::fs::read_to_string(dir.path().join("report.html")).unwrap();
@@ -3609,7 +3609,7 @@ fn html_report_has_a_synthesis_and_expandable_details() {
     assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("WARN"), "stdout: {stdout}");
+    assert!(stdout.contains("[FAIL]"), "stdout: {stdout}");
 
     let html = fs::read_to_string(dir.path().join("out/report.html")).unwrap();
     assert!(html.starts_with("<!DOCTYPE html>"), "{html}");

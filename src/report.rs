@@ -21,7 +21,6 @@ pub enum Severity {
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Pass,
-    Warn,
     Fail,
     Skipped,
 }
@@ -230,21 +229,14 @@ impl ProjectReport {
         if self.status == Status::Skipped {
             return;
         }
-        if self
-            .violations
-            .iter()
-            .any(|violation| violation.severity == Severity::Error)
-        {
-            self.status = Status::Fail;
-        } else if self
-            .violations
-            .iter()
-            .any(|violation| violation.severity == Severity::Warn)
-        {
-            self.status = Status::Warn;
+        // A check is either ok or a finding, and a finding blocks the level
+        // it belongs to, so any finding fails the project; there is no
+        // middle warn status.
+        self.status = if self.violations.is_empty() {
+            Status::Pass
         } else {
-            self.status = Status::Pass;
-        }
+            Status::Fail
+        };
     }
 
     pub fn passed_line(&self) -> String {
@@ -259,7 +251,6 @@ impl ProjectReport {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Summary {
     pub projects_passed: usize,
-    pub projects_warn: usize,
     pub projects_failed: usize,
     pub projects_skipped: usize,
     pub violations_error: usize,
@@ -337,7 +328,6 @@ fn summarize(projects: &[ProjectReport], baseline: Option<&BaselineReport>) -> S
     for project in projects {
         match project.status {
             Status::Pass => summary.projects_passed += 1,
-            Status::Warn => summary.projects_warn += 1,
             Status::Fail => summary.projects_failed += 1,
             Status::Skipped => summary.projects_skipped += 1,
         }
