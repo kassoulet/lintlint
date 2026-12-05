@@ -12,6 +12,26 @@ really runs the linters".
 `lintlint` never executes project code. It only inspects files (TOML, YAML, JSON,
 `.git` metadata and shell scripts).
 
+## Levels
+
+Every project earns 1 to 5 stars, and each level requires everything below it,
+so a missing 4-star item caps an otherwise complete project at three stars. The
+built-in `star-ladder` profile rates every project against these levels, while
+`sealed` and this repository's own `rust` profile declare stricter tiers that
+replace the ladder in the projects they match. Only an error-severity blocker
+stops the ladder: a warning such as a missing required file is reported but
+tolerated, so a project can hold a level while the report still lists what
+would improve it. Aiming higher is only reporting, and `--enforce-stars <LEVEL>`
+is what turns the aim into a failure.
+
+| Level | Tier | Items the level adds | Rule |
+| --- | --- | --- | --- |
+| 1 | Base | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
+| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
+| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
+| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
+| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
+
 ## Install
 
 ```bash
@@ -173,9 +193,29 @@ Resolution order, first match wins:
    alias, so `--profile gold-oss` and `extends = ["gold-oss"]` resolve to
    `sealed`.
 
+### Built-in profiles
+
+| Profile | Summary |
+| --- | --- |
+| `security-base` | gitleaks only, and forbids `detect-secrets` |
+| `supply-chain` | advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins |
+| `repo-hygiene` | license, README, security policy, contribution, changelog and dependabot files |
+| `sealed` | supply chain plus repo governance and its own star tiers, for the Sealed level; `gold-oss` is an alias |
+| `python-fast` | uv + ruff + ty, the default Python match |
+| `python-slow` | uv + black + pylint |
+| `python-mypy` | uv + mypy |
+| `python-legacy` | `setup.py`-only projects, pointed at `pyproject.toml` |
+| `python-rs` | Python and Rust hybrid projects |
+| `python-meson` | Python packages whose extensions are built with meson-python |
+| `meson-cpp` | native C/C++ projects using Meson and Ninja |
+| `meson-rs` | Meson and Rust workspaces |
+| `rust` | Rust crates using `cargo fmt` + `clippy`, with this repository's own tiers |
+| `node` | Node and TypeScript packages |
+| `star-ladder` | the ladder that rates profiles declaring no tiers of their own |
+| `generic` | fallback for repositories without a specialised profile |
+
 Profiles can also declare `[profiles.<name>.stars.<N>]` blocks. A project earns
-N stars only when every criterion in levels 1 through N passes, so a missing
-4-star item caps an otherwise complete project at three stars.
+N stars only when every criterion in levels 1 through N passes.
 A profile that sets no `default_star_target` aims at the highest level it
 defines, so the report states the distance to the best tier. `default_star_target`
 overrides that aim, and a default target never sits below the level a project
@@ -193,17 +233,8 @@ A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
 `[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at
 its highest level, so the report shows the gap to Sealed, and a project
-that already passes more levels reports the level it holds as its target. Each
-level requires everything below it, so a missing 4-star item caps an otherwise
-complete project at three stars.
-
-| Level | Tier | Items the level adds | Rule |
-| --- | --- | --- | --- |
-| 1 | Base | a git repository, `.gitignore` covering the detected stacks (`require_git`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-HYG-001` |
-| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
-| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
-| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
-| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
+that already passes more levels reports the level it holds as its target. What
+each level adds is listed under [Levels](#levels).
 
 Caching and frozen installs are read wherever the project runs them: workflow
 files, the local composite actions their `uses` reference, and every pipeline
@@ -243,9 +274,6 @@ levels up to that one, with the level as the target:
 level = 5
 extends = ["sealed"]
 ```
-
-`sealed` and this repository's own `rust` profile declare their own,
-stricter tiers, which replace the ladder in the projects they match.
 
 The ladder reports at its first level, so a report states what the next star
 needs instead of every gap to the top. Raise the ambition in your own profile

@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README leads with the introduction and the level table, then install
+  and usage, so the five levels are readable before the configuration
+  reference. A built-in profile table gives each profile, `sealed`
+  included, a one-line summary.
 - Human ratings use text-presentation stars (`★★★★☆`), since an emoji
   filled star is wider than an empty one and the row no longer lines up.
 - The built-in `oss-enterprise` profile is now `sealed`, so the profile
