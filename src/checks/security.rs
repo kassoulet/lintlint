@@ -106,7 +106,7 @@ pub fn check_bandit_config(root: &Path, profile: &Profile) -> Vec<Violation> {
 
 fn pyproject_bandit(root: &Path) -> Option<toml::map::Map<String, Value>> {
     let contents = fs::read_to_string(root.join("pyproject.toml")).ok()?;
-    let document: Value = contents.parse().ok()?;
+    let document: Value = toml::from_str(&contents).ok()?;
     let table = document.get("tool")?.get("bandit")?.as_table()?;
     Some(table.clone())
 }
@@ -206,7 +206,7 @@ pub fn check_gitleaks_config(root: &Path, profile: &Profile) -> Vec<Violation> {
         return Vec::new();
     };
 
-    let document: Value = match contents.parse() {
+    let document: Value = match toml::from_str(&contents) {
         Ok(document) => document,
         Err(err) => {
             return vec![

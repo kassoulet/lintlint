@@ -40,7 +40,7 @@ pub fn check(
         }
     };
 
-    let document: Value = match contents.parse() {
+    let document: Value = match toml::from_str(&contents) {
         Ok(document) => document,
         Err(err) => {
             return vec![
@@ -141,12 +141,13 @@ mod tests {
 
     #[test]
     fn dotted_paths_reach_nested_tables() {
-        let document: Value = r#"
+        let document: Value = toml::from_str(
+            r#"
 [build-system]
 requires = ["meson-python"]
 build-backend = "mesonpy"
-"#
-        .parse()
+"#,
+        )
         .unwrap();
 
         assert_eq!(

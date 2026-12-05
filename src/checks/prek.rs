@@ -80,7 +80,7 @@ pub fn config_sources(root: &Path) -> Vec<String> {
 /// The prek configuration table of a TOML manifest.
 pub(crate) fn prek_table(root: &Path, source: &str) -> Option<toml::Value> {
     let contents = fs::read_to_string(root.join(source)).ok()?;
-    let document: toml::Value = contents.parse().ok()?;
+    let document: toml::Value = toml::from_str(&contents).ok()?;
     match source {
         "prek.toml" => Some(document),
         "pyproject.toml" => document
