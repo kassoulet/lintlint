@@ -39,6 +39,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # `gh` resolves the repository from the checkout, and `--verify-tag`
+      # checks the tag against that repository, so the release job needs one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       # One job creates the release. Both architectures used to create it
       # themselves, and whichever lost the race got `HTTP 422: Release
       # tag_name already exists` and dropped its archive.

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-05
+
+### Fixed
+
+- The release workflow creates the GitHub release from a checkout, so the
+  job no longer fails with `fatal: not a git repository` and its archives
+  are attached again.
+
 ## [0.1.2] - 2026-12-05
 
 ### Added
