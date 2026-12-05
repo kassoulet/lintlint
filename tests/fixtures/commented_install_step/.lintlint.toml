@@ -1,0 +1,4 @@
+[profiles.commented-install]
+detect_all = ["pyproject.toml"]
+
+[profiles.commented-install.checks]

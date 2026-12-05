@@ -1,0 +1,5 @@
+[profiles.commented-ci]
+detect_all = ["pyproject.toml"]
+
+[profiles.commented-ci.ci]
+required_steps = ["ruff check"]

@@ -761,6 +761,104 @@ fn python_build_drift_fixture_reports_legacy_backend_and_install() {
     assert!(checks.contains(&"python_install_step"), "{checks:?}");
 }
 
+/// Violations of the project whose root ends with `name`. A passing project
+/// omits `violations`, so an absent list is an empty one.
+fn project_violations(report: &Value, name: &str) -> Vec<Value> {
+    report["projects"]
+        .as_array()
+        .unwrap_or_else(|| panic!("report: {report}"))
+        .iter()
+        .find(|project| {
+            project["root"]
+                .as_str()
+                .is_some_and(|root| root.ends_with(&format!("/{name}")))
+        })
+        .unwrap_or_else(|| panic!("missing project {name} in {report}"))["violations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn checks_of_project(report: &Value, name: &str) -> Vec<String> {
+    project_violations(report, name)
+        .iter()
+        .filter_map(|violation| violation["check"].as_str().map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn commented_ci_steps_do_not_satisfy_a_required_step() {
+    let dir = fixture("commented_ci_steps");
+
+    let output = run(
+        &["scan", ".", "--only", "ci", "--format", "json"],
+        dir.path(),
+    );
+    let report = json(&output);
+
+    let commented = project_violations(&report, "commented");
+    assert!(
+        commented.iter().any(|violation| {
+            violation["check"] == "ci_steps"
+                && violation["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("is commented out"))
+        }),
+        "{commented:?}"
+    );
+
+    for name in ["clean", "real"] {
+        let checks = checks_of_project(&report, name);
+        assert!(
+            !checks.iter().any(|check| check == "ci_steps"),
+            "{name}: {checks:?}"
+        );
+    }
+}
+
+#[test]
+fn commented_ninja_steps_do_not_satisfy_a_meson_build() {
+    let dir = fixture("commented_meson_build");
+
+    let output = run(
+        &["scan", ".", "--only", "ci", "--format", "json"],
+        dir.path(),
+    );
+    let report = json(&output);
+
+    let commented = checks_of_project(&report, "commented");
+    assert!(
+        commented.iter().any(|check| check == "ninja"),
+        "{commented:?}"
+    );
+
+    let clean = checks_of_project(&report, "clean");
+    assert!(!clean.iter().any(|check| check == "ninja"), "{clean:?}");
+}
+
+#[test]
+fn commented_setup_py_install_is_not_a_ci_step() {
+    let dir = fixture("commented_install_step");
+
+    let output = run(
+        &["scan", ".", "--only", "ci", "--format", "json"],
+        dir.path(),
+    );
+    let report = json(&output);
+
+    let commented = checks_of_project(&report, "commented");
+    assert!(
+        !commented.iter().any(|check| check == "python_install_step"),
+        "{commented:?}"
+    );
+
+    let real = checks_of_project(&report, "real");
+    assert!(
+        real.iter().any(|check| check == "python_install_step"),
+        "{real:?}"
+    );
+}
+
 #[test]
 fn builtin_python_profiles_require_bandit_and_secrets_scanning() {
     let dir = tempfile::tempdir().unwrap();

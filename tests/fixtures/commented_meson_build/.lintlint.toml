@@ -1,0 +1,4 @@
+[profiles.commented-meson]
+detect_all = ["meson.build"]
+
+[profiles.commented-meson.checks]
