@@ -6,6 +6,7 @@ pub mod git_hook;
 pub mod golang;
 pub mod governance;
 pub mod hygiene;
+pub mod jvm;
 pub mod meson;
 pub mod parity;
 pub mod prek;
@@ -401,6 +402,14 @@ pub fn analyze(
                 &mut violations,
             );
         }
+        if jvm::applies(root) {
+            record(
+                &mut outcomes,
+                "jvm locking",
+                jvm::check_locking(root),
+                &mut violations,
+            );
+        }
         if deps::is_configured(profile) {
             record(
                 &mut outcomes,
@@ -457,6 +466,14 @@ pub fn analyze(
                 &mut outcomes,
                 "toolchain consistency",
                 toolchain::check(root),
+                &mut violations,
+            );
+        }
+        if jvm::applies(root) {
+            record(
+                &mut outcomes,
+                "jvm wrapper",
+                jvm::check_wrapper(root),
                 &mut violations,
             );
         }
@@ -709,6 +726,7 @@ mod tests {
         fs::write(dir.path().join("go.mod"), "module test\n\ngo 1.23\n").unwrap();
         fs::write(dir.path().join("go.work"), "go 1.23\n\nuse .\n").unwrap();
         fs::write(dir.path().join(".golangci.yml"), "version: \"2\"\n").unwrap();
+        fs::write(dir.path().join("build.gradle.kts"), "plugins {}\n").unwrap();
         let profile = Profile {
             checks: Checks {
                 require_git: true,

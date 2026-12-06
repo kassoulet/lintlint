@@ -1737,6 +1737,44 @@ fn ruby_toolchain_pins_must_match_ci_versions() {
     }
 }
 
+const JVM_WRAPPER_CONFIG: &str = r#"
+[profiles.jvm]
+detect_all = ["build.gradle.kts"]
+"#;
+
+#[test]
+fn jvm_wrappers_must_pin_and_verify_their_distributions() {
+    let dir = workspace_with(JVM_WRAPPER_CONFIG);
+
+    let wrapper = dir.path().join("wrapper");
+    write(
+        &wrapper.join("build.gradle.kts"),
+        "plugins { kotlin(\"jvm\") }\n",
+    );
+    write(&wrapper.join("gradlew"), "#!/bin/sh\n");
+    write(
+        &wrapper.join("gradle/wrapper/gradle-wrapper.properties"),
+        "distributionUrl=http\\://services.gradle.org/distributions/gradle-8.10-bin.zip\n",
+    );
+
+    let locked = dir.path().join("locked");
+    write(
+        &locked.join("build.gradle.kts"),
+        "dependencyLocking {\n    lockAllConfigurations()\n}\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "parity,deps"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "downloads the distribution over an insecure URL",
+        "does not verify the distribution checksum",
+        "Gradle dependency locking is configured but no lockfile is committed",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+}
+
 const PREK_CONFIG: &str = r#"
 [profiles.prek]
 detect_all = ["pyproject.toml"]

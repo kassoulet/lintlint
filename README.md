@@ -555,6 +555,8 @@ check reports a missing key, a non-string value or a different string.
 | `gitleaks_config` | warn | `.gitleaks.toml` or `gitleaks.toml` exists when gitleaks is enforced; default rules are not disabled globally (`useDefault = false` with no rules, or a wildcard allowlist); and each `[[rules]]` entry has a unique non-empty `id`, a description, and a non-empty `regex` or `path` |
 | `golangci_config` | error / warn | When `golangci-lint` is required, a non-empty `.golangci.yml`/`.golangci.yaml`/`.golangci.toml`/`.golangci.json` exists and parses |
 | `go_workspace` | error | Every `use` directory in `go.work` exists and holds a `go.mod` |
+| `jvm_wrapper` | error / warn | A committed Maven or Gradle wrapper sets an https `distributionUrl` and a `distributionSha256Sum`; CI does not run a wrapper that is not committed |
+| `jvm_locking` | warn | Gradle `dependencyLocking` and a committed `gradle.lockfile` or `gradle/dependency-locks/` agree |
 | `secret_hygiene` | error | Sensitive files (`.env`, `.env.local`, `.env.production`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, `service-account.json`, secret baseline files) are covered by `.gitignore` in nested directories too, and a sensitive file staged in git is reported even when ignored; `.env.example` and `.env.template` are exempt |
 | `vulnerability_scanner` | error | A required advisory scanner (`cargo audit`, `cargo deny`, `uv audit`, `bundler-audit`, `trivy`, `grype`) runs in CI or hooks; `aquasecurity/trivy-action` and `anchore/scan-action` count as their tool |
 | `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
@@ -703,12 +705,13 @@ suppressions keep working across releases.
 | Star Gating | `star_gate` |
 | Devcontainer | `devcontainer_config` |
 | OS Matrix | `ci_os_matrix` |
-| Dependencies | `lockfile`, `wildcard_deps`, `advisory`, `workspace_deps` |
+| Dependencies | `lockfile`, `wildcard_deps`, `advisory`, `workspace_deps`, `jvm_locking` |
 | Meson & Ninja | `meson_build`, `meson_wrap`, `ninja` |
 | Go | `golangci_config`, `go_workspace` |
+| JVM | `jvm_wrapper`, `jvm_locking` |
 | Python build & install | `python_build_backend`, `python_install_step` |
 | CI | `ci`, `ci_workflow`, `ci_triggers`, `ci_steps`, `ci_branches`, `ci_matrix`, `ci_actions`, `ci_permissions`, `ci_concurrency`, `ci_timeout`, `ci_continue_on_error`, `ci_injection`, `ci_pull_request_target` |
-| Cross-checks | `parity`, `toolchain` |
+| Cross-checks | `parity`, `toolchain`, `jvm_wrapper` |
 | Run metadata | `suppression`, `profile`, `diff`, `discovery` |
 
 ## Profile inheritance, remediation and workspace reports
