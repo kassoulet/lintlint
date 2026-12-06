@@ -361,6 +361,106 @@ fn render(ask: &str, detail: Detail, value: Option<&toml::Value>, profile: &toml
     format!("{ask} {}", list.join(", "))
 }
 
+/// The names a detection rule lists, each as inline code.
+fn codes(items: &[String]) -> String {
+    let items: Vec<String> = items.iter().map(|item| format!("`{item}`")).collect();
+    items.join(", ")
+}
+
+/// The names as one conjunction: every marker of a `detect_all` rule must be
+/// present.
+fn and_codes(items: &[String]) -> String {
+    let codes: Vec<String> = items.iter().map(|item| format!("`{item}`")).collect();
+    match codes.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// When a scan selects the profile, from its own detection rules. A profile
+/// without any is never picked automatically: it is a base another profile
+/// extends, the ladder that rates a profile without tiers, or one a scan
+/// names.
+fn selection(name: &str, profile: &toml::Value) -> String {
+    let table = profile.as_table().expect("profile table");
+    let listed = |key: &str| -> Vec<String> {
+        table
+            .get(key)
+            .and_then(toml::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let all = listed("detect_all");
+    let any = listed("detect_any");
+    let exists = |items: &[String]| if items.len() > 1 { "exist" } else { "exists" };
+    let one_of = |items: &[String]| {
+        if items.len() > 1 {
+            format!("one of {} exists", codes(items))
+        } else {
+            format!("{} exists", codes(items))
+        }
+    };
+
+    let mut rules = Vec::new();
+    match (all.is_empty(), any.is_empty()) {
+        (true, true) => {}
+        (false, true) => rules.push(format!("{} {}", and_codes(&all), exists(&all))),
+        (true, false) => rules.push(one_of(&any)),
+        (false, false) => rules.push(format!(
+            "{} {} and {}",
+            and_codes(&all),
+            exists(&all),
+            one_of(&any)
+        )),
+    }
+    if let Some(content) = table.get("detect_content").and_then(toml::Value::as_table) {
+        for (path, needles) in content {
+            let needles: Vec<String> = needles
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(toml::Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let names = if needles.len() > 1 {
+                format!("names one of {}", codes(&needles))
+            } else {
+                format!("names {}", codes(&needles))
+            };
+            rules.push(format!("`{path}` {names}"));
+        }
+    }
+    if table
+        .get("detect_shell_scripts")
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false)
+    {
+        rules.push("the tree holds a shell script (a `#!` line naming a shell)".to_string());
+    }
+
+    if rules.is_empty() {
+        if name == crate::config::STAR_LADDER_PROFILE {
+            return "Not auto-selected: every profile that declares no tiers of \
+                    its own is rated against this ladder."
+                .to_string();
+        }
+        return "Not auto-selected: it is used through another profile's `extends` \
+                list or when a scan names it with `--profile`."
+            .to_string();
+    }
+    format!("Auto-selected when {}.", rules.join(", or "))
+}
+
 /// The Markdown page, one table per built-in profile.
 pub fn markdown() -> String {
     let config = builtin_profiles();
@@ -374,9 +474,10 @@ pub fn markdown() -> String {
     let mut page = String::from(
         "# Requirements by profile\n\n\
          Every requirement the built-in profiles declare, grouped by profile.\n\
-         Each row gives the star level the requirement belongs to, the\n\
-         configuration key, and what the check reads: the files, globs or\n\
-         fields it inspects, followed by the value this profile declares. A\n\
+         Each profile says what it is for and when a scan selects it. Each row\n\
+         gives the star level the requirement belongs to, the configuration\n\
+         key, and what the check reads: the files, globs or fields it\n\
+         inspects, followed by the value this profile declares. A\n\
          `[profiles.<name>.checks]` entry runs on every scan; a\n\
          `[profiles.<name>.stars.<N>]` entry must pass to reach level N.\n\
          Profiles in your own configuration can add or remove requirements.\n\n\
@@ -394,6 +495,7 @@ pub fn markdown() -> String {
         {
             let _ = writeln!(page, "{description}\n");
         }
+        let _ = writeln!(page, "{}\n", selection(name, profile));
         page.push_str("| Star | Name | What it checks |\n| --- | --- | --- |\n");
         for (level, key, value) in resolved(profiles, name, &mut std::collections::BTreeSet::new())
         {
@@ -409,7 +511,7 @@ pub fn markdown() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Detail, builtin_profiles, describe, markdown, render};
+    use super::{Detail, builtin_profiles, describe, markdown, render, selection};
     use std::fs;
     use std::path::Path;
 
@@ -463,6 +565,45 @@ mod tests {
             render("Named:", Detail::List, None, &profile),
             "Named: none declared."
         );
+    }
+
+    #[test]
+    fn a_section_says_when_the_profile_is_selected() {
+        let meson: toml::Value =
+            toml::from_str("detect_all = [\"meson.build\"]\ndetect_any = [\"subprojects\"]\n")
+                .unwrap();
+        assert_eq!(
+            selection("meson-cpp", &meson),
+            "Auto-selected when `meson.build` exists and `subprojects` exists."
+        );
+
+        let hybrid: toml::Value =
+            toml::from_str("detect_all = [\"pyproject.toml\", \"Cargo.toml\"]\n").unwrap();
+        assert_eq!(
+            selection("python-rs", &hybrid),
+            "Auto-selected when `pyproject.toml` and `Cargo.toml` exist."
+        );
+
+        let kotlin: toml::Value = toml::from_str(
+            "detect_any = [\"build.gradle.kts\", \"detekt.yml\"]\n\
+             detect_content = { \"build.gradle\" = [\"kotlin-dsl\"] }\n",
+        )
+        .unwrap();
+        assert_eq!(
+            selection("kotlin", &kotlin),
+            "Auto-selected when one of `build.gradle.kts`, `detekt.yml` exists, or \
+             `build.gradle` names `kotlin-dsl`."
+        );
+
+        let shell: toml::Value = toml::from_str("detect_shell_scripts = true\n").unwrap();
+        assert!(
+            selection("shell", &shell)
+                .starts_with("Auto-selected when the tree holds a shell script")
+        );
+
+        let base: toml::Value = toml::from_str("description = \"Base rules\"\n").unwrap();
+        assert!(selection("repo-hygiene", &base).starts_with("Not auto-selected"));
+        assert!(selection("star-ladder", &base).contains("rated against this ladder"));
     }
 
     #[test]

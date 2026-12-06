@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The built-in `python-rs` profile now requires CI to run `uv`, `ruff`, `ty`,
   `cargo clippy`, `cargo fmt` and `bandit`, not merely to configure them.
 - `docs/requirements.md` documents every built-in profile's requirements, one
-  table per profile with the star level, key and what the check reads (the
+  table per profile, each opened by what the profile is for and the detection
+  rules that select it, with the star level, key and what the check reads (the
   files, globs or fields it inspects) plus the profile's declared value; a test
   keeps the page in step with `src/assets/default.toml`.
 - Every executed check must be attached to a star level: a check no profile

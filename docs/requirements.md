@@ -1,9 +1,10 @@
 # Requirements by profile
 
 Every requirement the built-in profiles declare, grouped by profile.
-Each row gives the star level the requirement belongs to, the
-configuration key, and what the check reads: the files, globs or
-fields it inspects, followed by the value this profile declares. A
+Each profile says what it is for and when a scan selects it. Each row
+gives the star level the requirement belongs to, the configuration
+key, and what the check reads: the files, globs or fields it
+inspects, followed by the value this profile declares. A
 `[profiles.<name>.checks]` entry runs on every scan; a
 `[profiles.<name>.stars.<N>]` entry must pass to reach level N.
 Profiles in your own configuration can add or remove requirements.
@@ -15,6 +16,8 @@ Profiles in your own configuration can add or remove requirements.
 
 C / C++ project built and tested with CMake and CTest
 
+Auto-selected when `CMakeLists.txt` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `cmake`, `ctest` |
@@ -22,6 +25,8 @@ C / C++ project built and tested with CMake and CTest
 ## generic
 
 Fallback for repositories without a specialised profile
+
+Not auto-selected: it is used through another profile's `extends` list or when a scan names it with `--profile`.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -31,6 +36,8 @@ Fallback for repositories without a specialised profile
 ## go
 
 Go module or workspace using golangci-lint
+
+Auto-selected when one of `go.mod`, `go.work` exists.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -42,6 +49,8 @@ Go module or workspace using golangci-lint
 
 JVM project built with Gradle or Maven
 
+Auto-selected when one of `build.gradle`, `settings.gradle`, `pom.xml` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `gradle` |
@@ -51,6 +60,8 @@ JVM project built with Gradle or Maven
 
 Kotlin project using ktlint
 
+Auto-selected when one of `build.gradle.kts`, `settings.gradle.kts`, `.ktlint`, `detekt.yml` exists, or `build.gradle` names one of `org.jetbrains.kotlin.jvm`, `kotlin-dsl`, `apply plugin: 'kotlin'`, `kotlin("jvm")`.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `ktlint` |
@@ -59,6 +70,8 @@ Kotlin project using ktlint
 ## meson-cpp
 
 Native C/C++ project using Meson and Ninja
+
+Auto-selected when `meson.build` exists and one of `meson_options.txt`, `meson.options`, `subprojects` exists.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -72,6 +85,8 @@ Native C/C++ project using Meson and Ninja
 
 Hybrid Meson and Rust workspace (e.g. GStreamer plugins, Cargo subprojects)
 
+Auto-selected when `meson.build` and `Cargo.toml` exist.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `forbidden_files` | None of these paths exists under the project root: `CMakeLists.txt`, `Makefile`, `configure.ac`, `Makefile.am` |
@@ -84,6 +99,8 @@ Hybrid Meson and Rust workspace (e.g. GStreamer plugins, Cargo subprojects)
 
 Node / TypeScript package
 
+Auto-selected when `package.json` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 3 | `check_toolchain_consistency` | The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs. |
@@ -91,6 +108,8 @@ Node / TypeScript package
 ## python-fast
 
 Python project using uv + ruff + ty (fast path)
+
+Auto-selected when `pyproject.toml` exists.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -104,6 +123,8 @@ Python project using uv + ruff + ty (fast path)
 
 Legacy Python project using setup.py; migrate to pyproject.toml
 
+Auto-selected when `setup.py` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
@@ -112,6 +133,8 @@ Legacy Python project using setup.py; migrate to pyproject.toml
 ## python-meson
 
 Python package with C/C++/Rust extensions built via meson-python
+
+Auto-selected when `pyproject.toml` and `meson.build` exist.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -126,6 +149,8 @@ Python package with C/C++/Rust extensions built via meson-python
 
 Python project using uv + mypy
 
+Auto-selected when `pyproject.toml` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
@@ -137,6 +162,8 @@ Python project using uv + mypy
 ## python-rs
 
 Modern Python & Rust hybrid project profile
+
+Auto-selected when `pyproject.toml` and `Cargo.toml` exist.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -151,6 +178,8 @@ Modern Python & Rust hybrid project profile
 
 Python project using uv + black + pylint (slower path)
 
+Auto-selected when `pyproject.toml` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
@@ -163,6 +192,8 @@ Python project using uv + black + pylint (slower path)
 
 Git repository root: licence, README, .gitignore and CI
 
+Auto-selected when `.git` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
@@ -174,6 +205,8 @@ Git repository root: licence, README, .gitignore and CI
 
 OpenSSF Scorecard standards, documentation completeness, and license compliance
 
+Not auto-selected: it is used through another profile's `extends` list or when a scan names it with `--profile`.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `forbidden_files` | None of these paths exists under the project root: none declared. |
@@ -183,6 +216,8 @@ OpenSSF Scorecard standards, documentation completeness, and license compliance
 ## ruby
 
 Ruby project using Bundler and rubocop
+
+Auto-selected when one of `Gemfile`, `.rubocop.yml`, `.ruby-version` exists.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -194,6 +229,8 @@ Ruby project using Bundler and rubocop
 
 Rust crate or workspace using cargo fmt + clippy
 
+Auto-selected when `Cargo.toml` exists.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `cargo fmt`, `cargo clippy` |
@@ -204,6 +241,8 @@ Rust crate or workspace using cargo fmt + clippy
 ## sealed
 
 Sealed baseline: supply chain safety + full repo governance, rated against the Sealed tier
+
+Not auto-selected: it is used through another profile's `extends` list or when a scan names it with `--profile`.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -245,6 +284,8 @@ Sealed baseline: supply chain safety + full repo governance, rated against the S
 
 Baseline repository security and secret prevention
 
+Not auto-selected: it is used through another profile's `extends` list or when a scan names it with `--profile`.
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `detect-secrets` |
@@ -254,6 +295,8 @@ Baseline repository security and secret prevention
 
 Shell scripts checked with shellcheck
 
+Auto-selected when the tree holds a shell script (a `#!` line naming a shell).
+
 | Star | Name | What it checks |
 | --- | --- | --- |
 | 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `shellcheck` |
@@ -261,6 +304,8 @@ Shell scripts checked with shellcheck
 ## star-ladder
 
 Default star ladder for profiles that declare no tiers of their own
+
+Not auto-selected: every profile that declares no tiers of its own is rated against this ladder.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -288,6 +333,8 @@ Default star ladder for profiles that declare no tiers of their own
 ## supply-chain
 
 Strict supply chain security, vulnerability scanning, and SBOM generation
+
+Not auto-selected: it is used through another profile's `extends` list or when a scan names it with `--profile`.
 
 | Star | Name | What it checks |
 | --- | --- | --- |

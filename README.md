@@ -585,10 +585,11 @@ check reports a missing key, a non-string value or a different string.
 ## What is checked
 
 [docs/requirements.md](docs/requirements.md) lists every requirement of every
-built-in profile, one table per profile with its star level, configuration key
-and what the check reads: the files, globs or fields it inspects, followed by
-the value that profile declares. A test keeps that page in step with the
-built-in configuration.
+built-in profile, one table per profile. Each profile opens with what it is for
+and the detection rules that select it, followed by a table of its star level,
+configuration key and what the check reads: the files, globs or fields it
+inspects, plus the value that profile declares. A test keeps that page in step
+with the built-in configuration.
 
 | Check | Severity | Behaviour |
 | --- | --- | --- |
