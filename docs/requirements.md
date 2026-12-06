@@ -2,10 +2,11 @@
 
 Every requirement the built-in profiles declare, grouped by profile.
 Each row gives the star level the requirement belongs to, the
-configuration key, and what it asks for. A `[profiles.<name>.checks]`
-entry runs on every scan; a `[profiles.<name>.stars.<N>]` entry must
-pass to reach level N. Profiles in your own configuration can add or
-remove requirements.
+configuration key, and what the check reads: the files, globs or
+fields it inspects, followed by the value this profile declares. A
+`[profiles.<name>.checks]` entry runs on every scan; a
+`[profiles.<name>.stars.<N>]` entry must pass to reach level N.
+Profiles in your own configuration can add or remove requirements.
 
 <!-- Generated from src/assets/default.toml. Refresh with
 `UPDATE_REQUIREMENTS=1 cargo test requirements_page_is_current`. -->
@@ -14,284 +15,284 @@ remove requirements.
 
 C / C++ project built and tested with CMake and CTest
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `cmake`, `ctest` |
 
 ## generic
 
 Fallback for repositories without a specialised profile
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `require_git` | The project root is a git repository. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
+| 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `.gitignore` |
 
 ## go
 
 Go module or workspace using golangci-lint
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `check_toolchain_consistency` | The toolchain version agrees across configuration and CI. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `golangci-lint` |
+| 3 | `check_toolchain_consistency` | The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `go.sum` |
 
 ## jvm
 
 JVM project built with Gradle or Maven
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `check_toolchain_consistency` | The toolchain version agrees across configuration and CI. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `gradle` |
+| 3 | `check_toolchain_consistency` | The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs. |
 
 ## kotlin
 
 Kotlin project using ktlint
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `check_toolchain_consistency` | The toolchain version agrees across configuration and CI. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `ktlint` |
+| 3 | `check_toolchain_consistency` | The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs. |
 
 ## meson-cpp
 
 Native C/C++ project using Meson and Ninja
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `CMakeLists.txt`, `Makefile`, `configure.ac`, `Makefile.am` |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `cmake`, `autotools`, `make` |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `meson.build` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `meson`, `ninja`, `gitleaks` |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Cargo.lock`, `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` |
 
 ## meson-rs
 
 Hybrid Meson and Rust workspace (e.g. GStreamer plugins, Cargo subprojects)
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `CMakeLists.txt`, `Makefile`, `configure.ac`, `Makefile.am` |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `cmake`, `make` |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `meson.build` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `meson`, `ninja`, `cargo`, `cargo clippy`, `cargo fmt`, `gitleaks` |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Cargo.lock`, `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` |
 
 ## node
 
 Node / TypeScript package
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 3 | `check_toolchain_consistency` | The toolchain version agrees across configuration and CI. |
+| 3 | `check_toolchain_consistency` | The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs. |
 
 ## python-fast
 
 Python project using uv + ruff + ty (fast path)
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `forbid_wildcard_deps` | No dependency uses a wildcard version. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `black`, `mypy` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `uv`, `ruff`, `ty`, `bandit` |
+| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `uv.lock` |
 
 ## python-legacy
 
 Legacy Python project using setup.py; migrate to pyproject.toml
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `pyproject.toml` |
 
 ## python-meson
 
 Python package with C/C++/Rust extensions built via meson-python
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `forbid_wildcard_deps` | No dependency uses a wildcard version. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `setuptools`, `distutils`, `autopep8` |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `pyproject.toml`, `meson.build` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `uv`, `ruff`, `ty`, `meson`, `ninja`, `bandit`, `gitleaks` |
+| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Cargo.lock`, `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` |
 
 ## python-mypy
 
 Python project using uv + mypy
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `forbid_wildcard_deps` | No dependency uses a wildcard version. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `flake8`, `autopep8` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `uv`, `mypy`, `bandit`, `gitleaks` |
+| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `uv.lock` |
 
 ## python-rs
 
 Modern Python & Rust hybrid project profile
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `check_workspace_deps` | Workspace dependencies resolve to local members at consistent versions. |
-| 3 | `forbid_wildcard_deps` | No dependency uses a wildcard version. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `black`, `pylint`, `flake8`, `mypy`, `autopep8` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `uv`, `ruff`, `ty`, `cargo clippy`, `cargo fmt`, `bandit` |
+| 3 | `check_workspace_deps` | Every member's `Cargo.toml` uses the version from `[workspace.dependencies]`, or inherits it with `workspace = true`. |
+| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `uv.lock`, `Cargo.lock` |
 
 ## python-slow
 
 Python project using uv + black + pylint (slower path)
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `forbid_wildcard_deps` | No dependency uses a wildcard version. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `ruff`, `ty`, `flake8`, `autopep8` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `uv`, `black`, `pylint`, `bandit`, `gitleaks` |
+| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `uv.lock` |
 
 ## repo
 
 Git repository root: licence, README, .gitignore and CI
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `require_git` | The project root is a git repository. |
-| 1 | `require_license` | A recognised licence file is present. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
-| 2 | `require_ci` | At least one CI workflow or pipeline exists and parses. |
+| 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
+| 1 | `require_license` | A root `LICENSE*`, `LICENCE*`, `COPYING*` or `UNLICENSE*` file, or a `LICENSES/` directory, holds a recognised licence text (MIT, Apache-2.0, GPL, BSD, ...); the `license` and `license-files` values of `Cargo.toml`, `pyproject.toml` and `package.json` must agree with it, and the governance profiles also require `.reuse/dep5` or `SPDX-License-Identifier` headers. |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `.gitignore` |
+| 2 | `require_ci` | A pipeline exists and parses: `.github/workflows/*.yml`/`*.yaml`, `.gitlab-ci.yml` or `.circleci/config.yml`/`config.yaml`. |
 
 ## repo-hygiene
 
 OpenSSF Scorecard standards, documentation completeness, and license compliance
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `require_git` | The project root is a git repository. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: none declared. |
+| 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `README.md`, `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, `.github/dependabot.yml` |
 
 ## ruby
 
 Ruby project using Bundler and rubocop
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `check_toolchain_consistency` | The toolchain version agrees across configuration and CI. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `rubocop`, `bundler-audit` |
+| 3 | `check_toolchain_consistency` | The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Gemfile.lock` |
 
 ## rust
 
 Rust crate or workspace using cargo fmt + clippy
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `check_workspace_deps` | Workspace dependencies resolve to local members at consistent versions. |
-| 3 | `forbid_wildcard_deps` | No dependency uses a wildcard version. |
-| 3 | `require_lockfile` | A lockfile is committed. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `cargo fmt`, `cargo clippy` |
+| 3 | `check_workspace_deps` | Every member's `Cargo.toml` uses the version from `[workspace.dependencies]`, or inherits it with `workspace = true`. |
+| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
+| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Cargo.lock` |
 
 ## sealed
 
 Sealed baseline: supply chain safety + full repo governance, rated against the Sealed tier
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| — | `require_suppression_reason` | Every ignored advisory or suppression states a reason. |
-| 1 | `forbidden_files` | None of the listed files exists. |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `require_git` | The project root is a git repository. |
-| 1 | `require_license` | A recognised licence file is present. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 2 | `advisory_tools` | The listed advisory scanners run in CI or hooks. |
-| 2 | `check_ci_hook_parity` | CI runs the tools and commands the hooks run. |
-| 2 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 2 | `require_ci` | At least one CI workflow or pipeline exists and parses. |
-| 2 | `require_installed_hooks` | The named git hooks are installed and executable. |
-| 2 | `require_lockfile` | A lockfile is committed. |
-| 2 | `require_pre_commit_config` | A pre-commit, prek or `[tool.prek]` configuration exists. |
-| 2 | `require_prek` | The hook configuration is valid for prek, and nothing runs pre-commit against it. |
-| 2 | `require_suppression_reason` | Every ignored advisory or suppression states a reason. |
-| 2 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 3 | `check_ci_hook_parity` | CI runs the tools and commands the hooks run. |
-| 3 | `forbid_pull_request_target` | No workflow reads the pull request head under `pull_request_target`. |
-| 3 | `forbid_untrusted_expressions` | No workflow interpolates untrusted contexts into scripts. |
-| 3 | `forbid_wildcard_deps` | No dependency uses a wildcard version. |
-| 3 | `require_ci_permissions` | Workflows declare least-privilege `permissions`. |
-| 3 | `require_sha_pins` | Actions are pinned to a full commit SHA. |
-| 3 | `required_files` | Each listed file exists, relative to the project root. |
-| 4 | `require_matrix_dimensions` | The CI matrix covers the listed dimensions, such as `os`. |
-| 4 | `require_scorecard_ci` | OpenSSF Scorecard runs on pushes to the default branch. |
-| 4 | `required_files` | Each listed file exists, relative to the project root. |
-| 4 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 5 | `require_ci_caching` | CI caches dependencies or build output. |
-| 5 | `require_clean_gitignore` | `.gitignore` covers build artefacts and caches. |
-| 5 | `require_hermetic_builds` | Builds install from a frozen lockfile without resolving new code. |
-| 5 | `require_secret_scanning` | A secret scanner runs in hooks and CI. |
-| 5 | `require_slsa_provenance` | Build artifacts carry SLSA provenance. |
+| — | `require_suppression_reason` | Every `# lintlint-ignore: <rule> -- <reason>` annotation in a scanned file carries a non-empty reason after `--`. |
+| 1 | `forbidden_files` | None of these paths exists under the project root: none declared. |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): none declared. |
+| 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
+| 1 | `require_license` | A root `LICENSE*`, `LICENCE*`, `COPYING*` or `UNLICENSE*` file, or a `LICENSES/` directory, holds a recognised licence text (MIT, Apache-2.0, GPL, BSD, ...); the `license` and `license-files` values of `Cargo.toml`, `pyproject.toml` and `package.json` must agree with it, and the governance profiles also require `.reuse/dep5` or `SPDX-License-Identifier` headers. |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `README.md`, `.gitignore` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `cargo audit`, `cargo deny`, `gitleaks`, `syft` |
+| 2 | `advisory_tools` | Each advisory scanner runs as a command in `.github/workflows/*.yml`, `.gitlab-ci.yml`, `.circleci/config.*` or the hook configuration: `cargo audit`, `uv audit` |
+| 2 | `check_ci_hook_parity` | Every tool the hook configuration runs also runs in CI, and the reverse; hooks are compared with the commands in `.github/workflows/*.yml`, `.gitlab-ci.yml` and `.circleci/config.*`. |
+| 2 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `black`, `mypy`, `setup.py` |
+| 2 | `require_ci` | A pipeline exists and parses: `.github/workflows/*.yml`/`*.yaml`, `.gitlab-ci.yml` or `.circleci/config.yml`/`config.yaml`. |
+| 2 | `require_installed_hooks` | These hook scripts exist in the git hooks directory (honouring `core.hooksPath`), are executable and are not the stock sample: `pre-commit` |
+| 2 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Cargo.lock`, `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` |
+| 2 | `require_pre_commit_config` | One of `prek.toml`, `.pre-commit-config.yaml`, `.pre-commit-config.yml`, `[tool.prek]` in `pyproject.toml`, or `[package.metadata.prek]`/`[workspace.metadata.prek]` in `Cargo.toml` exists; the nearest repository root's configuration counts for a member. |
+| 2 | `require_prek` | The effective hook configuration parses, pins every `rev`, defines at least one hook, and no `pre-commit` runner is invoked against a prek configuration. |
+| 2 | `require_suppression_reason` | Every `# lintlint-ignore: <rule> -- <reason>` annotation in a scanned file carries a non-empty reason after `--`. |
+| 2 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `uv`, `ruff`, `ty` |
+| 3 | `check_ci_hook_parity` | Every tool the hook configuration runs also runs in CI, and the reverse; hooks are compared with the commands in `.github/workflows/*.yml`, `.gitlab-ci.yml` and `.circleci/config.*`. |
+| 3 | `forbid_pull_request_target` | No `pull_request_target` workflow reads the pull request head (`github.event.pull_request.head.*`, `github.event.issue.*`) (`.github/workflows/*.yml`). |
+| 3 | `forbid_untrusted_expressions` | No `run:` script in `.github/workflows/*.yml` interpolates `${{ github.event.pull_request.* }}` or `${{ github.event.issue.* }}`; pass them through `env`. |
+| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
+| 3 | `require_ci_permissions` | Every workflow declares `permissions`, workflow-wide or per job, without broad write scopes (`.github/workflows/*.yml`). |
+| 3 | `require_sha_pins` | Every `uses:` action and reusable workflow in `.github/workflows/*.yml` points at a full 40-character commit SHA; local `./` actions are exempt. |
+| 3 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `LICENSE`, `SECURITY.md`, `CHANGELOG.md` |
+| 4 | `require_matrix_dimensions` | One job's `strategy.matrix` defines every listed dimension, such as `os` covering ubuntu, macOS and Windows: `os` |
+| 4 | `require_scorecard_ci` | `ossf/scorecard-action` runs in a `.github/workflows/*.yml` triggered by a push to `main` or `master`. |
+| 4 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.devcontainer/devcontainer.json` |
+| 4 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `gitleaks`, `syft` |
+| 5 | `require_ci_caching` | A workflow or local action configures `actions/cache`, a `rust-cache` action or a `cache:` input. |
+| 5 | `require_clean_gitignore` | `.gitignore` (or the workspace root's) ignores the detected stack's build output: `.venv/`, `__pycache__/`, `*.pyc`, `target/`, `node_modules/`, `builddir/`, `_build/`, `subprojects/packagecache/`. |
+| 5 | `require_hermetic_builds` | A CI command installs from the lockfile with `--frozen`, `--locked`, `--frozen-lockfile`, `--no-update` or `npm ci`, in a workflow or a local action. |
+| 5 | `require_secret_scanning` | The profile's secret scanner (`gitleaks` or `trufflehog`) runs in the hook configuration and in a CI command. |
+| 5 | `require_slsa_provenance` | A `.github/workflows/*.yml` names `actions/attest-build-provenance`, `actions/attest`, `slsa-github-generator` or `attestations:`. |
 
 ## security-base
 
 Baseline repository security and secret prevention
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): `detect-secrets` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `gitleaks` |
 
 ## shell
 
 Shell scripts checked with shellcheck
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `shellcheck` |
 
 ## star-ladder
 
 Default star ladder for profiles that declare no tiers of their own
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `require_clean_gitignore` | `.gitignore` covers build artefacts and caches. |
-| 1 | `require_git` | The project root is a git repository. |
-| 1 | `require_license` | A recognised licence file is present. |
-| 1 | `required_files` | Each listed file exists, relative to the project root. |
-| 2 | `require_ci` | At least one CI workflow or pipeline exists and parses. |
-| 2 | `require_concurrency_cancel` | Non-deploy workflows cancel superseded runs. |
-| 2 | `require_job_timeouts` | Every CI job sets a timeout. |
-| 2 | `require_pre_commit_config` | A pre-commit, prek or `[tool.prek]` configuration exists. |
-| 3 | `require_ci_caching` | CI caches dependencies or build output. |
-| 3 | `require_ci_permissions` | Workflows declare least-privilege `permissions`. |
-| 3 | `require_sha_pins` | Actions are pinned to a full commit SHA. |
-| 4 | `require_license_audit` | A dependency licence audit runs in CI. |
-| 4 | `require_matrix_dimensions` | The CI matrix covers the listed dimensions, such as `os`. |
-| 4 | `require_openssf_badge` | The README shows an OpenSSF badge, or `.openssf-bp.json` records the project id. |
-| 4 | `require_osv_scanner` | `osv-scanner` covers the project in CI. |
-| 4 | `require_vulnerability_scan` | A stack-native advisory scan runs in CI or hooks. |
-| 4 | `required_files` | Each listed file exists, relative to the project root. |
-| 5 | `require_hermetic_builds` | Builds install from a frozen lockfile without resolving new code. |
-| 5 | `require_secret_scanning` | A secret scanner runs in hooks and CI. |
-| 5 | `require_slsa_provenance` | Build artifacts carry SLSA provenance. |
+| 1 | `require_clean_gitignore` | `.gitignore` (or the workspace root's) ignores the detected stack's build output: `.venv/`, `__pycache__/`, `*.pyc`, `target/`, `node_modules/`, `builddir/`, `_build/`, `subprojects/packagecache/`. |
+| 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
+| 1 | `require_license` | A root `LICENSE*`, `LICENCE*`, `COPYING*` or `UNLICENSE*` file, or a `LICENSES/` directory, holds a recognised licence text (MIT, Apache-2.0, GPL, BSD, ...); the `license` and `license-files` values of `Cargo.toml`, `pyproject.toml` and `package.json` must agree with it, and the governance profiles also require `.reuse/dep5` or `SPDX-License-Identifier` headers. |
+| 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `.gitignore` |
+| 2 | `require_ci` | A pipeline exists and parses: `.github/workflows/*.yml`/`*.yaml`, `.gitlab-ci.yml` or `.circleci/config.yml`/`config.yaml`. |
+| 2 | `require_concurrency_cancel` | Every `push` or `pull_request` workflow sets `concurrency.cancel-in-progress: true`, except deploy workflows, which must not cancel (`.github/workflows/*.yml`). |
+| 2 | `require_job_timeouts` | Every GitHub job that is not a reusable-workflow call sets `timeout-minutes` in `.github/workflows/*.yml`. |
+| 2 | `require_pre_commit_config` | One of `prek.toml`, `.pre-commit-config.yaml`, `.pre-commit-config.yml`, `[tool.prek]` in `pyproject.toml`, or `[package.metadata.prek]`/`[workspace.metadata.prek]` in `Cargo.toml` exists; the nearest repository root's configuration counts for a member. |
+| 3 | `require_ci_caching` | A workflow or local action configures `actions/cache`, a `rust-cache` action or a `cache:` input. |
+| 3 | `require_ci_permissions` | Every workflow declares `permissions`, workflow-wide or per job, without broad write scopes (`.github/workflows/*.yml`). |
+| 3 | `require_sha_pins` | Every `uses:` action and reusable workflow in `.github/workflows/*.yml` points at a full 40-character commit SHA; local `./` actions are exempt. |
+| 4 | `require_license_audit` | A licence audit command (`cargo deny`, `cargo-about`, `pip-licenses`, `license-checker`, `liccheck` or `scancode`) appears in CI or hooks. |
+| 4 | `require_matrix_dimensions` | One job's `strategy.matrix` defines every listed dimension, such as `os` covering ubuntu, macOS and Windows: `os` |
+| 4 | `require_openssf_badge` | `README.md` links a `bestpractices.coreinfrastructure.org/projects/` or `securityscorecards.dev/projects/` badge, or `.openssf-bp.json` exists. |
+| 4 | `require_osv_scanner` | `osv-scanner` is named in a scanned CI or hook file. |
+| 4 | `require_vulnerability_scan` | One of `cargo audit`, `uv audit`, `pip-audit`, `safety check`, `npm audit`, `govulncheck`, `bundler-audit`, `osv-scanner` or `dependency-review` is named in a scanned CI or hook file. |
+| 4 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md` |
+| 5 | `require_hermetic_builds` | A CI command installs from the lockfile with `--frozen`, `--locked`, `--frozen-lockfile`, `--no-update` or `npm ci`, in a workflow or a local action. |
+| 5 | `require_secret_scanning` | The profile's secret scanner (`gitleaks` or `trufflehog`) runs in the hook configuration and in a CI command. |
+| 5 | `require_slsa_provenance` | A `.github/workflows/*.yml` names `actions/attest-build-provenance`, `actions/attest`, `slsa-github-generator` or `attestations:`. |
 
 ## supply-chain
 
 Strict supply chain security, vulnerability scanning, and SBOM generation
 
-| Star | Name | What it asks for |
+| Star | Name | What it checks |
 | --- | --- | --- |
-| 1 | `forbidden_tools` | None of the listed tools is referenced in configuration. |
-| 1 | `require_git` | The project root is a git repository. |
-| 1 | `required_tools` | Each listed tool is referenced by a scanned configuration file. |
-| 2 | `require_ci` | At least one CI workflow or pipeline exists and parses. |
-| 3 | `require_sha_pins` | Actions are pinned to a full commit SHA. |
+| 1 | `forbidden_tools` | None of these tools is named in a scanned manifest, hook configuration or CI file (comments included): none declared. |
+| 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...): `cargo audit`, `cargo deny`, `gitleaks`, `syft` |
+| 2 | `require_ci` | A pipeline exists and parses: `.github/workflows/*.yml`/`*.yaml`, `.gitlab-ci.yml` or `.circleci/config.yml`/`config.yaml`. |
+| 3 | `require_sha_pins` | Every `uses:` action and reusable workflow in `.github/workflows/*.yml` points at a full 40-character commit SHA; local `./` actions are exempt. |

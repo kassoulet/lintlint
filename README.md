@@ -586,8 +586,9 @@ check reports a missing key, a non-string value or a different string.
 
 [docs/requirements.md](docs/requirements.md) lists every requirement of every
 built-in profile, one table per profile with its star level, configuration key
-and what it asks for; a test keeps that page in step with the built-in
-configuration.
+and what the check reads: the files, globs or fields it inspects, followed by
+the value that profile declares. A test keeps that page in step with the
+built-in configuration.
 
 | Check | Severity | Behaviour |
 | --- | --- | --- |

@@ -8,183 +8,242 @@
 
 use std::fmt::Write as _;
 
-/// Star level and one-line description for every requirement key a built-in
-/// profile can declare. A stars-tier criterion uses the tier's own level
-/// instead, so only `[profiles.<name>.checks]` entries read the level here.
-const REQUIREMENTS: &[(&str, Option<u8>, &str)] = &[
+/// How a requirement's declared value is shown after its description.
+#[derive(Clone, Copy)]
+enum Detail {
+    /// A switch: there is no declared value to show.
+    None,
+    /// The declared list names the files, tools or dimensions the check reads.
+    List,
+    /// The profile's `dependencies.lockfiles`, or the names a scan discovers.
+    Lockfiles,
+}
+
+/// One declared requirement: its star level, configuration key, and the value
+/// the profile gives it.
+type Declared = (Option<u8>, String, Option<toml::Value>);
+
+/// Star level, what the check reads and how its value is shown, for every
+/// requirement key a built-in profile can declare. A stars-tier criterion uses
+/// the tier's own level instead, so only `[profiles.<name>.checks]` entries
+/// read the level here.
+///
+/// The third field names the files, globs or fields the check inspects, so the
+/// page says what is actually verified rather than restating the key. A
+/// description that ends with `:` is followed by the value the profile
+/// declares, such as the files `required_files` asks for.
+const REQUIREMENTS: &[(&str, Option<u8>, &str, Detail)] = &[
     (
         "require_git",
         Some(1),
-        "The project root is a git repository.",
+        "The project root, or an ancestor, holds a `.git` directory or a linked worktree file.",
+        Detail::None,
     ),
     (
         "require_pre_commit_config",
         Some(2),
-        "A pre-commit, prek or `[tool.prek]` configuration exists.",
+        "One of `prek.toml`, `.pre-commit-config.yaml`, `.pre-commit-config.yml`, `[tool.prek]` in `pyproject.toml`, or `[package.metadata.prek]`/`[workspace.metadata.prek]` in `Cargo.toml` exists; the nearest repository root's configuration counts for a member.",
+        Detail::None,
     ),
     (
         "require_prek",
         Some(2),
-        "The hook configuration is valid for prek, and nothing runs pre-commit against it.",
+        "The effective hook configuration parses, pins every `rev`, defines at least one hook, and no `pre-commit` runner is invoked against a prek configuration.",
+        Detail::None,
     ),
     (
         "require_installed_hooks",
         Some(2),
-        "The named git hooks are installed and executable.",
+        "These hook scripts exist in the git hooks directory (honouring `core.hooksPath`), are executable and are not the stock sample:",
+        Detail::List,
     ),
     (
         "require_ci",
         Some(2),
-        "At least one CI workflow or pipeline exists and parses.",
+        "A pipeline exists and parses: `.github/workflows/*.yml`/`*.yaml`, `.gitlab-ci.yml` or `.circleci/config.yml`/`config.yaml`.",
+        Detail::None,
     ),
     (
         "required_tools",
         Some(1),
-        "Each listed tool is referenced by a scanned configuration file.",
+        "Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...):",
+        Detail::List,
     ),
     (
         "forbidden_tools",
         Some(1),
-        "None of the listed tools is referenced in configuration.",
+        "None of these tools is named in a scanned manifest, hook configuration or CI file (comments included):",
+        Detail::List,
     ),
     (
         "required_files",
         Some(1),
-        "Each listed file exists, relative to the project root.",
+        "These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image):",
+        Detail::List,
     ),
     (
         "forbidden_files",
         Some(1),
-        "None of the listed files exists.",
+        "None of these paths exists under the project root:",
+        Detail::List,
     ),
     (
         "require_license",
         Some(1),
-        "A recognised licence file is present.",
+        "A root `LICENSE*`, `LICENCE*`, `COPYING*` or `UNLICENSE*` file, or a `LICENSES/` directory, holds a recognised licence text (MIT, Apache-2.0, GPL, BSD, ...); the `license` and `license-files` values of `Cargo.toml`, `pyproject.toml` and `package.json` must agree with it, and the governance profiles also require `.reuse/dep5` or `SPDX-License-Identifier` headers.",
+        Detail::None,
     ),
     (
         "require_clean_gitignore",
         Some(1),
-        "`.gitignore` covers build artefacts and caches.",
+        "`.gitignore` (or the workspace root's) ignores the detected stack's build output: `.venv/`, `__pycache__/`, `*.pyc`, `target/`, `node_modules/`, `builddir/`, `_build/`, `subprojects/packagecache/`.",
+        Detail::None,
     ),
     (
         "check_ci_hook_parity",
         Some(3),
-        "CI runs the tools and commands the hooks run.",
+        "Every tool the hook configuration runs also runs in CI, and the reverse; hooks are compared with the commands in `.github/workflows/*.yml`, `.gitlab-ci.yml` and `.circleci/config.*`.",
+        Detail::None,
     ),
     (
         "check_toolchain_consistency",
         Some(3),
-        "The toolchain version agrees across configuration and CI.",
+        "The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs.",
+        Detail::None,
     ),
     (
         "check_workspace_deps",
         Some(3),
-        "Workspace dependencies resolve to local members at consistent versions.",
+        "Every member's `Cargo.toml` uses the version from `[workspace.dependencies]`, or inherits it with `workspace = true`.",
+        Detail::None,
     ),
     (
         "forbid_wildcard_deps",
         Some(3),
-        "No dependency uses a wildcard version.",
+        "`Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version.",
+        Detail::None,
     ),
     (
         "advisory_tools",
         Some(4),
-        "The listed advisory scanners run in CI or hooks.",
+        "Each advisory scanner runs as a command in `.github/workflows/*.yml`, `.gitlab-ci.yml`, `.circleci/config.*` or the hook configuration:",
+        Detail::List,
     ),
-    ("require_lockfile", Some(3), "A lockfile is committed."),
+    (
+        "require_lockfile",
+        Some(3),
+        "A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named:",
+        Detail::Lockfiles,
+    ),
     (
         "require_job_timeouts",
         Some(2),
-        "Every CI job sets a timeout.",
+        "Every GitHub job that is not a reusable-workflow call sets `timeout-minutes` in `.github/workflows/*.yml`.",
+        Detail::None,
     ),
     (
         "require_concurrency_cancel",
         Some(2),
-        "Non-deploy workflows cancel superseded runs.",
+        "Every `push` or `pull_request` workflow sets `concurrency.cancel-in-progress: true`, except deploy workflows, which must not cancel (`.github/workflows/*.yml`).",
+        Detail::None,
     ),
     (
         "require_ci_permissions",
         Some(3),
-        "Workflows declare least-privilege `permissions`.",
+        "Every workflow declares `permissions`, workflow-wide or per job, without broad write scopes (`.github/workflows/*.yml`).",
+        Detail::None,
     ),
     (
         "forbid_pull_request_target",
         Some(3),
-        "No workflow reads the pull request head under `pull_request_target`.",
+        "No `pull_request_target` workflow reads the pull request head (`github.event.pull_request.head.*`, `github.event.issue.*`) (`.github/workflows/*.yml`).",
+        Detail::None,
     ),
     (
         "forbid_untrusted_expressions",
         Some(3),
-        "No workflow interpolates untrusted contexts into scripts.",
+        "No `run:` script in `.github/workflows/*.yml` interpolates `${{ github.event.pull_request.* }}` or `${{ github.event.issue.* }}`; pass them through `env`.",
+        Detail::None,
     ),
     (
         "require_ci_caching",
         Some(3),
-        "CI caches dependencies or build output.",
+        "A workflow or local action configures `actions/cache`, a `rust-cache` action or a `cache:` input.",
+        Detail::None,
     ),
     (
         "require_sha_pins",
         Some(3),
-        "Actions are pinned to a full commit SHA.",
+        "Every `uses:` action and reusable workflow in `.github/workflows/*.yml` points at a full 40-character commit SHA; local `./` actions are exempt.",
+        Detail::None,
     ),
     (
         "require_scorecard_ci",
         Some(4),
-        "OpenSSF Scorecard runs on pushes to the default branch.",
+        "`ossf/scorecard-action` runs in a `.github/workflows/*.yml` triggered by a push to `main` or `master`.",
+        Detail::None,
     ),
     (
         "require_matrix_dimensions",
         Some(4),
-        "The CI matrix covers the listed dimensions, such as `os`.",
+        "One job's `strategy.matrix` defines every listed dimension, such as `os` covering ubuntu, macOS and Windows:",
+        Detail::List,
     ),
     (
         "require_license_audit",
         Some(4),
-        "A dependency licence audit runs in CI.",
+        "A licence audit command (`cargo deny`, `cargo-about`, `pip-licenses`, `license-checker`, `liccheck` or `scancode`) appears in CI or hooks.",
+        Detail::None,
     ),
     (
         "require_vulnerability_scan",
         Some(4),
-        "A stack-native advisory scan runs in CI or hooks.",
+        "One of `cargo audit`, `uv audit`, `pip-audit`, `safety check`, `npm audit`, `govulncheck`, `bundler-audit`, `osv-scanner` or `dependency-review` is named in a scanned CI or hook file.",
+        Detail::None,
     ),
     (
         "require_osv_scanner",
         Some(4),
-        "`osv-scanner` covers the project in CI.",
+        "`osv-scanner` is named in a scanned CI or hook file.",
+        Detail::None,
     ),
     (
         "require_openssf_badge",
         Some(4),
-        "The README shows an OpenSSF badge, or `.openssf-bp.json` records the project id.",
+        "`README.md` links a `bestpractices.coreinfrastructure.org/projects/` or `securityscorecards.dev/projects/` badge, or `.openssf-bp.json` exists.",
+        Detail::None,
     ),
     (
         "require_slsa_provenance",
         Some(5),
-        "Build artifacts carry SLSA provenance.",
+        "A `.github/workflows/*.yml` names `actions/attest-build-provenance`, `actions/attest`, `slsa-github-generator` or `attestations:`.",
+        Detail::None,
     ),
     (
         "require_secret_scanning",
         Some(5),
-        "A secret scanner runs in hooks and CI.",
+        "The profile's secret scanner (`gitleaks` or `trufflehog`) runs in the hook configuration and in a CI command.",
+        Detail::None,
     ),
     (
         "require_hermetic_builds",
         Some(5),
-        "Builds install from a frozen lockfile without resolving new code.",
+        "A CI command installs from the lockfile with `--frozen`, `--locked`, `--frozen-lockfile`, `--no-update` or `npm ci`, in a workflow or a local action.",
+        Detail::None,
     ),
     (
         "require_suppression_reason",
         None,
-        "Every ignored advisory or suppression states a reason.",
+        "Every `# lintlint-ignore: <rule> -- <reason>` annotation in a scanned file carries a non-empty reason after `--`.",
+        Detail::None,
     ),
 ];
 
-fn describe(key: &str) -> Option<(Option<u8>, &'static str)> {
+fn describe(key: &str) -> Option<(Option<u8>, &'static str, Detail)> {
     REQUIREMENTS
         .iter()
-        .find(|(name, _, _)| *name == key)
-        .map(|(_, level, summary)| (*level, *summary))
+        .find(|(name, _, _, _)| *name == key)
+        .map(|(_, level, ask, detail)| (*level, *ask, *detail))
 }
 
 fn builtin_profiles() -> toml::Value {
@@ -193,13 +252,13 @@ fn builtin_profiles() -> toml::Value {
 
 /// Requirement keys a built-in profile declares, with the level it declares
 /// them at: the mapped level for a `checks` entry, the tier for a `stars` one.
-fn declared(profile: &toml::Value) -> Vec<(Option<u8>, String)> {
+fn declared(profile: &toml::Value) -> Vec<Declared> {
     let profile = profile.as_table().expect("profile table");
     let mut rows = Vec::new();
     if let Some(checks) = profile.get("checks").and_then(toml::Value::as_table) {
-        for key in checks.keys() {
-            let level = describe(key).map(|(level, _)| level).unwrap_or(None);
-            rows.push((level, key.clone()));
+        for (key, value) in checks {
+            let level = describe(key).map(|(level, _, _)| level).unwrap_or(None);
+            rows.push((level, key.clone(), Some(value.clone())));
         }
     }
     if let Some(stars) = profile.get("stars").and_then(toml::Value::as_table) {
@@ -210,8 +269,8 @@ fn declared(profile: &toml::Value) -> Vec<(Option<u8>, String)> {
             let Some(criteria) = criteria.as_table() else {
                 continue;
             };
-            for key in criteria.keys() {
-                rows.push((Some(level), key.clone()));
+            for (key, value) in criteria {
+                rows.push((Some(level), key.clone(), Some(value.clone())));
             }
         }
     }
@@ -225,7 +284,7 @@ fn resolved(
     profiles: &toml::map::Map<String, toml::Value>,
     name: &str,
     seen: &mut std::collections::BTreeSet<String>,
-) -> Vec<(Option<u8>, String)> {
+) -> Vec<Declared> {
     if !seen.insert(name.to_string()) {
         return Vec::new();
     }
@@ -239,8 +298,67 @@ fn resolved(
         }
     }
     rows.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
-    rows.dedup();
+    // The profile's own rows come first, so an override keeps the value it
+    // declares while the inherited declaration is dropped.
+    rows.dedup_by(|left, right| left.0 == right.0 && left.1 == right.1);
     rows
+}
+
+/// The strings a declared value holds, or nothing when it is a switch.
+fn strings(value: Option<&toml::Value>) -> Vec<String> {
+    value
+        .and_then(toml::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The lockfile names the profile accepts, or the ones a scan discovers from
+/// the manifests when the profile names none.
+fn lockfiles(profile: &toml::Value) -> Vec<String> {
+    let declared = strings(
+        profile
+            .get("dependencies")
+            .and_then(|dependencies| dependencies.get("lockfiles")),
+    );
+    if declared.is_empty() {
+        [
+            "Cargo.lock",
+            "uv.lock",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+        ]
+        .map(str::to_string)
+        .to_vec()
+    } else {
+        declared
+    }
+}
+
+/// The description with the profile's declared value appended, so a row names
+/// the files or tools its check actually reads.
+fn render(ask: &str, detail: Detail, value: Option<&toml::Value>, profile: &toml::Value) -> String {
+    let declared = match detail {
+        Detail::None => return ask.to_string(),
+        Detail::List => strings(value),
+        Detail::Lockfiles => lockfiles(profile),
+    };
+    if declared.is_empty() {
+        // An explicit empty list declares nothing, which is still worth
+        // saying: the check cannot report anything.
+        return match ask.strip_suffix(':') {
+            Some(stem) => format!("{stem}: none declared."),
+            None => ask.to_string(),
+        };
+    }
+    let list: Vec<String> = declared.iter().map(|item| format!("`{item}`")).collect();
+    format!("{ask} {}", list.join(", "))
 }
 
 /// The Markdown page, one table per built-in profile.
@@ -257,10 +375,11 @@ pub fn markdown() -> String {
         "# Requirements by profile\n\n\
          Every requirement the built-in profiles declare, grouped by profile.\n\
          Each row gives the star level the requirement belongs to, the\n\
-         configuration key, and what it asks for. A `[profiles.<name>.checks]`\n\
-         entry runs on every scan; a `[profiles.<name>.stars.<N>]` entry must\n\
-         pass to reach level N. Profiles in your own configuration can add or\n\
-         remove requirements.\n\n\
+         configuration key, and what the check reads: the files, globs or\n\
+         fields it inspects, followed by the value this profile declares. A\n\
+         `[profiles.<name>.checks]` entry runs on every scan; a\n\
+         `[profiles.<name>.stars.<N>]` entry must pass to reach level N.\n\
+         Profiles in your own configuration can add or remove requirements.\n\n\
          <!-- Generated from src/assets/default.toml. Refresh with\n\
          `UPDATE_REQUIREMENTS=1 cargo test requirements_page_is_current`. -->\n",
     );
@@ -275,11 +394,14 @@ pub fn markdown() -> String {
         {
             let _ = writeln!(page, "{description}\n");
         }
-        page.push_str("| Star | Name | What it asks for |\n| --- | --- | --- |\n");
-        for (level, key) in resolved(profiles, name, &mut std::collections::BTreeSet::new()) {
-            let (_, summary) = describe(&key).unwrap_or((None, "No description yet."));
+        page.push_str("| Star | Name | What it checks |\n| --- | --- | --- |\n");
+        for (level, key, value) in resolved(profiles, name, &mut std::collections::BTreeSet::new())
+        {
+            let (_, ask, detail) =
+                describe(&key).unwrap_or((None, "No description yet.", Detail::None));
+            let description = render(ask, detail, value.as_ref(), profile);
             let level = level.map_or_else(|| "—".to_string(), |level| level.to_string());
-            let _ = writeln!(page, "| {level} | `{key}` | {summary} |");
+            let _ = writeln!(page, "| {level} | `{key}` | {description} |");
         }
     }
     page
@@ -287,7 +409,7 @@ pub fn markdown() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{builtin_profiles, describe, markdown};
+    use super::{Detail, builtin_profiles, describe, markdown, render};
     use std::fs;
     use std::path::Path;
 
@@ -315,6 +437,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_row_names_the_value_the_profile_declares() {
+        let profile: toml::Value = toml::from_str(
+            "[checks]\nrequired_tools = [\"uv\", \"ruff\"]\n[dependencies]\nlockfiles = [\"uv.lock\"]\n",
+        )
+        .unwrap();
+        let tools = profile
+            .get("checks")
+            .and_then(|checks| checks.get("required_tools"));
+
+        assert_eq!(
+            render("Named:", Detail::List, tools, &profile),
+            "Named: `uv`, `ruff`"
+        );
+        assert_eq!(
+            render("Locked:", Detail::Lockfiles, None, &profile),
+            "Locked: `uv.lock`"
+        );
+        // A switch has no value to show.
+        assert_eq!(render("Enabled.", Detail::None, None, &profile), "Enabled.");
+        assert_eq!(
+            render("Named:", Detail::List, None, &profile),
+            "Named: none declared."
+        );
     }
 
     #[test]
