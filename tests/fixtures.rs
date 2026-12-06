@@ -2226,6 +2226,79 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
 }
 
 #[test]
+fn badge_flag_writes_the_readme_flavour_it_finds() {
+    let dir = fixture("badge_formats");
+    let rst_path = dir.path().join("docs-rst").join("README.rst");
+    let adoc_path = dir.path().join("docs-adoc").join("README.adoc");
+
+    // A dry run prints both snippets and leaves the READMEs untouched.
+    let output = run(&["scan", ".", "--badge", "--dry-run"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+    assert!(
+        stderr.contains(".. image:: https://img.shields.io/"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("image:https://img.shields.io/"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("dry run: 2 badge(s) planned, no files were changed"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        !fs::read_to_string(&rst_path)
+            .unwrap()
+            .contains("img.shields.io")
+    );
+    assert!(
+        !fs::read_to_string(&adoc_path)
+            .unwrap()
+            .contains("img.shields.io")
+    );
+
+    let output = run(&["scan", ".", "--badge"], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+
+    let rst = fs::read_to_string(&rst_path).unwrap();
+    assert!(
+        rst.starts_with(
+            "alpha\n=====\n\n.. image:: https://img.shields.io/static/v1?label=lintlint"
+        ),
+        "{rst}"
+    );
+    assert!(
+        rst.contains(
+            "\n   :target: https://github.com/lintlint/lintlint\n   :alt: lintlint star rating\n"
+        ),
+        "{rst}"
+    );
+
+    let adoc = fs::read_to_string(&adoc_path).unwrap();
+    assert!(
+        adoc.starts_with("= beta\n:toc:\n\nimage:https://img.shields.io/static/v1?label=lintlint"),
+        "{adoc}"
+    );
+    assert!(
+        adoc.contains("[lintlint star rating,link=https://github.com/lintlint/lintlint]"),
+        "{adoc}"
+    );
+
+    // A second run refreshes each directive instead of stacking another.
+    run(&["scan", ".", "--badge"], dir.path());
+    let rst = fs::read_to_string(&rst_path).unwrap();
+    assert_eq!(rst.matches(".. image::").count(), 1, "{rst}");
+    assert_eq!(rst.matches(":target:").count(), 1, "{rst}");
+    let adoc = fs::read_to_string(&adoc_path).unwrap();
+    assert_eq!(
+        adoc.matches("image:https://img.shields.io").count(),
+        1,
+        "{adoc}"
+    );
+}
+
+#[test]
 fn category_workspace_skips_ci_findings() {
     let dir = fixture("category_workspace");
 

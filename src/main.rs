@@ -133,9 +133,28 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
     }
 
     if args.badge {
-        let written = badge::write(&report)?;
-        if args.verbose {
-            eprintln!("badge: {written} README file(s) updated");
+        let planned = badge::plan(&report);
+        if args.dry_run {
+            // Keep stdout the report and show the snippets a dry run would
+            // write, together with the file they belong in.
+            for target in &planned {
+                eprintln!("# {}", target.path.display());
+                for line in target.lines() {
+                    eprintln!("{line}");
+                }
+                eprintln!();
+            }
+            if !planned.is_empty() {
+                eprintln!(
+                    "dry run: {} badge(s) planned, no files were changed",
+                    planned.len()
+                );
+            }
+        } else {
+            let written = badge::apply(&planned)?;
+            if args.verbose {
+                eprintln!("badge: {written} README file(s) updated");
+            }
         }
     }
 

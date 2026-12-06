@@ -113,7 +113,7 @@ pub struct ScanArgs {
     #[arg(long)]
     pub fix: bool,
 
-    /// Preview the planned fixes without writing anything
+    /// Preview the planned fixes and badges without writing anything
     #[arg(long)]
     pub dry_run: bool,
 
@@ -129,7 +129,8 @@ pub struct ScanArgs {
     #[arg(long, value_name = "PATH")]
     pub html: Option<PathBuf>,
 
-    /// Add a shields.io star rating badge to each project's README.md
+    /// Add a shields.io star rating badge to each project's README (Markdown,
+    /// reStructuredText or AsciiDoc); with --dry-run, print it instead
     #[arg(long)]
     pub badge: bool,
 

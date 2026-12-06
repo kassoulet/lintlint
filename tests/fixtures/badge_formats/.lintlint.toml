@@ -1,0 +1,7 @@
+[profiles.docs]
+description = "Documented projects on a one-level ladder"
+detect_any = ["README.rst", "README.adoc"]
+default_star_target = 1
+
+[profiles.docs.stars.1]
+require_license = true

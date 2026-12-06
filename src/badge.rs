@@ -1,10 +1,11 @@
 //! `--badge`: put a shields.io star rating badge into each project README.
 //!
 //! The badge is a plain static shields.io URL, so a README gains no workflow,
-//! service or generated image: the rating is encoded in the link.
+//! service or generated image: the rating is encoded in the link. Markdown,
+//! reStructuredText and AsciiDoc each get their own image syntax.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::Result;
 use crate::report::{StarReport, WorkspaceReport};
@@ -17,6 +18,37 @@ const ENDPOINT: &str = "https://img.shields.io/static/v1?label=lintlint";
 /// A line that already holds a lintlint badge, so a rerun updates it instead
 /// of adding a second one.
 const MARKER: &str = "img.shields.io/static/v1?label=lintlint";
+
+const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+
+/// The README files a badge can go into, most common first.
+const README_FILES: [(&str, Format); 3] = [
+    ("README.md", Format::Markdown),
+    ("README.rst", Format::Rst),
+    ("README.adoc", Format::AsciiDoc),
+];
+
+/// The README syntax the badge is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Markdown,
+    Rst,
+    AsciiDoc,
+}
+
+/// A badge planned for one project README.
+pub struct Planned {
+    pub path: PathBuf,
+    format: Format,
+    lines: Vec<String>,
+}
+
+impl Planned {
+    /// The badge block, one line per entry.
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+}
 
 /// The shields colour that matches the achieved tier.
 fn color(achieved: u8) -> &'static str {
@@ -55,7 +87,7 @@ fn encode(value: &str) -> String {
 }
 
 /// The shields.io URL for a rating.
-pub fn badge_url(stars: &StarReport) -> String {
+fn badge_url(stars: &StarReport) -> String {
     format!(
         "{ENDPOINT}&message={}&color={}",
         encode(&message(stars)),
@@ -63,19 +95,103 @@ pub fn badge_url(stars: &StarReport) -> String {
     )
 }
 
-/// The badge as a Markdown image linking to the project, ready for a README.
-pub fn markdown(stars: &StarReport) -> String {
-    format!(
-        "[![lintlint star rating]({})]({})",
-        badge_url(stars),
-        env!("CARGO_PKG_REPOSITORY")
-    )
+impl Format {
+    /// The badge markup for this README syntax.
+    fn badge(self, stars: &StarReport) -> Vec<String> {
+        let url = badge_url(stars);
+        match self {
+            Self::Markdown => vec![format!("[![lintlint star rating]({url})]({REPOSITORY})")],
+            Self::Rst => vec![
+                format!(".. image:: {url}"),
+                format!("   :target: {REPOSITORY}"),
+                "   :alt: lintlint star rating".to_string(),
+            ],
+            Self::AsciiDoc => vec![format!(
+                "image:{url}[lintlint star rating,link={REPOSITORY}]"
+            )],
+        }
+    }
+
+    /// How many lines an existing badge occupies starting at `index`.
+    fn badge_len(self, lines: &[String], index: usize) -> usize {
+        match self {
+            // An reStructuredText image carries its target and alt text on
+            // indented option lines, and replacing only the first would leave
+            // the old ones behind.
+            Self::Rst => {
+                1 + lines[index + 1..]
+                    .iter()
+                    .take_while(|line| is_rst_option(line))
+                    .count()
+            }
+            _ => 1,
+        }
+    }
+
+    /// The index just past the document title, where a badge belongs.
+    fn title_end(self, lines: &[String]) -> usize {
+        match self {
+            Self::Markdown => lines
+                .iter()
+                .position(|line| line.starts_with("# "))
+                .map(|index| index + 1)
+                .unwrap_or(0),
+            Self::Rst => rst_title_end(lines),
+            Self::AsciiDoc => asciidoc_title_end(lines),
+        }
+    }
 }
 
-/// Put `badge` into `readme`, after its first H1 when it has one and at the
-/// top otherwise. An existing lintlint badge is replaced in place, so a rerun
-/// refreshes the rating instead of stacking badges.
-pub fn insert(readme: &str, badge: &str) -> String {
+fn is_rst_option(line: &str) -> bool {
+    line.starts_with([' ', '\t']) && line.trim_start().starts_with(':')
+}
+
+/// A reStructuredText title is a line underlined with a punctuation run of at
+/// least its own length; an overline repeats the run above it.
+fn rst_title_end(lines: &[String]) -> usize {
+    for (index, line) in lines.iter().enumerate().skip(1) {
+        if is_rst_underline(line) && !lines[index - 1].trim().is_empty() {
+            return index + 1;
+        }
+    }
+    0
+}
+
+fn is_rst_underline(line: &str) -> bool {
+    let trimmed = line.trim_end();
+    let mut characters = trimmed.chars();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+    matches!(
+        first,
+        '=' | '-' | '~' | '^' | '"' | '\'' | '`' | '#' | '*' | '+'
+    ) && trimmed.len() >= 3
+        && characters.all(|character| character == first)
+}
+
+/// An AsciiDoc document title starts with `= `; its attribute entries belong
+/// to the same header block and keep the badge below them.
+fn asciidoc_title_end(lines: &[String]) -> usize {
+    let Some(title) = lines.iter().position(|line| line.starts_with("= ")) else {
+        return 0;
+    };
+    let attributes = lines[title + 1..]
+        .iter()
+        .take_while(|line| is_asciidoc_attribute(line))
+        .count();
+    title + 1 + attributes
+}
+
+fn is_asciidoc_attribute(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with(':') && trimmed.len() > 1 && trimmed[1..].contains(':')
+}
+
+/// Put the badge into `readme`, after its title and at the top when it has
+/// none. An existing lintlint badge is replaced in place, so a rerun refreshes
+/// the rating instead of stacking badges.
+fn insert(readme: &str, badge: &[String], format: Format) -> String {
     let newline = if readme.contains("\r\n") {
         "\r\n"
     } else {
@@ -91,18 +207,13 @@ pub fn insert(readme: &str, badge: &str) -> String {
             .collect()
     };
 
-    if let Some(line) = lines.iter_mut().find(|line| line.contains(MARKER)) {
-        *line = badge.to_string();
+    if let Some(index) = lines.iter().position(|line| line.contains(MARKER)) {
+        let end = index + format.badge_len(&lines, index);
+        lines.splice(index..end, badge.iter().cloned());
         return finish(lines, newline, trailing);
     }
 
-    // The first level-one heading is the title a badge belongs under; a
-    // README without one gets the badge first.
-    let content = lines
-        .iter()
-        .position(|line| line.starts_with("# "))
-        .map(|index| index + 1)
-        .unwrap_or(0);
+    let content = format.title_end(&lines);
     let rest: Vec<String> = lines
         .drain(content..)
         .skip_while(|line| line.is_empty())
@@ -111,7 +222,7 @@ pub fn insert(readme: &str, badge: &str) -> String {
     if !out.is_empty() {
         out.push(String::new());
     }
-    out.push(badge.to_string());
+    out.extend(badge.iter().cloned());
     if !rest.is_empty() {
         out.push(String::new());
         out.extend(rest);
@@ -127,22 +238,37 @@ fn finish(lines: Vec<String>, newline: &str, trailing: bool) -> String {
     out
 }
 
-/// Write a badge into every rated project's `README.md`, returning how many
-/// files changed.
-pub fn write(report: &WorkspaceReport) -> Result<usize> {
-    let mut written = 0;
+/// The badge to write into each rated project, choosing the first README that
+/// exists. A project without a README, or without a rating, is left alone.
+pub fn plan(report: &WorkspaceReport) -> Vec<Planned> {
+    let mut planned = Vec::new();
     for project in &report.projects {
         let Some(stars) = &project.stars else {
             continue;
         };
-        let path = Path::new(&project.root).join("README.md");
-        if !path.is_file() {
-            continue;
+        for (name, format) in README_FILES {
+            let path = Path::new(&project.root).join(name);
+            if path.is_file() {
+                planned.push(Planned {
+                    path,
+                    format,
+                    lines: format.badge(stars),
+                });
+                break;
+            }
         }
-        let readme = fs::read_to_string(&path)?;
-        let updated = insert(&readme, &markdown(stars));
+    }
+    planned
+}
+
+/// Write the planned badges, returning how many files changed.
+pub fn apply(planned: &[Planned]) -> Result<usize> {
+    let mut written = 0;
+    for target in planned {
+        let readme = fs::read_to_string(&target.path)?;
+        let updated = insert(&readme, &target.lines, target.format);
         if updated != readme {
-            fs::write(&path, updated)?;
+            fs::write(&target.path, updated)?;
             written += 1;
         }
     }
@@ -151,7 +277,7 @@ pub fn write(report: &WorkspaceReport) -> Result<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{badge_url, insert, markdown};
+    use super::{Format, badge_url, insert};
     use crate::report::StarReport;
     use crate::stars::tier_name;
 
@@ -163,6 +289,14 @@ mod tests {
             target_name: "Sealed".to_string(),
             blockers: Vec::new(),
         }
+    }
+
+    fn markdown(stars: &StarReport) -> String {
+        Format::Markdown.badge(stars).join("\n")
+    }
+
+    fn line(text: &str) -> Vec<String> {
+        vec![text.to_string()]
     }
 
     #[test]
@@ -187,20 +321,28 @@ mod tests {
     #[test]
     fn insert_puts_the_badge_after_the_first_heading() {
         assert_eq!(
-            insert("# alpha\n\nReaches the second star level.\n", "BADGE"),
+            insert(
+                "# alpha\n\nReaches the second star level.\n",
+                &line("BADGE"),
+                Format::Markdown
+            ),
             "# alpha\n\nBADGE\n\nReaches the second star level.\n"
         );
         // A README with no title still gets the badge, at the top.
         assert_eq!(
-            insert("Just some text.\n", "BADGE"),
+            insert("Just some text.\n", &line("BADGE"), Format::Markdown),
             "BADGE\n\nJust some text.\n"
         );
     }
 
     #[test]
     fn insert_replaces_an_existing_badge_in_place() {
-        let first = insert("# alpha\n\nBody\n", &markdown(&stars(1)));
-        let second = insert(&first, &markdown(&stars(2)));
+        let first = insert(
+            "# alpha\n\nBody\n",
+            &line(&markdown(&stars(1))),
+            Format::Markdown,
+        );
+        let second = insert(&first, &line(&markdown(&stars(2))), Format::Markdown);
         assert_eq!(second.matches("lintlint star rating").count(), 1);
         assert!(second.contains("2%2F5%20Wired"), "{second}");
         assert!(second.starts_with("# alpha\n\n[![lintlint star rating]"));
@@ -209,8 +351,71 @@ mod tests {
     #[test]
     fn insert_keeps_windows_line_endings() {
         assert_eq!(
-            insert("# alpha\r\n\r\nBody\r\n", "BADGE"),
+            insert("# alpha\r\n\r\nBody\r\n", &line("BADGE"), Format::Markdown),
             "# alpha\r\n\r\nBADGE\r\n\r\nBody\r\n"
         );
+    }
+
+    #[test]
+    fn rst_badge_follows_the_title_and_replaces_its_whole_directive() {
+        let first = insert(
+            "alpha\n=====\n\nBody.\n",
+            &Format::Rst.badge(&stars(2)),
+            Format::Rst,
+        );
+        assert!(
+            first.starts_with(
+                "alpha\n=====\n\n.. image:: https://img.shields.io/static/v1?label=lintlint"
+            ),
+            "{first}"
+        );
+        assert!(
+            first.contains(
+                "\n   :target: https://github.com/lintlint/lintlint\n   :alt: lintlint star rating\n"
+            ),
+            "{first}"
+        );
+
+        let second = insert(&first, &Format::Rst.badge(&stars(3)), Format::Rst);
+        assert_eq!(second.matches(".. image::").count(), 1, "{second}");
+        assert_eq!(second.matches(":target:").count(), 1, "{second}");
+        assert!(second.contains("3%2F5%20Hardened"), "{second}");
+    }
+
+    #[test]
+    fn rst_badge_goes_after_an_overlined_title() {
+        let badge = Format::Rst.badge(&stars(1));
+        let readme = insert("=====\nTitle\n=====\n\nBody.\n", &badge, Format::Rst);
+        assert!(
+            readme.starts_with("=====\nTitle\n=====\n\n.. image:: https://img.shields.io/"),
+            "{readme}"
+        );
+    }
+
+    #[test]
+    fn asciidoc_badge_follows_the_title_and_its_attributes() {
+        let first = insert(
+            "= beta\n:toc:\n\nBody.\n",
+            &Format::AsciiDoc.badge(&stars(1)),
+            Format::AsciiDoc,
+        );
+        assert!(
+            first.starts_with(
+                "= beta\n:toc:\n\nimage:https://img.shields.io/static/v1?label=lintlint"
+            ),
+            "{first}"
+        );
+        assert!(
+            first.contains("[lintlint star rating,link=https://github.com/lintlint/lintlint]"),
+            "{first}"
+        );
+
+        let second = insert(&first, &Format::AsciiDoc.badge(&stars(2)), Format::AsciiDoc);
+        assert_eq!(
+            second.matches("image:https://img.shields.io").count(),
+            1,
+            "{second}"
+        );
+        assert!(second.contains("2%2F5%20Wired"), "{second}");
     }
 }

@@ -1,5 +1,6 @@
 # lintlint
 
+[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%85%205%2F5%20Sealed&color=brightgreen)](https://github.com/lintlint/lintlint)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/kassoulet/lintlint/badge)](https://scorecard.dev/viewer/?uri=github.com/kassoulet/lintlint)
 
 Fast, local-first workspace auditor for repository hygiene, git hooks, CI workflows
@@ -107,6 +108,9 @@ lintlint scan . --html report.html
 # Add a shields.io star rating badge to each project README
 lintlint scan . --badge
 
+# Print the badge markup without touching the READMEs
+lintlint scan . --badge --dry-run
+
 # List the profiles available in the resolved configuration
 lintlint profile list
 lintlint profile list python-rs
@@ -177,11 +181,11 @@ and remembers the choice; `auto` clears it so the report follows
 | `--check-levels` | Print the resolved check-to-star-level map and exit |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
-| `--dry-run` | Preview the planned fixes without writing anything |
+| `--dry-run` | Preview the planned fixes and `--badge` markup without writing anything |
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
 | `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with every check and its result, and the findings, in expandable details |
-| `--badge` | Add a shields.io star rating badge to each project's `README.md`, below its title; a rerun refreshes the existing badge instead of adding a second one |
+| `--badge` | Add a shields.io star rating badge to each project's `README.md`, `README.rst` or `README.adoc`, below its title; a rerun refreshes the existing badge instead of adding a second one, and `--dry-run` prints the badge instead of writing it |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
