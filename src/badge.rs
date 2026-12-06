@@ -243,11 +243,6 @@ fn readme(root: &Path) -> Option<(PathBuf, Format)> {
     })
 }
 
-/// That README's path, for checks that only need to read it.
-pub(crate) fn readme_path(root: &Path) -> Option<PathBuf> {
-    readme(root).map(|(path, _)| path)
-}
-
 /// The badge to write into each rated project, choosing the first README that
 /// exists. A project without a README, or without a rating, is left alone.
 pub fn plan(report: &WorkspaceReport) -> Vec<Planned> {
@@ -267,16 +262,67 @@ pub fn plan(report: &WorkspaceReport) -> Vec<Planned> {
     planned
 }
 
-/// The rating a README's lintlint badge advertises, decoded back from its
-/// URL. `None` when the README carries no lintlint badge.
-fn advertised(readme: &str) -> Option<String> {
-    let line = readme.lines().find(|line| line.contains(MARKER))?;
+/// What an existing README badge advertises: its star row and its link.
+struct Claim {
+    stars: String,
+    target: Option<String>,
+}
+
+/// The first lintlint badge in a README, read back from its markup.
+fn claim(readme: &str, format: Format) -> Option<Claim> {
+    let lines: Vec<&str> = readme.lines().collect();
+    let index = lines.iter().position(|line| line.contains(MARKER))?;
+    let line = lines[index];
     let start = line.find("message=")? + "message=".len();
-    let value = line[start..]
-        .split(['&', ')', ']'])
-        .next()
-        .unwrap_or_default();
-    Some(decode(value))
+    let stars = decode(
+        line[start..]
+            .split(['&', ')', ']'])
+            .next()
+            .unwrap_or_default(),
+    );
+    let target = match format {
+        // `[![alt](image)](target)`; the outer link comes last.
+        Format::Markdown => {
+            let start = line.rfind("](")? + 2;
+            Some(line[start..].split(')').next()?.to_string())
+        }
+        // The target is an indented option line under the image directive.
+        Format::Rst => lines[index + 1..]
+            .iter()
+            .take_while(|line| is_rst_option(line))
+            .find_map(|line| {
+                line.trim_start()
+                    .strip_prefix(":target:")
+                    .map(|target| target.trim().to_string())
+            }),
+        // `image:url[alt,link=target]`.
+        Format::AsciiDoc => {
+            let start = line.find("link=")? + "link=".len();
+            Some(line[start..].split(']').next()?.to_string())
+        }
+    };
+    Some(Claim { stars, target })
+}
+
+/// Why an existing badge no longer matches the current rating and repository,
+/// or `None` when it does.
+fn stale_reason(contents: &str, format: Format, stars: &StarReport) -> Option<String> {
+    let claim = claim(contents, format)?;
+    let expected = message(stars);
+    let mut reasons = Vec::new();
+    if claim.stars != expected {
+        reasons.push(format!(
+            "shows {} but the project rates {expected}",
+            claim.stars
+        ));
+    }
+    if claim.target.as_deref() != Some(REPOSITORY) {
+        reasons.push(match claim.target.as_deref() {
+            Some(target) => format!("links to {target} instead of {REPOSITORY}"),
+            None => format!("has no link to {REPOSITORY}"),
+        });
+    }
+    (!reasons.is_empty()).then(|| reasons.join("; "))
 }
 
 /// Percent-decode a query value, the inverse of `encode`.
@@ -324,19 +370,15 @@ pub(crate) fn refresh(root: &Path, stars: &StarReport) -> Option<(PathBuf, Strin
 /// holds. A README without a lintlint badge is left to `--badge`, which is
 /// opt-in.
 pub(crate) fn stale(root: &Path, stars: &StarReport) -> Vec<Violation> {
-    let Some(path) = readme_path(root) else {
+    let Some((path, format)) = readme(root) else {
         return Vec::new();
     };
     let Ok(contents) = fs::read_to_string(&path) else {
         return Vec::new();
     };
-    let Some(advertised) = advertised(&contents) else {
+    let Some(reason) = stale_reason(&contents, format, stars) else {
         return Vec::new();
     };
-    let expected = message(stars);
-    if advertised == expected {
-        return Vec::new();
-    }
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -345,7 +387,7 @@ pub(crate) fn stale(root: &Path, stars: &StarReport) -> Vec<Violation> {
         Violation::new(
             "readme_badge",
             Severity::Warn,
-            format!("{name} badge shows {advertised}, but the project rates {expected}"),
+            format!("{name} badge {reason}"),
         )
         .with_file(name)
         .with_hint("run `lintlint scan . --badge` to refresh the badge"),
@@ -368,7 +410,7 @@ pub fn apply(planned: &[Planned]) -> Result<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Format, advertised, badge_url, insert};
+    use super::{Format, badge_url, insert, stale_reason};
     use crate::report::StarReport;
     use crate::stars::tier_name;
 
@@ -410,10 +452,36 @@ mod tests {
     }
 
     #[test]
-    fn advertised_rating_is_read_back_from_the_badge_url() {
+    fn a_current_badge_has_no_stale_reason() {
         let readme = format!("# alpha\n\n{}\n", markdown(&stars(3)));
-        assert_eq!(advertised(&readme).as_deref(), Some("★★★☆☆"));
-        assert_eq!(advertised("# alpha\n\nNo badge yet.\n"), None);
+        assert_eq!(stale_reason(&readme, Format::Markdown, &stars(3)), None);
+        assert_eq!(
+            stale_reason("# alpha\n\nNo badge yet.\n", Format::Markdown, &stars(3)),
+            None
+        );
+    }
+
+    #[test]
+    fn stale_reason_names_the_old_repository_link() {
+        let readme = format!("# alpha\n\n{}\n", markdown(&stars(3))).replace(
+            "https://github.com/kassoulet/lintlint",
+            "https://github.com/lintlint/lintlint",
+        );
+        let reason = stale_reason(&readme, Format::Markdown, &stars(3)).unwrap();
+        assert_eq!(
+            reason,
+            "links to https://github.com/lintlint/lintlint instead of https://github.com/kassoulet/lintlint"
+        );
+    }
+
+    #[test]
+    fn stale_reason_names_the_stars_and_the_link_together() {
+        let readme = format!("# alpha\n\n{}\n", markdown(&stars(1)));
+        let reason = stale_reason(&readme, Format::Markdown, &stars(3)).unwrap();
+        assert!(
+            reason.contains("shows ★☆☆☆☆ but the project rates ★★★☆☆"),
+            "{reason}"
+        );
     }
 
     #[test]

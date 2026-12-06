@@ -2363,6 +2363,40 @@ fn stale_readme_badge_is_reported() {
     let message = violation["message"].as_str().unwrap_or_default();
     assert!(message.contains("★★★★★"), "{violation}");
     assert!(message.contains("★★☆☆☆"), "{violation}");
+
+    // A badge written by an older lintlint can carry the right stars and an
+    // outdated repository link; the check reports that too.
+    let wrong = project("wrong-link");
+    let violation = wrong["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|violation| violation["check"] == "readme_badge")
+        .unwrap_or_else(|| panic!("no readme_badge finding: {wrong}"));
+    assert!(
+        violation["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(
+                "links to https://github.com/lintlint/lintlint instead of https://github.com/kassoulet/lintlint"
+            ),
+        "{violation}"
+    );
+
+    // `--fix` rewrites both the stale stars and the old link.
+    let output = run(&["scan", ".", "--fix", "--format", "json"], dir.path());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let readme = fs::read_to_string(dir.path().join("wrong-link").join("README.md")).unwrap();
+    assert!(
+        readme.contains("(https://github.com/kassoulet/lintlint)"),
+        "{readme}"
+    );
+    assert!(!readme.contains("github.com/lintlint/lintlint"), "{readme}");
 }
 
 #[test]

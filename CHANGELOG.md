@@ -45,9 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   place. The badge shows the stars alone, with the tier setting its colour.
   `--badge --dry-run` prints the badge markup and writes nothing.
 - A `readme_badge` warning reports a README badge whose rating no longer
-  matches the project's and caps the rating at Audited like any other
-  finding. `--badge` refreshes it, and `--fix` plans the same rewrite as a
-  safe `badges` action (`--fix-only badges` selects just that).
+  matches the project's, or that links a stale repository URL, and caps the
+  rating at Audited like any other finding. `--badge` refreshes it, and
+  `--fix` plans the same rewrite as a safe `badges` action
+  (`--fix-only badges` selects just that).
 - The JUnit report carries the closing star rating as a `star rating` test
   case, so CI dashboards show it beside the project suites.
 - The HTML report header shows the closing star rating; the multi-project
