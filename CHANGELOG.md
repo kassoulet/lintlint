@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lintlint profile why <path>` explains profile detection: every profile with
+  the verdict of each `detect_all`, `detect_any`, `detect_content` and
+  `detect_shell_scripts` rule, and the profiles auto-detection selected.
 - `--format sarif` emits SARIF 2.1.0 for GitHub code scanning: one result per
   finding with its rule ID, level and file/line location, plus the rule
   metadata from the registry.

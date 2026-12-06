@@ -245,6 +245,86 @@ pub fn detect_matches<'a>(
     selected
 }
 
+/// One profile's detection verdict and the reasons behind it.
+pub struct Detection {
+    pub name: String,
+    pub matched: bool,
+    pub reasons: Vec<String>,
+}
+
+/// Why every configured profile does or does not match `root`.
+pub fn explain(root: &Path, profiles: &BTreeMap<String, Profile>) -> Vec<Detection> {
+    profiles
+        .iter()
+        .map(|(name, profile)| Detection {
+            name: name.clone(),
+            matched: matches(root, profile),
+            reasons: reasons(root, profile),
+        })
+        .collect()
+}
+
+/// The detection rules of one profile, each with what it found.
+fn reasons(root: &Path, profile: &Profile) -> Vec<String> {
+    let has_markers = !profile.detect_all.is_empty()
+        || !profile.detect_any.is_empty()
+        || !profile.detect_content.is_empty();
+    if !has_markers && !profile.detect_shell_scripts {
+        return vec!["no detection rule: matches as the fallback".to_string()];
+    }
+
+    let mut reasons = Vec::new();
+    for marker in &profile.detect_all {
+        reasons.push(if marker_present(root, marker) {
+            format!("detect_all: {marker} present")
+        } else {
+            format!("detect_all: {marker} missing")
+        });
+    }
+    if !profile.detect_any.is_empty() {
+        let present: Vec<&str> = profile
+            .detect_any
+            .iter()
+            .filter(|marker| marker_present(root, marker))
+            .map(String::as_str)
+            .collect();
+        reasons.push(if present.is_empty() {
+            format!(
+                "detect_any: none of [{}] present",
+                profile.detect_any.join(", ")
+            )
+        } else {
+            format!("detect_any: [{}] present", present.join(", "))
+        });
+    }
+    for (path, needles) in &profile.detect_content {
+        reasons.push(if !root.join(path).exists() {
+            format!("detect_content: {path} not found")
+        } else if content_matches(root, path, needles) {
+            format!(
+                "detect_content: {path} names one of [{}]",
+                needles.join(", ")
+            )
+        } else {
+            format!(
+                "detect_content: {path} names none of [{}]",
+                needles.join(", ")
+            )
+        });
+    }
+    if profile.detect_shell_scripts {
+        reasons.push(
+            if contains_shell_script(root) {
+                "detect_shell_scripts: a shell script is present"
+            } else {
+                "detect_shell_scripts: no shell script found"
+            }
+            .to_string(),
+        );
+    }
+    reasons
+}
+
 /// `outer` requires every marker `inner` requires, so both describe the same
 /// stack.
 fn covers(outer: &Profile, inner: &Profile) -> bool {

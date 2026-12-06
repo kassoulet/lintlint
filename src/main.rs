@@ -50,6 +50,7 @@ fn run(cli: Cli) -> Result<u8> {
         Command::Profile(args) => match args.command {
             ProfileCommand::List { name, config } => run_profile_list(name, config),
             ProfileCommand::Validate { config } => run_profile_validate(config),
+            ProfileCommand::Why { path, config } => run_profile_why(path, config),
         },
         Command::WorkspaceReport(args) => run_workspace_report(args),
     }
@@ -995,6 +996,43 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
     });
     merged.refresh_status();
     merged
+}
+
+/// Print, for every profile, whether it detects `path` and why.
+fn run_profile_why(path: PathBuf, config_path: Option<PathBuf>) -> Result<u8> {
+    let loaded = config::resolve(config_path.as_deref(), &path)?;
+    let source = loaded.source_label();
+    let detections = profile::explain(&path, &loaded.config.profiles);
+    let selected: Vec<String> = profile::detect_matches(&path, &loaded.config.profiles)
+        .into_iter()
+        .map(|(name, _)| name.to_string())
+        .collect();
+
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "Profile detection for {}", path.display())?;
+    writeln!(out, "Config: {source}")?;
+    if selected.is_empty() {
+        writeln!(out, "Selected: none (the default profile applies)")?;
+    } else {
+        writeln!(out, "Selected: {}", selected.join(", "))?;
+    }
+    writeln!(out)?;
+    for detection in detections {
+        let verdict = if selected.contains(&detection.name) {
+            "selected"
+        } else if detection.matched {
+            "matched, not selected"
+        } else {
+            "no match"
+        };
+        writeln!(out, "{}  {verdict}", detection.name)?;
+        for reason in detection.reasons {
+            writeln!(out, "  {reason}")?;
+        }
+        writeln!(out)?;
+    }
+    out.flush()?;
+    Ok(0)
 }
 
 fn run_profile_validate(config_path: Option<PathBuf>) -> Result<u8> {

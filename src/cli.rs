@@ -325,4 +325,14 @@ pub enum ProfileCommand {
         #[arg(short = 'c', long)]
         config: Option<PathBuf>,
     },
+    /// Explain why each profile does or does not detect a project
+    Why {
+        /// Project root to test
+        #[arg(value_name = "PATH", default_value = ".")]
+        path: PathBuf,
+
+        /// Path to a .lintlint.toml configuration file
+        #[arg(short = 'c', long)]
+        config: Option<PathBuf>,
+    },
 }

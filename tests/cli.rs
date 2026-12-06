@@ -28,6 +28,52 @@ required_steps = ["ruff check"]
 "#;
 
 #[test]
+fn profile_why_explains_each_detection_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join(".lintlint.toml"),
+        r#"
+[profiles.cargo]
+detect_all = ["Cargo.toml"]
+
+[profiles.python]
+detect_all = ["pyproject.toml"]
+detect_any = ["setup.py", "setup.cfg"]
+
+[profiles.fallback]
+description = "catch-all"
+"#,
+    );
+    write(
+        &dir.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+
+    let output = run(&["profile", "why", "."], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Selected: cargo"), "stdout: {stdout}");
+    assert!(stdout.contains("cargo  selected"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("detect_all: Cargo.toml present"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("python  no match"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("detect_all: pyproject.toml missing"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("detect_any: none of [setup.py, setup.cfg] present"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("fallback  matched, not selected"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
 fn sarif_output_carries_rules_and_locations() {
     let dir = tempfile::tempdir().unwrap();
     write(&dir.path().join(".lintlint.toml"), CONFIG);

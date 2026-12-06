@@ -100,6 +100,9 @@ lintlint explain
 # Validate profile inheritance and detection rules
 lintlint profile validate --config .lintlint.toml
 
+# See why a profile did or did not detect a project
+lintlint profile why .
+
 # Preview fixes, then apply only hook and gitignore actions
 lintlint scan ~/projects --fix --dry-run
 lintlint scan ~/projects --fix --fix-only hooks,gitignore
@@ -762,6 +765,12 @@ forbidden_tools_mode = "extend"
 glob-looking, duplicated or redundant detection markers, unsafe required files,
 remediation targets that escape the project root, and a `default_profile` that
 names a profile which does not exist.
+
+`lintlint profile why <path>` prints, for every configured profile, whether it
+matched and the verdict of each rule (`detect_all`, `detect_any`,
+`detect_content`, `detect_shell_scripts`), plus which profiles auto-detection
+selected — the quickest way to fix a project that falls back to
+`default_profile`.
 
 ### Controlled fixes
 
