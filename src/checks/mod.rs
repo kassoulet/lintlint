@@ -673,3 +673,89 @@ fn sort(violations: &mut [Violation]) {
             .then(left.message.cmp(&right.message))
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::fs;
+
+    use super::{Filter, Layout, analyze};
+    use crate::config::{Checks, CiChecks, Profile, Settings};
+
+    #[test]
+    fn every_check_the_scan_records_has_a_builtin_level() {
+        // Every optional check is enabled, so the scan records every check
+        // name the analysis can produce: a missing built-in entry fails here
+        // instead of silently leaving the check out of the rating.
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        let profile = Profile {
+            checks: Checks {
+                require_git: true,
+                require_pre_commit_config: true,
+                require_installed_hooks: vec!["pre-commit".to_string()],
+                require_ci: true,
+                required_tools: vec!["absent-tool".to_string()],
+                forbidden_tools: vec!["forbidden-tool".to_string()],
+                required_files: vec!["REQUIRED_FILE".to_string()],
+                forbidden_files: vec!["FORBIDDEN_FILE".to_string()],
+                require_lockfile: true,
+                check_ci_hook_parity: true,
+                require_sha_pins: true,
+                forbid_wildcard_deps: true,
+                check_workspace_deps: true,
+                required_hook_stages: vec!["pre-push".to_string()],
+                require_suppression_reason: true,
+                require_prek: true,
+                check_toolchain_consistency: true,
+                forbid_pull_request_target: true,
+                forbid_untrusted_expressions: true,
+                ..Checks::default()
+            },
+            toml_sections: BTreeMap::from([(
+                "pyproject.toml".to_string(),
+                vec!["tool.ruff".to_string()],
+            )]),
+            toml_values: BTreeMap::from([(
+                "pyproject.toml".to_string(),
+                BTreeMap::from([(
+                    "build-system.build-backend".to_string(),
+                    "mesonpy".to_string(),
+                )]),
+            )]),
+            ci: Some(CiChecks {
+                required_workflow_triggers: vec!["push".to_string()],
+                required_steps: vec!["actions/checkout".to_string()],
+                require_permissions: true,
+                ..CiChecks::default()
+            }),
+            ..Profile::default()
+        };
+
+        let report = analyze(
+            dir.path(),
+            &Layout {
+                parent: None,
+                nested: Vec::new(),
+                workspace: None,
+            },
+            "test",
+            &profile,
+            &Settings::default(),
+            &Filter::default(),
+            false,
+        );
+
+        // The rating appends its own summary row after the checks are
+        // attached to their levels, so it is not a check of the scan.
+        let names: Vec<&str> = report
+            .checks
+            .iter()
+            .map(|outcome| outcome.check.as_str())
+            .filter(|check| *check != "star ladder")
+            .collect();
+        let levels = crate::stars::check_levels(&[]);
+        let unmapped = crate::stars::unmapped(&levels, names);
+        assert!(unmapped.is_empty(), "no built-in level for {unmapped:?}");
+    }
+}
