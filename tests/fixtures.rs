@@ -18,6 +18,13 @@ fn run(args: &[&str], cwd: &Path) -> Output {
         .expect("failed to run lintlint")
 }
 
+/// Read a fixture file with line endings normalised, so the assertions read
+/// the same on a Windows checkout, where git materialises the fixtures with
+/// CRLF.
+fn readme(path: &Path) -> String {
+    fs::read_to_string(path).unwrap().replace("\r\n", "\n")
+}
+
 fn fixture(name: &str) -> TempDir {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -2207,7 +2214,7 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
 
     // alpha reaches Wired, beta stays at Base, and each badge sits under the
     // README title.
-    let alpha = fs::read_to_string(dir.path().join("alpha").join("README.md")).unwrap();
+    let alpha = readme(&dir.path().join("alpha").join("README.md"));
     assert!(
         alpha.starts_with(
             "[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&color=orange)]"
@@ -2215,7 +2222,7 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
         "{alpha}"
     );
     assert!(alpha.contains("\n\n# alpha\n"), "{alpha}");
-    let beta = fs::read_to_string(dir.path().join("beta").join("README.md")).unwrap();
+    let beta = readme(&dir.path().join("beta").join("README.md"));
     assert!(
         beta.contains("message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&"),
         "{beta}"
@@ -2225,7 +2232,7 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
     // A second run refreshes the badge in place instead of adding another.
     let output = run(&["scan", ".", "--badge"], dir.path());
     assert_eq!(output.status.code(), Some(0));
-    let alpha = fs::read_to_string(dir.path().join("alpha").join("README.md")).unwrap();
+    let alpha = readme(&dir.path().join("alpha").join("README.md"));
     assert_eq!(alpha.matches("lintlint star rating").count(), 1, "{alpha}");
 }
 
@@ -2266,7 +2273,7 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
     let output = run(&["scan", ".", "--badge"], dir.path());
     assert_eq!(output.status.code(), Some(0));
 
-    let rst = fs::read_to_string(&rst_path).unwrap();
+    let rst = readme(&rst_path);
     assert!(
         rst.starts_with(".. image:: https://img.shields.io/static/v1?label=lintlint"),
         "{rst}"
@@ -2279,7 +2286,7 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
         "{rst}"
     );
 
-    let adoc = fs::read_to_string(&adoc_path).unwrap();
+    let adoc = readme(&adoc_path);
     assert!(
         adoc.starts_with("image:https://img.shields.io/static/v1?label=lintlint"),
         "{adoc}"
@@ -2290,7 +2297,7 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
         "{adoc}"
     );
 
-    let markdown = fs::read_to_string(&markdown_path).unwrap();
+    let markdown = readme(&markdown_path);
     assert!(
         markdown.starts_with(
             "[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint"
@@ -2298,7 +2305,7 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
         "{markdown}"
     );
     assert!(markdown.contains("\n\n# gamma\n"), "{markdown}");
-    let asciidoc = fs::read_to_string(&asciidoc_path).unwrap();
+    let asciidoc = readme(&asciidoc_path);
     assert!(
         asciidoc.starts_with("image:https://img.shields.io/static/v1?label=lintlint"),
         "{asciidoc}"
@@ -2307,7 +2314,7 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
 
     // A second run refreshes each directive instead of stacking another.
     run(&["scan", ".", "--badge"], dir.path());
-    let rst = fs::read_to_string(&rst_path).unwrap();
+    let rst = readme(&rst_path);
     assert_eq!(rst.matches(".. image::").count(), 1, "{rst}");
     assert_eq!(rst.matches(":target:").count(), 1, "{rst}");
     let adoc = fs::read_to_string(&adoc_path).unwrap();
