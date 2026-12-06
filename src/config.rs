@@ -170,6 +170,10 @@ pub struct Profile {
     pub level: Option<u8>,
     /// Star tier the profile aims for; defaults to the highest defined tier.
     pub default_star_target: Option<u8>,
+    /// Hard ceiling for the rating: checks attached to a higher star level are
+    /// skipped, so they neither fail the scan nor appear in the checks table,
+    /// and the ladder stops here. `default_star_target` only sets the aim.
+    pub star_target: Option<u8>,
     /// Progressive star criteria keyed by level (`"1"` to `"5"`).
     pub stars: BTreeMap<String, StarTier>,
 }

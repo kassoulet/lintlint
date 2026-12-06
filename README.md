@@ -287,6 +287,18 @@ the tiers they unlock. Every finding blocks its level, so a missing required
 file stops the ladder there rather than leaving the rating untouched, and
 the project status follows: any finding fails it.
 
+A profile can fix the target instead of merely aiming at it with
+`star_target = N`. Checks attached to a higher star level are then skipped:
+they do not run, fail the project, appear in the checks table or plan a fix,
+and the ladder stops at that level. Use it when only the first N tiers are in
+scope; `default_star_target` keeps every check running and only changes the
+reported aim.
+
+```toml
+[profiles.legacy]
+star_target = 2                     # skip every check attached to level 3 and up
+```
+
 A profile attaches each check to its star level in a
 `[profiles.<name>.check_levels]` block, keyed by a check-name prefix:
 `"required tool" = 2` attaches a missing tool to Wired, so its finding caps

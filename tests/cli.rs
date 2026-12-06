@@ -236,6 +236,98 @@ required_files = [".devcontainer/devcontainer.json"]
 }
 
 #[test]
+fn star_target_skips_checks_above_it() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::create_dir_all(dir.path().join(".github/workflows")).unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    write(
+        &dir.path().join(".gitignore"),
+        ".venv\n__pycache__\n*.pyc\n",
+    );
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n",
+    );
+
+    let config = |extra: &str| {
+        format!(
+            r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+{extra}
+[profiles.demo.checks]
+require_git = true
+require_sha_pins = true
+
+[profiles.demo.stars.1]
+require_git = true
+
+[profiles.demo.stars.2]
+require_ci = true
+
+[profiles.demo.stars.3]
+require_sha_pins = true
+"#
+        )
+    };
+
+    // Without a fixed target the tag-pinned action is a finding and the scan
+    // fails, even though the ladder stops below it.
+    write(&dir.path().join(".lintlint.toml"), &config(""));
+    let output = run(
+        &["scan", ".", "--format", "json", "--profile", "demo"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_ne!(project["status"], "pass", "{report}");
+    assert!(
+        project["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["check"] == "action pins" && check["findings"].as_u64() == Some(1)),
+        "{report}"
+    );
+
+    // A fixed target of two skips the level-3 check outright: no finding, no
+    // check entry, and the ladder reports two of two.
+    write(
+        &dir.path().join(".lintlint.toml"),
+        &config("star_target = 2"),
+    );
+    let output = run(
+        &["scan", ".", "--format", "json", "--profile", "demo"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["status"], "pass", "{report}");
+    assert_eq!(project["stars"]["achieved"], 2, "{report}");
+    assert_eq!(project["stars"]["target"], 2, "{report}");
+    let checks = project["checks"].as_array().unwrap();
+    assert!(
+        !checks.iter().any(|check| check["check"] == "action pins"),
+        "{report}"
+    );
+    let violations = project["violations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        !violations
+            .iter()
+            .any(|violation| violation["check"] == "ci_actions"),
+        "{report}"
+    );
+}
+
+#[test]
 fn profile_validate_rejects_an_unknown_skipped_rule() {
     let dir = tempfile::tempdir().unwrap();
     write(

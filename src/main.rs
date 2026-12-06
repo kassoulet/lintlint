@@ -592,7 +592,18 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 let badge_skipped = matched.iter().any(|(_, profile)| {
                     profile.skip_rules.iter().any(|rule| rule == "readme_badge")
                 });
-                if filter.allows(checks::Category::Hygiene) && !badge_skipped {
+                // A fixed target skips the badge check when its level sits
+                // above the ceiling, like any other check.
+                let star_target = matched
+                    .iter()
+                    .filter_map(|(_, profile)| profile.star_target)
+                    .min();
+                let badge_within_target = star_target.is_none_or(|target| {
+                    stars::level_for(&stars::check_levels(&profiles), "README badge")
+                        .is_none_or(|level| level <= target)
+                });
+                if filter.allows(checks::Category::Hygiene) && !badge_skipped && badge_within_target
+                {
                     if let Some(stars) = report.stars.clone() {
                         let levels = stars::check_levels(&profiles);
                         let level = stars::level_for(&levels, "README badge");

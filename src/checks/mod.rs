@@ -18,7 +18,7 @@ pub mod toml_sections;
 pub mod toml_values;
 pub mod toolchain;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
@@ -130,8 +130,13 @@ pub fn analyze(
         .as_deref()
         .map(token_scanner::ConfigFiles::load);
     let skipped: BTreeSet<String> = profile.skip_rules.iter().cloned().collect();
+    // The profile declares the star level each check is attached to, so a
+    // finding lowers the rating there instead of only being listed.
+    let levels = crate::stars::check_levels(&[(profile_name, profile)]);
     let mut rec = Recorder {
         skipped: &skipped,
+        levels: &levels,
+        ceiling: profile.star_target,
         outcomes: Vec::new(),
         violations: Vec::new(),
     };
@@ -166,9 +171,6 @@ pub fn analyze(
         ..
     } = rec;
 
-    // The profile declares the star level each check is attached to, so a
-    // finding lowers the rating there instead of only being listed.
-    let levels = crate::stars::check_levels(&[(profile_name, profile)]);
     for outcome in &mut outcomes {
         outcome.level = crate::stars::level_for(&levels, &outcome.check);
     }
@@ -594,6 +596,8 @@ fn run_hygiene(
 /// so it neither fails the project nor lowers the rating.
 struct Recorder<'a> {
     skipped: &'a BTreeSet<String>,
+    levels: &'a BTreeMap<String, u8>,
+    ceiling: Option<u8>,
     outcomes: Vec<CheckOutcome>,
     violations: Vec<Violation>,
 }
@@ -602,6 +606,14 @@ impl Recorder<'_> {
     /// Record one check's findings, so the HTML report lists every check that
     /// ran rather than only the checks that failed.
     fn check(&mut self, check: impl Into<String>, findings: Vec<Violation>) {
+        let check = check.into();
+        // A fixed target skips the checks above it instead of running them,
+        // so they neither fail the project nor appear in the report.
+        if self.ceiling.is_some_and(|ceiling| {
+            crate::stars::level_for(self.levels, &check).is_some_and(|level| level > ceiling)
+        }) {
+            return;
+        }
         let total = findings.len();
         let findings: Vec<Violation> = findings
             .into_iter()
@@ -611,7 +623,7 @@ impl Recorder<'_> {
             return;
         }
         self.outcomes.push(CheckOutcome {
-            check: check.into(),
+            check,
             findings: findings.len(),
             severity: findings.iter().map(|violation| violation.severity).max(),
             details: findings.iter().map(Violation::render).collect(),

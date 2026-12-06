@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A profile can fix its rating target with `star_target = N`: checks attached
+  to a higher star level are skipped, so they neither fail the scan nor appear
+  in the checks table, and the ladder stops at that level. Unlike
+  `default_star_target`, which only sets the aim, this is a hard ceiling.
 - Every executed check must be attached to a star level: a check no profile
   maps would neither block a level nor lower the rating, so it now fails the
   scan with a `check_levels` finding. The built-in ladder maps every check it

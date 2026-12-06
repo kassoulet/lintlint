@@ -514,6 +514,21 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
             }
         }
 
+        if let Some(target) = profile.star_target {
+            if !(1..=5).contains(&target) {
+                push(
+                    Severity::Error,
+                    format!("star_target {target} must be between 1 and 5"),
+                );
+            }
+            if profile.stars.is_empty() && profile.level.is_none() {
+                push(
+                    Severity::Warn,
+                    "star_target is set but no stars tiers are defined".to_string(),
+                );
+            }
+        }
+
         let mut defined_levels = BTreeSet::new();
         for (key, tier) in &profile.stars {
             let level = key.parse::<u8>().ok();

@@ -208,11 +208,17 @@ fn evaluate_named(
     let mut ladders: Vec<BTreeMap<u8, StarTier>> = Vec::new();
     let mut highest = 0;
     let mut default_target = 0;
+    let mut ceiling: Option<u8> = None;
     for (_, profile) in profiles {
         let (tiers, ladder) = parsed_tiers(profile);
         let Some(top) = tiers.keys().next_back().copied() else {
             continue;
         };
+        // A fixed target caps the merged ladder too: the strictest ceiling
+        // wins, so a level counts only when every rating profile reaches it.
+        if let Some(target) = profile.star_target {
+            ceiling = Some(ceiling.map_or(target, |ceiling| ceiling.min(target)));
+        }
         // `level` states the ambition outright; otherwise a profile without
         // tiers takes it from the built-in ladder.
         let target = profile
@@ -227,6 +233,11 @@ fn evaluate_named(
     }
     if ladders.is_empty() {
         return None;
+    }
+    // Levels above the ceiling are not part of the ladder at all, so their
+    // criteria are never evaluated and no blocker is reported for them.
+    if let Some(ceiling) = ceiling {
+        highest = highest.min(ceiling);
     }
 
     let mut blockers_by_level: BTreeMap<u8, Vec<StarBlocker>> = BTreeMap::new();
@@ -861,6 +872,37 @@ mod tests {
                     && blocker.severity == Severity::Error),
             "{report:?}"
         );
+    }
+
+    #[test]
+    fn a_fixed_star_target_stops_the_ladder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = Profile {
+            star_target: Some(2),
+            ..Profile::default()
+        };
+        profile.stars.insert("1".to_string(), StarTier::default());
+        profile.stars.insert("2".to_string(), StarTier::default());
+        profile.stars.insert(
+            "3".to_string(),
+            StarTier {
+                required_files: vec!["MISSING".to_string()],
+                ..StarTier::default()
+            },
+        );
+
+        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        assert_eq!(report.target, 2, "{report:?}");
+        assert_eq!(report.achieved, 2, "{report:?}");
+        // The level above the target is not evaluated at all.
+        assert!(
+            report.blockers.iter().all(|blocker| blocker.star <= 2),
+            "{report:?}"
+        );
+
+        // An enforced target cannot raise the aim above the fixed one.
+        let report = evaluate(dir.path(), &profile, Some(5)).expect("rating");
+        assert_eq!(report.target, 2, "{report:?}");
     }
 
     #[test]
