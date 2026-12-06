@@ -1,7 +1,7 @@
-# lintlint
-
 [![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%85&color=brightgreen)](https://github.com/kassoulet/lintlint)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/kassoulet/lintlint/badge)](https://scorecard.dev/viewer/?uri=github.com/kassoulet/lintlint)
+
+# lintlint
 
 Fast, local-first workspace auditor for repository hygiene, git hooks, CI workflows
 and toolchain choices. `lintlint` walks a directory containing one or many
