@@ -39,6 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--badge` writes a shields.io star rating badge into every rated project's
+  `README.md`, below its title, and refreshes an existing badge in place.
+- The JUnit report carries the closing star rating as a `star rating` test
+  case, so CI dashboards show it beside the project suites.
+- The HTML report header shows the closing star rating; the multi-project
+  summary keeps the average as a tile without repeating the distribution.
+- A project at zero stars is listed in the star distribution instead of being
+  dropped from it, so the counts always add up to the rated project count.
 - `--check-levels` prints the resolved check-to-star-level map, one line per
   check, and exits without scanning.
 - The `repo` profile treats a folder with `.git` as the repository root and

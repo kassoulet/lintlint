@@ -85,6 +85,7 @@ p { margin: 0.4rem 0; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
 .version { color: var(--muted); font-weight: 400; }
 .target { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.rating { margin: 0.3rem 0 0; font-size: 0.95rem; }
 .muted { color: var(--muted); }
 header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem; }
 .summary { margin-bottom: 1.5rem; }
@@ -339,6 +340,9 @@ pub fn render(report: &WorkspaceReport) -> String {
             escape(source)
         ));
     }
+    if let Some(stars) = crate::reporter::rating_line(report) {
+        html.push_str(&format!("<p class=\"rating\">{}</p>\n", escape(&stars)));
+    }
     html.push_str("</header>\n<main>\n");
 
     html.push_str("<section class=\"summary\">\n");
@@ -356,19 +360,12 @@ pub fn render(report: &WorkspaceReport) -> String {
             "<div class=\"tile {class}\"><span class=\"count\">{count}</span><span class=\"label\">{label}</span></div>\n"
         ));
     }
-    let stars = stars_summary(report);
-    if let Some((average, _)) = &stars {
+    if let Some(average) = stars_summary(report) {
         html.push_str(&format!(
             "<div class=\"tile rating\"><span class=\"count\">{average}</span><span class=\"label\">average stars</span></div>\n"
         ));
     }
     html.push_str("</div>\n");
-    if let Some((_, distribution)) = &stars {
-        html.push_str(&format!(
-            "<p class=\"meta\">Stars: {}</p>\n",
-            escape(distribution)
-        ));
-    }
     html.push_str(&format!(
         "<p class=\"meta\">{} error(s) · {} warning(s) · {} info · {} check(s) executed · {}</p>\n",
         report.summary.violations_error,
@@ -426,10 +423,10 @@ pub fn render(report: &WorkspaceReport) -> String {
     html
 }
 
-/// Average rating and the count of projects per achieved level, for the
-/// summary of a multi-project report. `None` when a single project is rated,
-/// where its own row already carries the rating.
-fn stars_summary(report: &WorkspaceReport) -> Option<(String, String)> {
+/// Average achieved tier for the summary of a multi-project report. `None`
+/// when a single project is rated: the report header carries its rating and
+/// its own row repeats it, so a tile would only add a third copy.
+fn stars_summary(report: &WorkspaceReport) -> Option<String> {
     if report.projects.len() < 2 {
         return None;
     }
@@ -441,24 +438,8 @@ fn stars_summary(report: &WorkspaceReport) -> Option<(String, String)> {
     if achieved.is_empty() {
         return None;
     }
-
-    let mut counts = [0usize; 6];
-    for level in &achieved {
-        counts[usize::from(*level)] += 1;
-    }
     let spread: usize = achieved.iter().map(|level| usize::from(*level)).sum();
-    let average = spread as f64 / achieved.len() as f64;
-
-    let mut levels: Vec<u8> = (1..=5).rev().collect();
-    levels.push(0);
-    let distribution = levels
-        .into_iter()
-        .filter(|level| counts[usize::from(*level)] > 0)
-        .map(|level| format!("{} ×{}", text_glyph(level), counts[usize::from(level)]))
-        .collect::<Vec<_>>()
-        .join(" · ");
-
-    Some((format!("{average:.1}"), distribution))
+    Some(format!("{:.1}", spread as f64 / achieved.len() as f64))
 }
 
 fn render_project(project: &ProjectReport, html: &mut String) {
@@ -1064,11 +1045,16 @@ mod tests {
             ),
             "{html}"
         );
-        // Text glyphs keep a filled and an empty star the same width.
+        // The header carries the same closing line as the human report, with
+        // the per-level distribution and each project's target.
         assert!(
-            html.contains("Stars: ★★★★★ ×1 · ★★☆☆☆ ×1 · ☆☆☆☆☆ ×1"),
+            html.contains(
+                "<p class=\"rating\">Stars: 2.3 average (★★★★★ ×1 · ★★☆☆☆ ×1 · ☆☆☆☆☆ ×1) | Targets: ★★★★★ ×1 · ★★☆☆☆ ×1 · ★☆☆☆☆ ×1</p>"
+            ),
             "{html}"
         );
+        // The old summary meta line is gone: the header holds the rating.
+        assert!(!html.contains("<p class=\"meta\">Stars:"), "{html}");
     }
 
     #[test]
@@ -1086,7 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn one_rated_project_keeps_the_summary_tiles() {
+    fn one_rated_project_shows_its_rating_in_the_header() {
         let report = WorkspaceReport::new(
             None,
             "/tmp/ws".to_string(),
@@ -1094,8 +1080,11 @@ mod tests {
             vec![rated(Status::Pass, "solo", 3)],
         );
         let html = render(&report);
+        assert!(
+            html.contains("<p class=\"rating\">Stars: ★★★☆☆ 3/5 (Hardened)</p>"),
+            "{html}"
+        );
         assert!(!html.contains("average stars"), "{html}");
-        assert!(!html.contains("Stars: "), "{html}");
     }
 
     #[test]

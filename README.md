@@ -104,6 +104,9 @@ lintlint workspace-report ~/projects --format json
 # Write a self-contained HTML report with a synthesis per project
 lintlint scan . --html report.html
 
+# Add a shields.io star rating badge to each project README
+lintlint scan . --badge
+
 # List the profiles available in the resolved configuration
 lintlint profile list
 lintlint profile list python-rs
@@ -133,8 +136,9 @@ the same effect; the flag overrides it.
 
 The HTML report shows the date it was generated next to the tool version, and
 each project's star rating leading its collapsed row so the ratings line up; the
-tooltip names the achieved tier and the target. A report with several projects also summarises the ratings
-with an average and the count of projects per level. Each project has an
+tooltip names the achieved tier and the target. The header carries the same
+closing rating line as the human report, and a report with several projects
+adds the average rating as a summary tile. Each project has an
 expandable **Checks** panel listing every check that ran, the ones that
 passed marked `pass` and the others with their finding count and highest
 severity, with each non-pass check's findings listed inline under its row,
@@ -177,6 +181,7 @@ and remembers the choice; `auto` clears it so the report follows
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
 | `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with every check and its result, and the findings, in expandable details |
+| `--badge` | Add a shields.io star rating badge to each project's `README.md`, below its title; a rerun refreshes the existing badge instead of adding a second one |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
@@ -823,7 +828,9 @@ one finding per line so each can be suppressed or baselined separately.
   unchanged tree are byte-identical. `--json-schema` prints the schema for
   agent tooling.
 * `junit` emits one `<testsuite>` per project; error-severity violations become
-  `<failure>` elements, warnings and info become `<system-out>`.
+  `<failure>` elements, warnings and info become `<system-out>`. A closing
+  `star rating` suite carries the same rating line as a passing test case, so
+  CI dashboards show it beside the project suites.
 * `github` emits `::error`/`::warning`/`::notice` workflow commands with
   `file`/`line` properties; its closing summary notice ends with the star
   rating, like the human report.
@@ -1026,6 +1033,7 @@ src/
 ├── baseline.rs           baseline snapshots and inline suppressions
 ├── diff.rs               --dirty-only / --since change selection (.git reading)
 ├── report.rs             result model (serialisable)
+├── badge.rs              shields.io star badge writer (--badge)
 ├── reporter.rs           human / json / junit / github renderers
 ├── fix.rs                remediation planner and applier (--fix / --dry-run)
 ├── workspace.rs          drift, staleness signals and health scores

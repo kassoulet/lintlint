@@ -2198,6 +2198,34 @@ fn closing_star_line_rates_a_whole_workspace() {
 }
 
 #[test]
+fn badge_flag_writes_the_star_rating_into_each_readme() {
+    let dir = fixture("rated_workspace");
+
+    let output = run(&["scan", ".", "--badge"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    // alpha reaches Wired, beta stays at Base, and each badge sits under the
+    // README title.
+    let alpha = fs::read_to_string(dir.path().join("alpha").join("README.md")).unwrap();
+    assert!(
+        alpha.starts_with(
+            "# alpha\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86%202%2F5%20Wired&color=orange)]"
+        ),
+        "{alpha}"
+    );
+    let beta = fs::read_to_string(dir.path().join("beta").join("README.md")).unwrap();
+    assert!(beta.contains("1%2F5%20Base"), "{beta}");
+    assert!(beta.contains("&color=red"), "{beta}");
+
+    // A second run refreshes the badge in place instead of adding another.
+    let output = run(&["scan", ".", "--badge"], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    let alpha = fs::read_to_string(dir.path().join("alpha").join("README.md")).unwrap();
+    assert_eq!(alpha.matches("lintlint star rating").count(), 1, "{alpha}");
+}
+
+#[test]
 fn category_workspace_skips_ci_findings() {
     let dir = fixture("category_workspace");
 

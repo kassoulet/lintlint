@@ -129,6 +129,10 @@ pub struct ScanArgs {
     #[arg(long, value_name = "PATH")]
     pub html: Option<PathBuf>,
 
+    /// Add a shields.io star rating badge to each project's README.md
+    #[arg(long)]
+    pub badge: bool,
+
     /// Print the JSON report schema and exit
     #[arg(long)]
     pub json_schema: bool,
@@ -215,6 +219,7 @@ impl BaselineArgs {
             fix_only: None,
             skip_fix: None,
             html: None,
+            badge: false,
             json_schema: false,
             verbose: self.verbose,
         }
@@ -280,6 +285,7 @@ impl WorkspaceArgs {
             fix_only: None,
             skip_fix: None,
             html: None,
+            badge: false,
             json_schema: false,
             verbose: self.verbose,
         }

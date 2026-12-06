@@ -230,10 +230,16 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         )?;
     }
     writeln!(out, "Checks executed: {}", report.summary.checks_run)?;
-    if let Some(stars) = stars_line(&rated_projects(report)) {
+    if let Some(stars) = rating_line(report) {
         writeln!(out, "{stars}")?;
     }
     Ok(())
+}
+
+/// The closing rating line, shared by the human report, the GitHub summary
+/// and the other formats that show a single rating sentence.
+pub(crate) fn rating_line(report: &WorkspaceReport) -> Option<String> {
+    stars_line(&rated_projects(report))
 }
 
 fn rated_projects(report: &WorkspaceReport) -> Vec<&StarReport> {
@@ -281,12 +287,15 @@ fn stars_line(projects: &[&StarReport]) -> Option<String> {
 }
 
 /// Count star levels highest first, e.g. `★★★★★ ×1 · ★★★☆☆ ×2`.
+///
+/// Level 0 is the base of a ladder a project has not reached, so it is
+/// listed too rather than leaving that project out of the distribution.
 fn distribution(levels: impl Iterator<Item = u8>) -> String {
     let mut counts = [0usize; 6];
     for level in levels {
         counts[usize::from(level.min(5))] += 1;
     }
-    (1..=5)
+    (0..=5)
         .rev()
         .filter(|level| counts[usize::from(*level)] > 0)
         .map(|level| format!("{} ×{}", glyph(level), counts[usize::from(level)]))
@@ -343,6 +352,16 @@ fn junit(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         suites.push_str(&format!(
             "  <testsuite name=\"{}\" tests=\"{tests}\" failures=\"{failures}\" errors=\"0\" skipped=\"{skipped}\" time=\"0.000\">\n{body}  </testsuite>\n",
             escape(project.profile.as_deref().unwrap_or("none"))
+        ));
+    }
+
+    // A dashboard shows the rating as a test case, so it sits beside the
+    // project suites instead of hiding in an attribute a reader never sees.
+    if let Some(rating) = rating_line(report) {
+        total_tests += 1;
+        suites.push_str(&format!(
+            "  <testsuite name=\"star rating\" tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"0.000\">\n    <testcase classname=\"lintlint\" name=\"{}\"/>\n  </testsuite>\n",
+            escape(&rating)
         ));
     }
 
@@ -440,7 +459,7 @@ fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         report.summary.violations_error,
         report.summary.violations_warn
     )?;
-    if let Some(stars) = stars_line(&rated_projects(report)) {
+    if let Some(stars) = rating_line(report) {
         write!(out, " | {stars}")?;
     }
     writeln!(out)
@@ -483,8 +502,9 @@ fn escape_property(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::stars_line;
-    use crate::report::StarReport;
+    use super::{junit, stars_line};
+    use crate::report::{ProjectReport, StarReport, Status, WorkspaceReport};
+    use crate::stars::tier_name;
 
     fn star_report(achieved: u8, target: u8, name: &str, target_name: &str) -> StarReport {
         StarReport {
@@ -523,6 +543,61 @@ mod tests {
             Some("Stars: 1.5 average (★★☆☆☆ ×1 · ★☆☆☆☆ ×1) | Targets: ★★★★★ ×2")
         );
 
+        // A project at the base of the ladder is part of the distribution,
+        // not silently left out of the average's spread.
+        let unrated = star_report(0, 5, "Base", "Sealed");
+        assert_eq!(
+            stars_line(&[&base, &unrated]).as_deref(),
+            Some("Stars: 0.5 average (★☆☆☆☆ ×1 · ☆☆☆☆☆ ×1) | Targets: ★★★★★ ×2")
+        );
+
         assert_eq!(stars_line(&[]), None);
+    }
+
+    fn rated_project(achieved: u8, target: u8) -> ProjectReport {
+        ProjectReport {
+            root: "/tmp/ws".to_string(),
+            profile: Some("demo".to_string()),
+            sha_pin_mode: None,
+            description: None,
+            parent: None,
+            status: Status::Pass,
+            checks: Vec::new(),
+            checks_run: 1,
+            suppressed: 0,
+            detail: None,
+            stars: Some(star_report(
+                achieved,
+                target,
+                tier_name(achieved),
+                tier_name(target),
+            )),
+            violations: Vec::new(),
+            fixes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn junit_report_carries_the_star_rating() {
+        let report =
+            WorkspaceReport::new(None, "/tmp/ws".to_string(), 1.0, vec![rated_project(3, 4)]);
+        let mut xml = Vec::new();
+        junit(&report, &mut xml).unwrap();
+        let xml = String::from_utf8(xml).unwrap();
+        assert!(
+            xml.contains("<testsuite name=\"star rating\" tests=\"1\""),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(
+                "<testcase classname=\"lintlint\" name=\"Stars: ★★★☆☆ 3/5 (Hardened) | Target: ★★★★☆ 4/5 (Audited)\"/>"
+            ),
+            "{xml}"
+        );
+        // The rating suite counts toward the report totals as one more test.
+        assert!(
+            xml.contains("<testsuites name=\"lintlint\" tests=\"2\""),
+            "{xml}"
+        );
     }
 }

@@ -1,3 +1,4 @@
+mod badge;
 mod baseline;
 mod checks;
 mod cli;
@@ -129,6 +130,13 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
     if let Some(path) = &args.html {
         html::write(&report, path)
             .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
+    }
+
+    if args.badge {
+        let written = badge::write(&report)?;
+        if args.verbose {
+            eprintln!("badge: {written} README file(s) updated");
+        }
     }
 
     let colorize = args.format == OutputFormat::Human
