@@ -1641,6 +1641,10 @@ fn enterprise_fixture_reaches_the_fifth_level() {
         "stdout: {stdout}"
     );
     assert!(stdout.contains("★★★★★"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Stars: ★★★★★ 5/5 (Sealed)"),
+        "stdout: {stdout}"
+    );
 }
 
 #[test]
@@ -1741,6 +1745,10 @@ fn sealed_human_output_shows_the_star_gap() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("Achieved: 1 Star(s) (Base) | Target: 5 Star(s) (Sealed)"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("Stars: ★☆☆☆☆ 1/5 (Base) | Target: ★★★★★ 5/5 (Sealed)"),
         "stdout: {stdout}"
     );
     assert!(

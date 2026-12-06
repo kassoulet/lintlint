@@ -230,7 +230,57 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         )?;
     }
     writeln!(out, "Checks executed: {}", report.summary.checks_run)?;
+    let rated: Vec<&crate::report::StarReport> = report
+        .projects
+        .iter()
+        .filter_map(|project| project.stars.as_ref())
+        .collect();
+    if let Some(stars) = stars_line(&rated) {
+        writeln!(out, "{stars}")?;
+    }
     Ok(())
+}
+
+/// The closing rating: a single project's achieved and target tier, or the
+/// average and distribution across a multi-project workspace.
+fn stars_line(projects: &[&crate::report::StarReport]) -> Option<String> {
+    if let Some(stars) = projects.first().filter(|_| projects.len() == 1) {
+        let mut line = format!(
+            "Stars: {} {}/5 ({})",
+            glyph(stars.achieved),
+            stars.achieved,
+            stars.name
+        );
+        if stars.target > stars.achieved {
+            line.push_str(&format!(
+                " | Target: {} {}/5 ({})",
+                glyph(stars.target),
+                stars.target,
+                stars.target_name
+            ));
+        }
+        return Some(line);
+    }
+    if projects.is_empty() {
+        return None;
+    }
+
+    let mut counts = [0usize; 6];
+    for stars in projects {
+        counts[usize::from(stars.achieved.min(5))] += 1;
+    }
+    let total: usize = projects
+        .iter()
+        .map(|stars| usize::from(stars.achieved.min(5)))
+        .sum();
+    let average = total as f64 / projects.len() as f64;
+    let distribution = (1..=5)
+        .rev()
+        .filter(|level| counts[usize::from(*level)] > 0)
+        .map(|level| format!("{} ×{}", glyph(level), counts[usize::from(level)]))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    Some(format!("Stars: {average:.1} average ({distribution})"))
 }
 
 /// Human output only: repeated findings with the same check, severity, message,
@@ -414,4 +464,43 @@ fn escape_data(value: &str) -> String {
 
 fn escape_property(value: &str) -> String {
     escape_data(value).replace(':', "%3A").replace(',', "%2C")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stars_line;
+    use crate::report::StarReport;
+
+    fn star_report(achieved: u8, target: u8, name: &str, target_name: &str) -> StarReport {
+        StarReport {
+            achieved,
+            target,
+            name: name.to_string(),
+            target_name: target_name.to_string(),
+            blockers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn closing_rating_reports_single_and_workspace_ratings() {
+        let base = star_report(1, 5, "Base", "Sealed");
+        assert_eq!(
+            stars_line(&[&base]).as_deref(),
+            Some("Stars: ★☆☆☆☆ 1/5 (Base) | Target: ★★★★★ 5/5 (Sealed)")
+        );
+
+        let sealed = star_report(5, 5, "Sealed", "Sealed");
+        assert_eq!(
+            stars_line(&[&sealed]).as_deref(),
+            Some("Stars: ★★★★★ 5/5 (Sealed)")
+        );
+
+        let hardened = star_report(3, 4, "Hardened", "Audited");
+        assert_eq!(
+            stars_line(&[&base, &hardened]).as_deref(),
+            Some("Stars: 2.0 average (★★★☆☆ ×1 · ★☆☆☆☆ ×1)")
+        );
+
+        assert_eq!(stars_line(&[]), None);
+    }
 }
