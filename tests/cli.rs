@@ -1661,6 +1661,49 @@ fn go_work_directives_and_golangci_configuration_are_checked() {
     }
 }
 
+#[test]
+fn builtin_ruby_profile_requires_the_bundler_lockfile_and_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("Gemfile"),
+        "source \"https://rubygems.org\"\n\ngem \"rubocop\"\ngem \"bundler-audit\"\n",
+    );
+    write(
+        &dir.path().join("Gemfile.lock"),
+        "GEM\n  remote: https://rubygems.org/\n  specs:\n    rubocop (1.66.0)\n",
+    );
+    write(
+        &dir.path().join(".rubocop.yml"),
+        "AllCops:\n  NewCops: enable\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["profile"], "ruby", "{report}");
+    assert_eq!(report["projects"][0]["status"], "pass", "{report}");
+
+    let missing = tempfile::tempdir().unwrap();
+    write(
+        &missing.path().join("Gemfile"),
+        "source \"https://rubygems.org\"\n\ngem \"rubocop\"\ngem \"bundler-audit\"\n",
+    );
+    let output = run(&["scan", ".", "--format", "json"], missing.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["status"], "fail", "{report}");
+    let messages: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|violation| violation["message"].as_str())
+        .collect();
+    assert!(
+        messages.iter().any(
+            |message| message.contains("Missing lockfile:") && message.contains("Gemfile.lock")
+        ),
+        "{messages:?}"
+    );
+}
+
 const PREK_CONFIG: &str = r#"
 [profiles.prek]
 detect_all = ["pyproject.toml"]

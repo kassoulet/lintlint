@@ -195,7 +195,7 @@ Resolution order, first match wins:
 4. the built-in profiles (`security-base`, `supply-chain`, `repo-hygiene`,
    `sealed`, `repo`, `python-fast`, `python-slow`, `python-mypy`,
    `python-legacy`, `python-rs`, `python-meson`, `meson-cpp`, `meson-rs`,
-   `rust`, `node`, `generic`), see
+   `rust`, `node`, `ruby`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
    require a `pyproject.toml` and forbid `setup.py`; `python-fast` is the uv +
    ruff + ty variant and the default Python match, `python-slow` is uv + black +
@@ -239,6 +239,7 @@ Resolution order, first match wins:
 | `meson-rs` | Meson and Rust workspaces |
 | `rust` | Rust crates using `cargo fmt` + `clippy`, with this repository's own tiers |
 | `node` | Node and TypeScript packages |
+| `ruby` | Ruby projects using Bundler and rubocop, with `bundler-audit` as the advisory scanner |
 | `jvm` | JVM projects built with Gradle or Maven |
 | `go` | Go modules and workspaces (`go.work`) using `golangci-lint`, with a `go.sum` lockfile |
 | `cmake-cpp` | C / C++ projects built and tested with CMake and CTest |
@@ -294,7 +295,7 @@ its CI provides. This repository turns them on in its own
 
 | Criterion | Rule | What it checks |
 | --- | --- | --- |
-| `require_cve_scan` | `LL-CVE-001` | a stack-native scanner runs in CI or hooks: `cargo audit`, `cargo deny`, `pip-audit`, `safety check`, `npm/pnpm/bun audit`, `govulncheck` |
+| `require_cve_scan` | `LL-CVE-001` | a stack-native scanner runs in CI or hooks: `cargo audit`, `cargo deny`, `pip-audit`, `safety check`, `npm/pnpm/bun audit`, `govulncheck`, `bundler-audit` |
 | `require_osv_scanner` | `LL-CVE-002` | `osv-scanner` covers several ecosystems from the OSV database |
 | `forbid_ignored_cves_without_reason` | `LL-CVE-003` | every `ignore` entry in `audit.toml`, `deny.toml` or `.pip-audit.toml` has a `reason` or an `expires` date |
 | `require_openssf_scorecard` | `LL-SSF-001` | the `ossf/scorecard-action` workflow runs on main branch pushes |
@@ -548,7 +549,7 @@ check reports a missing key, a non-string value or a different string.
 | `golangci_config` | error / warn | When `golangci-lint` is required, a non-empty `.golangci.yml`/`.golangci.yaml`/`.golangci.toml`/`.golangci.json` exists and parses |
 | `go_workspace` | error | Every `use` directory in `go.work` exists and holds a `go.mod` |
 | `secret_hygiene` | error | Sensitive files (`.env`, `.env.local`, `.env.production`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, `service-account.json`, secret baseline files) are covered by `.gitignore` in nested directories too, and a sensitive file staged in git is reported even when ignored; `.env.example` and `.env.template` are exempt |
-| `vulnerability_scanner` | error | A required advisory scanner (`cargo audit`, `cargo deny`, `uv audit`, `trivy`, `grype`) runs in CI or hooks; `aquasecurity/trivy-action` and `anchore/scan-action` count as their tool |
+| `vulnerability_scanner` | error | A required advisory scanner (`cargo audit`, `cargo deny`, `uv audit`, `bundler-audit`, `trivy`, `grype`) runs in CI or hooks; `aquasecurity/trivy-action` and `anchore/scan-action` count as their tool |
 | `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
 | `dependabot_config` | warn | `.github/dependabot.yml` or a Renovate config exists and Dependabot covers `cargo`, `pip` or `github-actions` |
 | `cargo_deny` | error / warn | When `cargo deny` is required and `Cargo.toml` exists, `deny.toml` or `.cargo/deny.toml` enforces license allowlists, duplicate crates and security advisories |
@@ -591,13 +592,13 @@ match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
 `pyproject.toml`, `meson.build`, `meson_options.txt`, `meson.options`,
 `subprojects/*.wrap`, `.bandit`, `bandit.yaml`, `.gitleaks.toml`,
 `gitleaks.toml`, `.trufflehog.yaml`, `Cargo.toml`, `go.mod`, `go.work`,
-`.golangci.yml`, `prek.toml`, `package.json`,
+`.golangci.yml`, `Gemfile`, `.rubocop.yml`, `prek.toml`, `package.json`,
 `.pre-commit-config.yaml`, `ruff.toml`, `tox.ini`, `Makefile`, every
 `.github/workflows/*.yml` and a few more. Bandit, gitleaks, trufflehog
 and detect-secrets are recognized tool tokens; gitleaks hook ids such as
 `gitleaks-docker` count whether they run in hooks and CI. `cargo audit`,
-`cargo-audit`, `cargo deny`, `cargo-deny`, `uv audit`, `trivy`, `grype`,
-`syft`, `reuse` and `scorecard` are
+`cargo-audit`, `cargo deny`, `cargo-deny`, `uv audit`, `bundler-audit`,
+`bundle audit`, `trivy`, `grype`, `syft`, `reuse` and `scorecard` are
 recognized supply-chain tokens.
 Supply-chain checks also read `deny.toml`/`.cargo/deny.toml`,
 `.github/dependabot.yml`, `renovate.json`, `LICENSE`/`LICENSES/`, `README.md`,

@@ -621,6 +621,8 @@ const VULNERABILITY_SCANNERS: &[&str] = &[
     "cargo deny",
     "pnpm audit",
     "govulncheck",
+    "bundler-audit",
+    "bundle audit",
     "osv-scanner",
     "dependency-review",
 ];
@@ -641,7 +643,7 @@ pub fn check_vulnerability_scan(root: &Path) -> Vec<Violation> {
         Violation::new(
             "advisory",
             Severity::Error,
-            "Missing dependency vulnerability scan: no cargo audit, uv audit, pip-audit, npm audit or dependency-review step in CI or hooks",
+            "Missing dependency vulnerability scan: no cargo audit, uv audit, pip-audit, npm audit, bundler-audit or dependency-review step in CI or hooks",
         )
         .with_hint("add `cargo audit` or `uv audit` to CI or hooks"),
     ]

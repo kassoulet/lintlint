@@ -17,6 +17,8 @@ const CANDIDATES: &[&str] = &[
     ".golangci.yaml",
     ".golangci.toml",
     ".golangci.json",
+    "Gemfile",
+    ".rubocop.yml",
     "prek.toml",
     "package.json",
     "rust-toolchain.toml",
@@ -142,6 +144,9 @@ fn canonical_tool(token: &str) -> Option<&'static str> {
         "cargo-deny" => Some("cargo deny"),
         "cargo-sbom" | "cargo-sboms" | "cargo sboms" => Some("cargo sbom"),
         "spdx-tool" => Some("spdx"),
+        "bundle-audit" | "bundler-audit" | "bundle audit" | "bundler audit" => {
+            Some("bundler-audit")
+        }
         _ => None,
     }
 }

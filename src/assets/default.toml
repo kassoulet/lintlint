@@ -354,6 +354,22 @@ check_toolchain_consistency = true
 lockfiles = ["go.sum"]
 
 # ------------------------------------------------------------------------------
+# PROFILE: Ruby project
+# ------------------------------------------------------------------------------
+# Bundler pins the dependency graph in `Gemfile.lock`, and rubocop is the
+# linter; `bundler-audit` is the stack's dependency advisory scanner.
+[profiles.ruby]
+description = "Ruby project using Bundler and rubocop"
+detect_any = ["Gemfile", ".rubocop.yml", ".ruby-version"]
+
+[profiles.ruby.checks]
+required_tools = ["rubocop", "bundler-audit"]
+require_lockfile = true
+
+[profiles.ruby.dependencies]
+lockfiles = ["Gemfile.lock"]
+
+# ------------------------------------------------------------------------------
 # PROFILE: CMake C / C++ project
 # ------------------------------------------------------------------------------
 [profiles.cmake-cpp]
