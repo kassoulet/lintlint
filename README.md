@@ -34,13 +34,13 @@ fail. The repository profile answers for the shared files (`SECURITY.md`, licenc
 not repeat the repository's requirements. Aiming higher is only reporting, and
 `--enforce-stars <LEVEL>` is what turns the aim into a failure.
 
-| Level | Tier | Items the level adds | Fields |
-| --- | --- | --- | --- |
-| 1 | Base | a git repository, a declared license and `.gitignore` covering the detected stacks | `require_git`, `require_license`, `required_files`, `require_clean_gitignore` |
-| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs (deployments queue instead) and a pre-commit or prek hook configuration | `require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config` |
-| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching | `require_sha_pins`, `require_ci_permissions`, `require_ci_caching` |
-| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix | `required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions` |
-| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs | `require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds` |
+| Level | Tier | Items the level adds |
+| --- | --- | --- |
+| 1 | Base | a git repository, a declared license and `.gitignore` covering the detected stacks |
+| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs (deployments queue instead) and a pre-commit or prek hook configuration |
+| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching |
+| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix |
+| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs |
 
 ## Install
 
