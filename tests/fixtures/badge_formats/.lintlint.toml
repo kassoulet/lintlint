@@ -1,6 +1,11 @@
 [profiles.docs]
 description = "Documented projects on a one-level ladder"
-detect_any = ["README.rst", "README.adoc"]
+detect_any = [
+  "README.markdown",
+  "README.asciidoc",
+  "README.rst",
+  "README.adoc",
+]
 default_star_target = 1
 
 [profiles.docs.stars.1]

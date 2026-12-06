@@ -40,9 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `--badge` writes a shields.io star rating badge into every rated project's
-  `README.md`, `README.rst` or `README.adoc`, below its title, and refreshes
-  an existing badge in place. `--badge --dry-run` prints the badge markup and
-  writes nothing.
+  README (`README.md`, `README.markdown`, `README.rst`, `README.adoc` or
+  `README.asciidoc`), below its title, and refreshes an existing badge in
+  place. `--badge --dry-run` prints the badge markup and writes nothing.
+- A `readme_badge` warning reports a README badge whose rating no longer
+  matches the project's, so a stale badge is refreshed with `--badge`
+  instead of silently misreporting the tier.
 - The JUnit report carries the closing star rating as a `star rating` test
   case, so CI dashboards show it beside the project suites.
 - The HTML report header shows the closing star rating; the multi-project

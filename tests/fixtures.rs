@@ -2230,8 +2230,10 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
     let dir = fixture("badge_formats");
     let rst_path = dir.path().join("docs-rst").join("README.rst");
     let adoc_path = dir.path().join("docs-adoc").join("README.adoc");
+    let markdown_path = dir.path().join("docs-markdown").join("README.markdown");
+    let asciidoc_path = dir.path().join("docs-asciidoc").join("README.asciidoc");
 
-    // A dry run prints both snippets and leaves the READMEs untouched.
+    // A dry run prints every snippet and leaves the READMEs untouched.
     let output = run(&["scan", ".", "--badge", "--dry-run"], dir.path());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
@@ -2243,20 +2245,19 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
         stderr.contains("image:https://img.shields.io/"),
         "stderr: {stderr}"
     );
+    assert!(stderr.contains("/README.markdown"), "stderr: {stderr}");
+    assert!(stderr.contains("/README.asciidoc"), "stderr: {stderr}");
     assert!(
-        stderr.contains("dry run: 2 badge(s) planned, no files were changed"),
+        stderr.contains("dry run: 4 badge(s) planned, no files were changed"),
         "stderr: {stderr}"
     );
-    assert!(
-        !fs::read_to_string(&rst_path)
-            .unwrap()
-            .contains("img.shields.io")
-    );
-    assert!(
-        !fs::read_to_string(&adoc_path)
-            .unwrap()
-            .contains("img.shields.io")
-    );
+    for path in [&rst_path, &adoc_path, &markdown_path, &asciidoc_path] {
+        assert!(
+            !fs::read_to_string(path).unwrap().contains("img.shields.io"),
+            "{}",
+            path.display()
+        );
+    }
 
     let output = run(&["scan", ".", "--badge"], dir.path());
     assert_eq!(output.status.code(), Some(0));
@@ -2270,7 +2271,7 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
     );
     assert!(
         rst.contains(
-            "\n   :target: https://github.com/lintlint/lintlint\n   :alt: lintlint star rating\n"
+            "\n   :target: https://github.com/kassoulet/lintlint\n   :alt: lintlint star rating\n"
         ),
         "{rst}"
     );
@@ -2281,8 +2282,22 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
         "{adoc}"
     );
     assert!(
-        adoc.contains("[lintlint star rating,link=https://github.com/lintlint/lintlint]"),
+        adoc.contains("[lintlint star rating,link=https://github.com/kassoulet/lintlint]"),
         "{adoc}"
+    );
+
+    let markdown = fs::read_to_string(&markdown_path).unwrap();
+    assert!(
+        markdown.starts_with(
+            "# gamma\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint"
+        ),
+        "{markdown}"
+    );
+    let asciidoc = fs::read_to_string(&asciidoc_path).unwrap();
+    assert!(
+        asciidoc
+            .starts_with("= delta\n:toc:\n\nimage:https://img.shields.io/static/v1?label=lintlint"),
+        "{asciidoc}"
     );
 
     // A second run refreshes each directive instead of stacking another.
@@ -2296,6 +2311,55 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
         1,
         "{adoc}"
     );
+    let markdown = fs::read_to_string(&markdown_path).unwrap();
+    assert_eq!(
+        markdown.matches("[![lintlint star rating]").count(),
+        1,
+        "{markdown}"
+    );
+    let asciidoc = fs::read_to_string(&asciidoc_path).unwrap();
+    assert_eq!(
+        asciidoc.matches("image:https://img.shields.io").count(),
+        1,
+        "{asciidoc}"
+    );
+}
+
+#[test]
+fn stale_readme_badge_is_reported() {
+    let dir = fixture("stale_badge");
+
+    // `current` advertises the rating it earns, while `stale` still shows the
+    // top tier it held before the ladder changed.
+    let output = run(
+        &["scan", ".", "--format", "json", "--fail-on", "warn"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    let project = |name: &str| {
+        report["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|project| project["root"].as_str().unwrap_or_default().ends_with(name))
+            .unwrap_or_else(|| panic!("no {name} project: {report}"))
+    };
+
+    let current = project("current");
+    assert_eq!(current["status"], "pass", "{current}");
+
+    let stale = project("stale");
+    assert_eq!(stale["status"], "fail", "{stale}");
+    let violation = stale["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|violation| violation["check"] == "readme_badge")
+        .unwrap_or_else(|| panic!("no readme_badge finding: {stale}"));
+    let message = violation["message"].as_str().unwrap_or_default();
+    assert!(message.contains("5/5 Sealed"), "{violation}");
+    assert!(message.contains("2/5 Wired"), "{violation}");
 }
 
 #[test]

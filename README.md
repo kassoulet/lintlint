@@ -1,6 +1,6 @@
 # lintlint
 
-[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%85%205%2F5%20Sealed&color=brightgreen)](https://github.com/lintlint/lintlint)
+[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%85%205%2F5%20Sealed&color=brightgreen)](https://github.com/kassoulet/lintlint)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/kassoulet/lintlint/badge)](https://scorecard.dev/viewer/?uri=github.com/kassoulet/lintlint)
 
 Fast, local-first workspace auditor for repository hygiene, git hooks, CI workflows
@@ -34,13 +34,13 @@ fail. The repository profile answers for the shared files (`SECURITY.md`, licenc
 not repeat the repository's requirements. Aiming higher is only reporting, and
 `--enforce-stars <LEVEL>` is what turns the aim into a failure.
 
-| Level | Tier | Items the level adds | Rule |
+| Level | Tier | Items the level adds | Fields |
 | --- | --- | --- | --- |
-| 1 | Base | a git repository, a declared license and `.gitignore` covering the detected stacks (`require_git`, `require_license`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-DOC-001`, `LL-HYG-001` |
-| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs (deployments queue instead) and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
-| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
-| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
-| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
+| 1 | Base | a git repository, a declared license and `.gitignore` covering the detected stacks | `require_git`, `require_license`, `required_files`, `require_clean_gitignore` |
+| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs (deployments queue instead) and a pre-commit or prek hook configuration | `require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config` |
+| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching | `require_sha_pins`, `require_ci_permissions`, `require_ci_caching` |
+| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix | `required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions` |
+| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs | `require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds` |
 
 ## Install
 
@@ -185,7 +185,7 @@ and remembers the choice; `auto` clears it so the report follows
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
 | `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with every check and its result, and the findings, in expandable details |
-| `--badge` | Add a shields.io star rating badge to each project's `README.md`, `README.rst` or `README.adoc`, below its title; a rerun refreshes the existing badge instead of adding a second one, and `--dry-run` prints the badge instead of writing it |
+| `--badge` | Add a shields.io star rating badge to each project's README (`README.md`, `README.markdown`, `README.rst`, `README.adoc` or `README.asciidoc`), below its title; a rerun refreshes the existing badge instead of adding a second one, and `--dry-run` prints the badge instead of writing it |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
@@ -575,6 +575,7 @@ check reports a missing key, a non-string value or a different string.
 | `cargo_deny` | error / warn | When `cargo deny` is required and `Cargo.toml` exists, `deny.toml` or `.cargo/deny.toml` enforces license allowlists, duplicate crates and security advisories |
 | `license_compliance` | error / warn | A `LICENSE`-style file or a `LICENSES/` directory exists, and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance; a multi-licensed project declares one file per license (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`) instead of a bare `LICENSE`, and every license file holds a recognised license text (MIT, Apache-2.0, GPL, LGPL, AGPL, MPL, EPL, BSD, ISC, Unlicense, CC0, CC-BY, BSL, Zlib), and a license declared in `Cargo.toml`, `pyproject.toml` (including `license = { file = ... }`, whose id is the text of that file, and a PEP 639 `license-files` list whose globs declare every file they match) or `package.json` has a file for each declared license while every shipped file is one the manifest lists; a text the check does not know, a `license = { file = ... }` that is missing, unreadable or unrecognised, a `license-files` pattern that matches no file (a list whose patterns all miss is one finding naming the whole list), or a manifest and files that disagree, is reported as a warning |
 | `readme_structure` | warn | `README.md` has Installation, Usage and License or Contributing headings |
+| `readme_badge` | warn | A lintlint badge in the README advertises the rating the scan settled on; `--badge` refreshes it |
 | `security_policy` | error | `SECURITY.md` explains private vulnerability reporting and its disclosure channel |
 | `contributing_guide` | warn | `CONTRIBUTING.md` documents local setup and pull request guidance |
 | `changelog_format` | warn | `CHANGELOG.md` follows Keep a Changelog or Conventional Commits |
@@ -712,7 +713,7 @@ suppressions keep working across releases.
 | Tools and files | `required_tools`, `forbidden_tools`, `required_files`, `forbidden_files`, `toml_sections`, `toml_values`, `hygiene` |
 | Security & SAST | `bandit_config`, `secret_scanner`, `gitleaks_config`, `secret_hygiene` |
 | Supply Chain | `vulnerability_scanner`, `sbom_generation`, `dependabot_config`, `cargo_deny` |
-| Governance & Hygiene | `license_compliance`, `readme_structure`, `security_policy`, `contributing_guide`, `changelog_format`, `scorecard_ci` |
+| Governance & Hygiene | `license_compliance`, `readme_structure`, `readme_badge`, `security_policy`, `contributing_guide`, `changelog_format`, `scorecard_ci` |
 | Star Gating | `star_gate` |
 | Devcontainer | `devcontainer_config` |
 | OS Matrix | `ci_os_matrix` |

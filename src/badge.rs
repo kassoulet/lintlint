@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::config::Result;
-use crate::report::{StarReport, WorkspaceReport};
+use crate::report::{Severity, StarReport, Violation, WorkspaceReport};
 use crate::stars::{glyph, tier_name};
 
 /// shields.io's static-badge endpoint. The label, message and colour ride as
@@ -22,10 +22,12 @@ const MARKER: &str = "img.shields.io/static/v1?label=lintlint";
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// The README files a badge can go into, most common first.
-const README_FILES: [(&str, Format); 3] = [
+const README_FILES: [(&str, Format); 5] = [
     ("README.md", Format::Markdown),
+    ("README.markdown", Format::Markdown),
     ("README.rst", Format::Rst),
     ("README.adoc", Format::AsciiDoc),
+    ("README.asciidoc", Format::AsciiDoc),
 ];
 
 /// The README syntax the badge is written in.
@@ -62,7 +64,7 @@ fn color(achieved: u8) -> &'static str {
 }
 
 /// The badge message, e.g. `★★★★☆ 4/5 Audited`.
-fn message(stars: &StarReport) -> String {
+pub(crate) fn message(stars: &StarReport) -> String {
     let achieved = stars.achieved.min(5);
     if achieved == 0 {
         format!("{} 0/5", glyph(0))
@@ -238,6 +240,19 @@ fn finish(lines: Vec<String>, newline: &str, trailing: bool) -> String {
     out
 }
 
+/// The README a badge belongs in: the first recognised flavour that exists.
+fn readme(root: &Path) -> Option<(PathBuf, Format)> {
+    README_FILES.iter().find_map(|(name, format)| {
+        let path = root.join(name);
+        path.is_file().then_some((path, *format))
+    })
+}
+
+/// That README's path, for checks that only need to read it.
+pub(crate) fn readme_path(root: &Path) -> Option<PathBuf> {
+    readme(root).map(|(path, _)| path)
+}
+
 /// The badge to write into each rated project, choosing the first README that
 /// exists. A project without a README, or without a rating, is left alone.
 pub fn plan(report: &WorkspaceReport) -> Vec<Planned> {
@@ -246,19 +261,87 @@ pub fn plan(report: &WorkspaceReport) -> Vec<Planned> {
         let Some(stars) = &project.stars else {
             continue;
         };
-        for (name, format) in README_FILES {
-            let path = Path::new(&project.root).join(name);
-            if path.is_file() {
-                planned.push(Planned {
-                    path,
-                    format,
-                    lines: format.badge(stars),
-                });
-                break;
-            }
+        if let Some((path, format)) = readme(Path::new(&project.root)) {
+            planned.push(Planned {
+                path,
+                format,
+                lines: format.badge(stars),
+            });
         }
     }
     planned
+}
+
+/// The rating a README's lintlint badge advertises, decoded back from its
+/// URL. `None` when the README carries no lintlint badge.
+fn advertised(readme: &str) -> Option<String> {
+    let line = readme.lines().find(|line| line.contains(MARKER))?;
+    let start = line.find("message=")? + "message=".len();
+    let value = line[start..]
+        .split(['&', ')', ']'])
+        .next()
+        .unwrap_or_default();
+    Some(decode(value))
+}
+
+/// Percent-decode a query value, the inverse of `encode`.
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2])) {
+                decoded.push(high * 16 + low);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Report a README badge that advertises a rating the project no longer
+/// holds. A README without a lintlint badge is left to `--badge`, which is
+/// opt-in.
+pub(crate) fn stale(root: &Path, stars: &StarReport) -> Vec<Violation> {
+    let Some(path) = readme_path(root) else {
+        return Vec::new();
+    };
+    let Ok(contents) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Some(advertised) = advertised(&contents) else {
+        return Vec::new();
+    };
+    let expected = message(stars);
+    if advertised == expected {
+        return Vec::new();
+    }
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    vec![
+        Violation::new(
+            "readme_badge",
+            Severity::Warn,
+            format!("{name} badge shows {advertised}, but the project rates {expected}"),
+        )
+        .with_file(name)
+        .with_hint("run `lintlint scan . --badge` to refresh the badge"),
+    ]
 }
 
 /// Write the planned badges, returning how many files changed.
@@ -277,7 +360,7 @@ pub fn apply(planned: &[Planned]) -> Result<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Format, badge_url, insert};
+    use super::{Format, advertised, badge_url, insert};
     use crate::report::StarReport;
     use crate::stars::tier_name;
 
@@ -315,7 +398,14 @@ mod tests {
     fn badge_is_a_markdown_image_linking_to_the_project() {
         let badge = markdown(&stars(1));
         assert!(badge.starts_with("[![lintlint star rating](https://img.shields.io/"));
-        assert!(badge.ends_with("](https://github.com/lintlint/lintlint)"));
+        assert!(badge.ends_with("](https://github.com/kassoulet/lintlint)"));
+    }
+
+    #[test]
+    fn advertised_rating_is_read_back_from_the_badge_url() {
+        let readme = format!("# alpha\n\n{}\n", markdown(&stars(3)));
+        assert_eq!(advertised(&readme).as_deref(), Some("★★★☆☆ 3/5 Hardened"));
+        assert_eq!(advertised("# alpha\n\nNo badge yet.\n"), None);
     }
 
     #[test]
@@ -371,7 +461,7 @@ mod tests {
         );
         assert!(
             first.contains(
-                "\n   :target: https://github.com/lintlint/lintlint\n   :alt: lintlint star rating\n"
+                "\n   :target: https://github.com/kassoulet/lintlint\n   :alt: lintlint star rating\n"
             ),
             "{first}"
         );
@@ -406,7 +496,7 @@ mod tests {
             "{first}"
         );
         assert!(
-            first.contains("[lintlint star rating,link=https://github.com/lintlint/lintlint]"),
+            first.contains("[lintlint star rating,link=https://github.com/kassoulet/lintlint]"),
             "{first}"
         );
 

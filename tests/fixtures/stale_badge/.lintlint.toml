@@ -1,0 +1,10 @@
+[profiles.docs]
+description = "Documented projects on a two-level ladder"
+detect_any = ["README.md"]
+default_star_target = 2
+
+[profiles.docs.stars.1]
+require_license = true
+
+[profiles.docs.stars.2]
+required_files = [".gitignore"]

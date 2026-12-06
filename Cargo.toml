@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 description = "Fast, local-first CLI workspace auditor for repository hygiene, git hooks, CI workflows and toolchain choices"
 license = "MIT"
-repository = "https://github.com/lintlint/lintlint"
+repository = "https://github.com/kassoulet/lintlint"
 keywords = ["cli", "audit", "lint", "ci", "workspace"]
 categories = ["command-line-utilities", "development-tools"]
 

@@ -24,7 +24,7 @@ use rayon::prelude::*;
 use crate::cli::{BaselineArgs, Cli, Command, ProfileCommand, ScanArgs, WorkspaceArgs};
 use crate::config::{Config, Profile, Result};
 use crate::report::{
-    BaselineReport, ProjectReport, Severity, ShaPinMode, Violation, WorkspaceReport,
+    BaselineReport, CheckOutcome, ProjectReport, Severity, ShaPinMode, Violation, WorkspaceReport,
 };
 use crate::reporter::OutputFormat;
 
@@ -491,6 +491,34 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                     stars::evaluate_profiles(&project.root, &profiles, filter.enforced_stars());
                 if let Some(merged) = report.stars.as_mut() {
                     stars::cap(merged, &report.checks);
+                }
+                // A README badge advertises the rating the project had when it
+                // was written, so it can only be compared once the merged
+                // rating settles. The finding is not fed back into the cap:
+                // refreshing the badge is the fix, so letting it lower the
+                // rating would move the number being compared.
+                if filter.allows(checks::Category::Hygiene) {
+                    if let Some(stars) = report.stars.clone() {
+                        let levels = stars::check_levels(&profiles);
+                        let level = stars::level_for(&levels, "README badge");
+                        let mut findings = badge::stale(&project.root, &stars);
+                        for violation in &mut findings {
+                            violation.level = level;
+                        }
+                        report.checks_run += 1;
+                        report.checks.push(CheckOutcome {
+                            check: "README badge".to_string(),
+                            findings: findings.len(),
+                            severity: findings.iter().map(|violation| violation.severity).max(),
+                            details: findings.iter().map(Violation::render).collect(),
+                            profile: report.profile.clone(),
+                            level,
+                        });
+                        if !findings.is_empty() {
+                            report.violations.extend(findings);
+                            report.refresh_status();
+                        }
+                    }
                 }
                 // The per-profile star gates are recomputed from the merged
                 // rating below.
