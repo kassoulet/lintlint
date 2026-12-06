@@ -2210,10 +2210,11 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
     let alpha = fs::read_to_string(dir.path().join("alpha").join("README.md")).unwrap();
     assert!(
         alpha.starts_with(
-            "# alpha\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&color=orange)]"
+            "[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&color=orange)]"
         ),
         "{alpha}"
     );
+    assert!(alpha.contains("\n\n# alpha\n"), "{alpha}");
     let beta = fs::read_to_string(dir.path().join("beta").join("README.md")).unwrap();
     assert!(
         beta.contains("message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&"),
@@ -2267,11 +2268,10 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
 
     let rst = fs::read_to_string(&rst_path).unwrap();
     assert!(
-        rst.starts_with(
-            "alpha\n=====\n\n.. image:: https://img.shields.io/static/v1?label=lintlint"
-        ),
+        rst.starts_with(".. image:: https://img.shields.io/static/v1?label=lintlint"),
         "{rst}"
     );
+    assert!(rst.contains("\n\nalpha\n=====\n"), "{rst}");
     assert!(
         rst.contains(
             "\n   :target: https://github.com/kassoulet/lintlint\n   :alt: lintlint star rating\n"
@@ -2281,9 +2281,10 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
 
     let adoc = fs::read_to_string(&adoc_path).unwrap();
     assert!(
-        adoc.starts_with("= beta\n:toc:\n\nimage:https://img.shields.io/static/v1?label=lintlint"),
+        adoc.starts_with("image:https://img.shields.io/static/v1?label=lintlint"),
         "{adoc}"
     );
+    assert!(adoc.contains("\n\n= beta\n:toc:\n"), "{adoc}");
     assert!(
         adoc.contains("[lintlint star rating,link=https://github.com/kassoulet/lintlint]"),
         "{adoc}"
@@ -2292,16 +2293,17 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
     let markdown = fs::read_to_string(&markdown_path).unwrap();
     assert!(
         markdown.starts_with(
-            "# gamma\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint"
+            "[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint"
         ),
         "{markdown}"
     );
+    assert!(markdown.contains("\n\n# gamma\n"), "{markdown}");
     let asciidoc = fs::read_to_string(&asciidoc_path).unwrap();
     assert!(
-        asciidoc
-            .starts_with("= delta\n:toc:\n\nimage:https://img.shields.io/static/v1?label=lintlint"),
+        asciidoc.starts_with("image:https://img.shields.io/static/v1?label=lintlint"),
         "{asciidoc}"
     );
+    assert!(asciidoc.contains("\n\n= delta\n:toc:\n"), "{asciidoc}");
 
     // A second run refreshes each directive instead of stacking another.
     run(&["scan", ".", "--badge"], dir.path());

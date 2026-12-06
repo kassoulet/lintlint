@@ -125,6 +125,39 @@ impl Format {
         }
     }
 
+    /// Whether a line starts a badge image.
+    fn is_badge_line(self, line: &str) -> bool {
+        let trimmed = line.trim_start();
+        match self {
+            Self::Markdown => trimmed.starts_with("[![") || trimmed.starts_with("!["),
+            Self::Rst => trimmed.starts_with(".. image::"),
+            Self::AsciiDoc => trimmed.starts_with("image:"),
+        }
+    }
+
+    /// Where a first lintlint badge joins the badges already at the top of the
+    /// page or under its title. `None` when the page has none, so the badge
+    /// opens the document.
+    fn badge_index(self, lines: &[String]) -> Option<usize> {
+        let top = lines.iter().position(|line| !line.trim().is_empty());
+        if let Some(index) = top {
+            if self.is_badge_line(&lines[index]) {
+                return Some(index);
+            }
+        }
+        let below_title = lines
+            .iter()
+            .enumerate()
+            .skip(self.title_end(lines))
+            .find(|(_, line)| !line.trim().is_empty());
+        if let Some((index, _)) = below_title {
+            if self.is_badge_line(&lines[index]) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
     /// The index just past the document title, where a badge belongs.
     fn title_end(self, lines: &[String]) -> usize {
         match self {
@@ -185,8 +218,8 @@ fn is_asciidoc_attribute(line: &str) -> bool {
     trimmed.starts_with(':') && trimmed.len() > 1 && trimmed[1..].contains(':')
 }
 
-/// Put the badge into `readme`, after its title and at the top when it has
-/// none. An existing lintlint badge is replaced in place, so a rerun refreshes
+/// Put the badge into `readme`: at the top of the page, with the badges
+/// already there, or in its existing lintlint badge's place. A rerun refreshes
 /// the rating instead of stacking badges.
 fn insert(readme: &str, badge: &[String], format: Format) -> String {
     let newline = if readme.contains("\r\n") {
@@ -210,19 +243,20 @@ fn insert(readme: &str, badge: &[String], format: Format) -> String {
         return finish(lines, newline, trailing);
     }
 
-    let content = format.title_end(&lines);
-    let rest: Vec<String> = lines
-        .drain(content..)
-        .skip_while(|line| line.is_empty())
-        .collect();
-    let mut out: Vec<String> = lines;
-    if !out.is_empty() {
-        out.push(String::new());
-    }
-    out.extend(badge.iter().cloned());
-    if !rest.is_empty() {
-        out.push(String::new());
-        out.extend(rest);
+    let mut out: Vec<String> = Vec::with_capacity(lines.len() + badge.len() + 2);
+    match format.badge_index(&lines) {
+        Some(index) => {
+            out.extend(lines[..index].iter().cloned());
+            out.extend(badge.iter().cloned());
+            out.extend(lines[index..].iter().cloned());
+        }
+        None => {
+            out.extend(badge.iter().cloned());
+            if !lines.is_empty() {
+                out.push(String::new());
+            }
+            out.extend(lines);
+        }
     }
     finish(out, newline, trailing)
 }
@@ -485,19 +519,43 @@ mod tests {
     }
 
     #[test]
-    fn insert_puts_the_badge_after_the_first_heading() {
+    fn insert_puts_the_first_badge_above_the_title() {
         assert_eq!(
             insert(
                 "# alpha\n\nReaches the second star level.\n",
                 &line("BADGE"),
                 Format::Markdown
             ),
-            "# alpha\n\nBADGE\n\nReaches the second star level.\n"
+            "BADGE\n\n# alpha\n\nReaches the second star level.\n"
         );
-        // A README with no title still gets the badge, at the top.
+        // A README with no title also gets the badge at the top.
         assert_eq!(
             insert("Just some text.\n", &line("BADGE"), Format::Markdown),
             "BADGE\n\nJust some text.\n"
+        );
+    }
+
+    #[test]
+    fn insert_joins_the_badges_already_on_the_page() {
+        let badge = line("BADGE");
+        let other = "[![Build](https://ci.example/badge.svg)](https://ci.example)";
+        // Badges below the title keep their place and gain a neighbour.
+        assert_eq!(
+            insert(
+                &format!("# alpha\n\n{other}\n\nBody\n"),
+                &badge,
+                Format::Markdown
+            ),
+            format!("# alpha\n\nBADGE\n{other}\n\nBody\n")
+        );
+        // A badge block above the title gains the lintlint badge first.
+        assert_eq!(
+            insert(
+                &format!("{other}\n\n# alpha\n\nBody\n"),
+                &badge,
+                Format::Markdown
+            ),
+            format!("BADGE\n{other}\n\n# alpha\n\nBody\n")
         );
     }
 
@@ -514,14 +572,14 @@ mod tests {
             second.contains("message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&"),
             "{second}"
         );
-        assert!(second.starts_with("# alpha\n\n[![lintlint star rating]"));
+        assert!(second.starts_with("[![lintlint star rating]"));
     }
 
     #[test]
     fn insert_keeps_windows_line_endings() {
         assert_eq!(
             insert("# alpha\r\n\r\nBody\r\n", &line("BADGE"), Format::Markdown),
-            "# alpha\r\n\r\nBADGE\r\n\r\nBody\r\n"
+            "BADGE\r\n\r\n# alpha\r\n\r\nBody\r\n"
         );
     }
 
@@ -533,14 +591,12 @@ mod tests {
             Format::Rst,
         );
         assert!(
-            first.starts_with(
-                "alpha\n=====\n\n.. image:: https://img.shields.io/static/v1?label=lintlint"
-            ),
+            first.starts_with(".. image:: https://img.shields.io/static/v1?label=lintlint"),
             "{first}"
         );
         assert!(
             first.contains(
-                "\n   :target: https://github.com/kassoulet/lintlint\n   :alt: lintlint star rating\n"
+                "\n   :target: https://github.com/kassoulet/lintlint\n   :alt: lintlint star rating\n\nalpha\n=====\n"
             ),
             "{first}"
         );
@@ -559,9 +615,10 @@ mod tests {
         let badge = Format::Rst.badge(&stars(1));
         let readme = insert("=====\nTitle\n=====\n\nBody.\n", &badge, Format::Rst);
         assert!(
-            readme.starts_with("=====\nTitle\n=====\n\n.. image:: https://img.shields.io/"),
+            readme.starts_with(".. image:: https://img.shields.io/"),
             "{readme}"
         );
+        assert!(readme.contains("\n\n=====\nTitle\n=====\n"), "{readme}");
     }
 
     #[test]
@@ -572,13 +629,11 @@ mod tests {
             Format::AsciiDoc,
         );
         assert!(
-            first.starts_with(
-                "= beta\n:toc:\n\nimage:https://img.shields.io/static/v1?label=lintlint"
-            ),
+            first.starts_with("image:https://img.shields.io/static/v1?label=lintlint"),
             "{first}"
         );
         assert!(
-            first.contains("[lintlint star rating,link=https://github.com/kassoulet/lintlint]"),
+            first.contains("[lintlint star rating,link=https://github.com/kassoulet/lintlint]\n\n= beta\n:toc:\n"),
             "{first}"
         );
 

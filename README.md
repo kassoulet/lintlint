@@ -185,7 +185,7 @@ and remembers the choice; `auto` clears it so the report follows
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
 | `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with every check and its result, and the findings, in expandable details |
-| `--badge` | Add a shields.io star rating badge to each project's README (`README.md`, `README.markdown`, `README.rst`, `README.adoc` or `README.asciidoc`), below its title; a rerun refreshes the existing badge instead of adding a second one, and `--dry-run` prints the badge instead of writing it |
+| `--badge` | Add a shields.io star rating badge to each project's README (`README.md`, `README.markdown`, `README.rst`, `README.adoc` or `README.asciidoc`): at the top of the page, next to the badges already there; an existing lintlint badge is refreshed in place, and `--dry-run` prints the badge instead of writing it |
 | `--json-schema` | Print the versioned JSON report schema and exit |
 | `-v, --verbose` | Print the resolved config, profile assignments and change-filter notes to stderr |
 
