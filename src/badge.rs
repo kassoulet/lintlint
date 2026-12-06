@@ -124,9 +124,9 @@ impl Format {
         }
     }
 
-    /// Where a first lintlint badge joins the badges already at the top of the
-    /// page or under its title. `None` when the page has none, so the badge
-    /// opens the document.
+    /// Where the badge block already at the top of the page, or under its
+    /// title, starts. `None` when the page has no badges, so a first lintlint
+    /// badge opens the document.
     fn badge_index(self, lines: &[String]) -> Option<usize> {
         let top = lines.iter().position(|line| !line.trim().is_empty());
         if let Some(index) = top {
@@ -145,6 +145,21 @@ impl Format {
             }
         }
         None
+    }
+
+    /// The index just past the badge block starting at `start`, so a badge
+    /// added to the list follows the badges already there.
+    fn badge_end(self, lines: &[String], start: usize) -> usize {
+        let mut index = start;
+        while index < lines.len() && self.is_badge_line(&lines[index]) {
+            index += 1;
+            if self == Self::Rst {
+                while index < lines.len() && is_rst_option(&lines[index]) {
+                    index += 1;
+                }
+            }
+        }
+        index
     }
 
     /// The index just past the document title, where a badge belongs.
@@ -207,7 +222,7 @@ fn is_asciidoc_attribute(line: &str) -> bool {
     trimmed.starts_with(':') && trimmed.len() > 1 && trimmed[1..].contains(':')
 }
 
-/// Put the badge into `readme`: at the top of the page, with the badges
+/// Put the badge into `readme`: at the top of the page, after the badges
 /// already there, or in its existing lintlint badge's place. A rerun refreshes
 /// the rating instead of stacking badges.
 fn insert(readme: &str, badge: &[String], format: Format) -> String {
@@ -234,10 +249,11 @@ fn insert(readme: &str, badge: &[String], format: Format) -> String {
 
     let mut out: Vec<String> = Vec::with_capacity(lines.len() + badge.len() + 2);
     match format.badge_index(&lines) {
-        Some(index) => {
-            out.extend(lines[..index].iter().cloned());
+        Some(start) => {
+            let end = format.badge_end(&lines, start);
+            out.extend(lines[..end].iter().cloned());
             out.extend(badge.iter().cloned());
-            out.extend(lines[index..].iter().cloned());
+            out.extend(lines[end..].iter().cloned());
         }
         None => {
             out.extend(badge.iter().cloned());
@@ -525,26 +541,38 @@ mod tests {
     }
 
     #[test]
-    fn insert_joins_the_badges_already_on_the_page() {
+    fn insert_appends_to_the_badges_already_on_the_page() {
         let badge = line("BADGE");
         let other = "[![Build](https://ci.example/badge.svg)](https://ci.example)";
-        // Badges below the title keep their place and gain a neighbour.
+        // Badges below the title keep their place and gain a follower.
         assert_eq!(
             insert(
                 &format!("# alpha\n\n{other}\n\nBody\n"),
                 &badge,
                 Format::Markdown
             ),
-            format!("# alpha\n\nBADGE\n{other}\n\nBody\n")
+            format!("# alpha\n\n{other}\nBADGE\n\nBody\n")
         );
-        // A badge block above the title gains the lintlint badge first.
+        // A badge block above the title gains the lintlint badge last too.
         assert_eq!(
             insert(
                 &format!("{other}\n\n# alpha\n\nBody\n"),
                 &badge,
                 Format::Markdown
             ),
-            format!("BADGE\n{other}\n\n# alpha\n\nBody\n")
+            format!("{other}\nBADGE\n\n# alpha\n\nBody\n")
+        );
+        // An reStructuredText badge carries option lines that end with it.
+        let rst = insert(
+            "alpha\n=====\n\n.. image:: https://ci.example/badge.svg\n   :target: https://ci.example\n\nBody.\n",
+            &Format::Rst.badge(&stars(2)),
+            Format::Rst,
+        );
+        assert!(
+            rst.contains(
+                "   :target: https://ci.example\n.. image:: https://img.shields.io/static/v1?label=lintlint"
+            ),
+            "{rst}"
         );
     }
 

@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--badge` writes a shields.io star rating badge into every rated project's
   README (`README.md`, `README.markdown`, `README.rst`, `README.adoc` or
-  `README.asciidoc`): at the top of the page, next to the badges already
+  `README.asciidoc`): at the top of the page, after the badges already
   there, and in place when a lintlint badge exists. The badge shows the stars
   alone, in a fixed orange with the GitHub Actions logo.
   `--badge --dry-run` prints the badge markup and writes nothing.
