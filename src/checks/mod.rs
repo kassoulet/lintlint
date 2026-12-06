@@ -530,6 +530,25 @@ pub fn analyze(
     for violation in &mut violations {
         violation.level = crate::stars::level_for(&levels, &violation.check);
     }
+    // A check that no profile attaches to a star level would neither block a
+    // tier nor lower the rating, so it fails the scan instead of silently
+    // being ignored.
+    let names: Vec<&str> = outcomes
+        .iter()
+        .map(|outcome| outcome.check.as_str())
+        .collect();
+    for check in crate::stars::unmapped(&levels, names) {
+        violations.push(
+            Violation::new(
+                "check_levels",
+                Severity::Error,
+                format!("No star level declared for check \"{check}\""),
+            )
+            .with_hint(format!(
+                "add \"{check}\" to `[profiles.<name>.check_levels]`"
+            )),
+        );
+    }
     let mut stars = crate::stars::evaluate(root, profile, filter.enforced_stars());
     if let Some(report) = &mut stars {
         crate::stars::cap(report, &outcomes);

@@ -44,13 +44,34 @@ pub fn check_levels(profiles: &[(&str, &Profile)]) -> BTreeMap<String, u8> {
 
 /// The level a check is attached to: the longest matching prefix wins, so
 /// `"required tool"` covers `required tool "shellcheck"`.
+///
+/// An outcome spells a check `required tool "shellcheck"` while its findings
+/// use the `required_tools` id, so underscores and spaces are interchangeable.
 pub fn level_for(levels: &BTreeMap<String, u8>, check: &str) -> Option<u8> {
-    let check = check.to_ascii_lowercase();
+    let check = normalized(check);
     levels
         .iter()
-        .filter(|(prefix, _)| check.starts_with(&prefix.to_ascii_lowercase()))
+        .filter(|(prefix, _)| check.starts_with(&normalized(prefix)))
         .max_by_key(|(prefix, _)| prefix.len())
         .map(|(_, level)| *level)
+}
+
+fn normalized(check: &str) -> String {
+    check.to_ascii_lowercase().replace('_', " ")
+}
+
+/// The executed checks that no resolved map attaches to a star level.
+///
+/// A check without a level would neither block a tier nor lower the rating,
+/// so the caller reports it instead of silently ignoring it.
+pub fn unmapped<'a>(
+    levels: &BTreeMap<String, u8>,
+    checks: impl IntoIterator<Item = &'a str>,
+) -> Vec<&'a str> {
+    checks
+        .into_iter()
+        .filter(|check| level_for(levels, check).is_none())
+        .collect()
 }
 
 pub fn tier_name(level: u8) -> &'static str {
@@ -676,7 +697,7 @@ fn blocker_for(star: u8, violation: Violation) -> StarBlocker {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_devcontainer, evaluate, glyph, text_glyph};
+    use super::{check_devcontainer, evaluate, glyph, text_glyph, unmapped};
     use crate::config::{Profile, StarTier};
     use crate::report::Severity;
     use std::fs;
@@ -687,6 +708,27 @@ mod tests {
         assert_eq!(glyph(4), "★★★★☆");
         assert_eq!(glyph(5), "★★★★★");
         assert_eq!(text_glyph(4), glyph(4));
+    }
+
+    #[test]
+    fn a_check_without_a_level_is_reported() {
+        use std::collections::BTreeMap;
+
+        let levels = BTreeMap::from([("required tool".to_string(), 1)]);
+        // A prefix covers the checks it starts with, and anything else has no
+        // level and is reported back for the scan to fail on. A finding's
+        // snake_case id matches the same prefix as the outcome's name.
+        assert_eq!(
+            unmapped(
+                &levels,
+                [
+                    "required tool \"shellcheck\"",
+                    "required_tools",
+                    "unmapped check"
+                ]
+            ),
+            vec!["unmapped check"]
+        );
     }
 
     #[test]
