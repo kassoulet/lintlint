@@ -2363,6 +2363,82 @@ fn stale_readme_badge_is_reported() {
 }
 
 #[test]
+fn a_stale_badge_caps_the_rating_and_fix_refreshes_it() {
+    const CONFIG: &str = r#"
+[profiles.repo]
+detect_all = [".git"]
+
+[profiles.repo.stars.1]
+require_git = true
+
+[profiles.repo.stars.2]
+require_license = true
+
+[profiles.repo.stars.3]
+required_files = [".gitignore"]
+
+[profiles.repo.stars.4]
+required_files = ["SECURITY.md"]
+
+[profiles.repo.stars.5]
+required_files = ["CONTRIBUTING.md"]
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join(".lintlint.toml"), CONFIG);
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(&dir.path().join(".gitignore"), "");
+    write(&dir.path().join("LICENSE"), "MIT\n");
+    write(&dir.path().join("SECURITY.md"), "");
+    write(&dir.path().join("CONTRIBUTING.md"), "");
+    let readme_path = dir.path().join("README.md");
+    write(
+        &readme_path,
+        "# demo\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86%201%2F5%20Base&color=red)](https://github.com/kassoulet/lintlint)\n",
+    );
+
+    // The project earns all five tiers, but the one-star badge blocks the
+    // Audited level it is attached to.
+    let output = run(
+        &["scan", ".", "--format", "json", "--fail-on", "warn"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    let project = &report["projects"][0];
+    assert_eq!(project["stars"]["achieved"], 3, "{report}");
+    assert!(
+        project["stars"]["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|blocker| blocker["check"] == "README badge" && blocker["star"] == 4),
+        "{report}"
+    );
+
+    // `--fix` rewrites the badge to the rating the project really holds, so
+    // the re-audited report passes at five stars.
+    let output = run(&["scan", ".", "--fix", "--format", "json"], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    let report = json(&output);
+    let project = &report["projects"][0];
+    let fix = project["fixes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|fix| fix["action"] == "badges")
+        .unwrap_or_else(|| panic!("no badges fix: {report}"));
+    assert_eq!(fix["applied"], true, "{fix}");
+    assert_eq!(project["stars"]["achieved"], 5, "{report}");
+    let readme = fs::read_to_string(&readme_path).unwrap();
+    assert!(readme.contains("5%2F5%20Sealed"), "{readme}");
+    assert_eq!(
+        readme.matches("lintlint star rating").count(),
+        1,
+        "{readme}"
+    );
+}
+
+#[test]
 fn category_workspace_skips_ci_findings() {
     let dir = fixture("category_workspace");
 

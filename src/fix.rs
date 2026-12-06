@@ -23,6 +23,8 @@ pub enum FixCategory {
     Hooks,
     Gitignore,
     Templates,
+    /// Refresh a README badge that advertises an outdated star rating.
+    Badges,
     /// Findings that are only ever reported, never rewritten.
     #[value(hide = true)]
     Manual,
@@ -56,6 +58,10 @@ enum Change {
         path: PathBuf,
         contents: String,
     },
+    Rewrite {
+        path: PathBuf,
+        contents: String,
+    },
     Shim {
         path: PathBuf,
         contents: String,
@@ -77,6 +83,26 @@ pub struct FixAction {
     root: PathBuf,
     #[serde(skip)]
     change: Change,
+}
+
+impl FixAction {
+    /// Rewrite a README badge that advertises a rating the project no longer
+    /// holds. `contents` is the whole refreshed README.
+    pub fn badge(root: &Path, path: &Path, contents: String) -> Self {
+        Self {
+            project: root.display().to_string(),
+            action: FixCategory::Badges,
+            risk: Risk::Safe,
+            target: relative(root, path),
+            root: root.to_path_buf(),
+            description: "refresh the README star badge".to_string(),
+            applied: false,
+            change: Change::Rewrite {
+                path: path.to_path_buf(),
+                contents,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -252,7 +278,7 @@ fn apply(action: &mut FixAction) -> std::io::Result<()> {
                 action.applied = true;
             }
         }
-        Change::Create { path, contents } => {
+        Change::Create { path, contents } | Change::Rewrite { path, contents } => {
             write_file(&action.root, &path, &contents)?;
             action.applied = true;
         }

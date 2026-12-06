@@ -180,7 +180,7 @@ and remembers the choice; `auto` clears it so the report follows
 | `--enforce-stars <LEVEL>` | Fail unless the project reaches this star level (1-5); without it, stars are reported but do not fail the scan |
 | `--check-levels` | Print the resolved check-to-star-level map and exit |
 | `--strict` | Treat warnings as errors |
-| `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
+| `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) and refresh a stale README badge |
 | `--dry-run` | Preview the planned fixes and `--badge` markup without writing anything |
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
@@ -575,7 +575,7 @@ check reports a missing key, a non-string value or a different string.
 | `cargo_deny` | error / warn | When `cargo deny` is required and `Cargo.toml` exists, `deny.toml` or `.cargo/deny.toml` enforces license allowlists, duplicate crates and security advisories |
 | `license_compliance` | error / warn | A `LICENSE`-style file or a `LICENSES/` directory exists, and `.reuse/dep5` or an `SPDX-License-Identifier` header declares REUSE compliance; a multi-licensed project declares one file per license (`LICENSE-MIT`, `LICENSE-APACHE`, `COPYING.LESSER`) instead of a bare `LICENSE`, and every license file holds a recognised license text (MIT, Apache-2.0, GPL, LGPL, AGPL, MPL, EPL, BSD, ISC, Unlicense, CC0, CC-BY, BSL, Zlib), and a license declared in `Cargo.toml`, `pyproject.toml` (including `license = { file = ... }`, whose id is the text of that file, and a PEP 639 `license-files` list whose globs declare every file they match) or `package.json` has a file for each declared license while every shipped file is one the manifest lists; a text the check does not know, a `license = { file = ... }` that is missing, unreadable or unrecognised, a `license-files` pattern that matches no file (a list whose patterns all miss is one finding naming the whole list), or a manifest and files that disagree, is reported as a warning |
 | `readme_structure` | warn | `README.md` has Installation, Usage and License or Contributing headings |
-| `readme_badge` | warn | A lintlint badge in the README advertises the rating the scan settled on; `--badge` refreshes it |
+| `readme_badge` | warn | A lintlint badge in the README advertises the rating the scan settled on, and caps the rating at Audited until refreshed with `--badge` or `--fix` |
 | `security_policy` | error | `SECURITY.md` explains private vulnerability reporting and its disclosure channel |
 | `contributing_guide` | warn | `CONTRIBUTING.md` documents local setup and pull request guidance |
 | `changelog_format` | warn | `CHANGELOG.md` follows Keep a Changelog or Conventional Commits |

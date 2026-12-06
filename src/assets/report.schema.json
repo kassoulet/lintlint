@@ -128,7 +128,7 @@
               "required": ["project", "action", "risk", "target", "description", "applied"],
               "properties": {
                 "project": { "type": "string" },
-                "action": { "enum": ["hooks", "gitignore", "templates"] },
+                "action": { "enum": ["hooks", "gitignore", "templates", "badges"] },
                 "risk": { "enum": ["safe", "interactive", "destructive"] },
                 "target": { "type": "string" },
                 "description": { "type": "string" },

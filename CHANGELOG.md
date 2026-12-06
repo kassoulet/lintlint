@@ -44,8 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `README.asciidoc`), below its title, and refreshes an existing badge in
   place. `--badge --dry-run` prints the badge markup and writes nothing.
 - A `readme_badge` warning reports a README badge whose rating no longer
-  matches the project's, so a stale badge is refreshed with `--badge`
-  instead of silently misreporting the tier.
+  matches the project's and caps the rating at Audited like any other
+  finding. `--badge` refreshes it, and `--fix` plans the same rewrite as a
+  safe `badges` action (`--fix-only badges` selects just that).
 - The JUnit report carries the closing star rating as a `star rating` test
   case, so CI dashboards show it beside the project suites.
 - The HTML report header shows the closing star rating; the multi-project
@@ -393,8 +394,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeated findings with the same rule, message and file keep one entry per
   line, so an inline suppression covers only the line it annotates.
 
-[Unreleased]: https://github.com/lintlint/lintlint/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/lintlint/lintlint/releases/tag/v0.1.1
+[Unreleased]: https://github.com/kassoulet/lintlint/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/kassoulet/lintlint/releases/tag/v0.1.1
 - Each check declares the star level it is attached to in the profile
   config (`[profiles.<name>.check_levels]`, keyed by a check-name prefix);
   the built-in mapping moves from code into the `star-ladder` profile, so a

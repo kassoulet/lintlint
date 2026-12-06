@@ -312,6 +312,19 @@ fn hex(byte: u8) -> Option<u8> {
     }
 }
 
+/// The refreshed README for a stale badge, for `--fix` to write. `None`
+/// when the README carries no lintlint badge, since adding one stays opt-in
+/// through `--badge`.
+pub(crate) fn refresh(root: &Path, stars: &StarReport) -> Option<(PathBuf, String)> {
+    let (path, format) = readme(root)?;
+    let contents = fs::read_to_string(&path).ok()?;
+    if !contents.lines().any(|line| line.contains(MARKER)) {
+        return None;
+    }
+    let updated = insert(&contents, &format.badge(stars), format);
+    (updated != contents).then_some((path, updated))
+}
+
 /// Report a README badge that advertises a rating the project no longer
 /// holds. A README without a lintlint badge is left to `--badge`, which is
 /// opt-in.

@@ -493,10 +493,11 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                     stars::cap(merged, &report.checks);
                 }
                 // A README badge advertises the rating the project had when it
-                // was written, so it can only be compared once the merged
-                // rating settles. The finding is not fed back into the cap:
-                // refreshing the badge is the fix, so letting it lower the
-                // rating would move the number being compared.
+                // was written, so it is compared once the merged rating has
+                // settled. Its own finding then caps its level like any other
+                // check; the comparison uses the rating from before that cap,
+                // so a stale badge cannot lower the number it is judged
+                // against and keep finding itself stale.
                 if filter.allows(checks::Category::Hygiene) {
                     if let Some(stars) = report.stars.clone() {
                         let levels = stars::check_levels(&profiles);
@@ -516,7 +517,21 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                         });
                         if !findings.is_empty() {
                             report.violations.extend(findings);
+                            if let Some(merged) = report.stars.as_mut() {
+                                stars::cap(merged, &report.checks);
+                            }
                             report.refresh_status();
+                            if plan_fixes {
+                                if let Some((path, contents)) =
+                                    badge::refresh(&project.root, &stars)
+                                {
+                                    report.fixes.push(fix::FixAction::badge(
+                                        &project.root,
+                                        &path,
+                                        contents,
+                                    ));
+                                }
+                            }
                         }
                     }
                 }
