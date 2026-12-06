@@ -226,7 +226,9 @@ Resolution order, first match wins:
    `meson-rs` extends it for Meson + Cargo hybrid projects. `security-base`
    requires `gitleaks` and forbids `detect-secrets`; `python-fast` and
    `python-rs` extend it and also require `bandit`, `bandit` configuration and
-   a gitleaks configuration. The Meson profiles require `gitleaks`, so a
+   a gitleaks configuration; `python-rs` additionally requires CI to run
+   `uv`, `ruff`, `ty`, `cargo clippy`, `cargo fmt` and `bandit`, so a tool the
+   profile enforces in configuration cannot be missing from the pipeline. The Meson profiles require `gitleaks`, so a
    project cannot silently skip security and secrets scanning. `supply-chain`
    requires advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins;
    `repo-hygiene` requires the license, README, security policy, contribution,

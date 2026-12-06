@@ -117,6 +117,13 @@ require_lockfile = true
 forbid_wildcard_deps = true
 check_workspace_deps = true
 
+[profiles.python-rs.ci]
+# The tools this profile enforces in configuration must actually run in CI:
+# the Python side through uv, ruff and ty, the Rust side through cargo, and
+# bandit as the security scanner. `required_tools` only proves they are
+# configured somewhere, not that a workflow runs them.
+required_steps = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
+
 [profiles.python-rs.inheritance]
 required_tools_mode = "extend"
 forbidden_tools_mode = "extend"

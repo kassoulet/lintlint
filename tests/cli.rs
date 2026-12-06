@@ -3015,6 +3015,44 @@ detect_all = ["package.json"]
 }
 
 #[test]
+fn python_rs_requires_its_tools_in_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::create_dir_all(dir.path().join(".github/workflows")).unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    write(
+        &dir.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv sync\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--format", "json", "--profile", "python-rs"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let missing: Vec<&str> = report["projects"][0]["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|violation| violation["check"] == "ci_steps")
+        .filter_map(|violation| violation["message"].as_str())
+        .collect();
+    for step in ["ruff", "ty", "cargo clippy", "cargo fmt", "bandit"] {
+        assert!(
+            missing.iter().any(|message| message.contains(step)),
+            "missing CI step {step}: {report}"
+        );
+    }
+}
+
+#[test]
 fn builtin_profiles_split_hybrid_and_single_stack_projects() {
     let dir = tempfile::tempdir().unwrap();
     let hybrid = dir.path().join("hybrid");
