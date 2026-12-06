@@ -2256,8 +2256,9 @@ fn badge_flag_writes_the_readme_flavour_it_finds() {
         stderr.contains("image:https://img.shields.io/"),
         "stderr: {stderr}"
     );
-    assert!(stderr.contains("/README.markdown"), "stderr: {stderr}");
-    assert!(stderr.contains("/README.asciidoc"), "stderr: {stderr}");
+    // Windows prints backslash-separated paths in the dry-run listing.
+    assert!(stderr.contains("README.markdown"), "stderr: {stderr}");
+    assert!(stderr.contains("README.asciidoc"), "stderr: {stderr}");
     assert!(
         stderr.contains("dry run: 4 badge(s) planned, no files were changed"),
         "stderr: {stderr}"
