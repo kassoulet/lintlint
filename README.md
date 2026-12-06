@@ -423,6 +423,23 @@ list of profiles instead. Only the repository (and the `sealed` and
 profiles check their own language rules without repeating the repository's
 files.
 
+Overlapping matches are resolved in a fixed order. A profile's specificity is
+the weight of its rules — each `detect_all` marker counts two, and every
+`detect_any` marker, `detect_content` rule and `detect_shell_scripts` flag
+counts one — and the highest score is considered first. A candidate whose
+`detect_all` markers are all required by a profile already selected is dropped
+as the same stack, while a profile that declares only `detect_any` markers
+names a different stack and is never dropped that way, which is how `repo`
+and `shell` can both apply to the same tree. Two profiles claiming identical
+markers are separated first by tool coverage: the one whose `required_tools`
+the `pyproject.toml` actually configures wins, so a pyproject running `black`
+and `pylint` selects the profile that checks them rather than whichever name
+sorts first. The name is the last tie-breaker, so a scan is deterministic.
+`lintlint profile why .` prints the verdict and reasons behind every profile.
+When no profile matches at all, the scan falls back to
+`settings.default_profile`; the default `"auto"` disables that fallback, and
+an unmatched project is reported as skipped.
+
 Detection can read a file's content as well as its name: `detect_content`
 maps a file to the strings any of which marks it, so a `build.gradle` that
 names the Kotlin plugin is a Kotlin marker while the same file name alone is
