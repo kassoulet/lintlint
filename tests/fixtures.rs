@@ -2210,12 +2210,15 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
     let alpha = fs::read_to_string(dir.path().join("alpha").join("README.md")).unwrap();
     assert!(
         alpha.starts_with(
-            "# alpha\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86%202%2F5%20Wired&color=orange)]"
+            "# alpha\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&color=orange)]"
         ),
         "{alpha}"
     );
     let beta = fs::read_to_string(dir.path().join("beta").join("README.md")).unwrap();
-    assert!(beta.contains("1%2F5%20Base"), "{beta}");
+    assert!(
+        beta.contains("message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&"),
+        "{beta}"
+    );
     assert!(beta.contains("&color=red"), "{beta}");
 
     // A second run refreshes the badge in place instead of adding another.
@@ -2358,8 +2361,8 @@ fn stale_readme_badge_is_reported() {
         .find(|violation| violation["check"] == "readme_badge")
         .unwrap_or_else(|| panic!("no readme_badge finding: {stale}"));
     let message = violation["message"].as_str().unwrap_or_default();
-    assert!(message.contains("5/5 Sealed"), "{violation}");
-    assert!(message.contains("2/5 Wired"), "{violation}");
+    assert!(message.contains("★★★★★"), "{violation}");
+    assert!(message.contains("★★☆☆☆"), "{violation}");
 }
 
 #[test]
@@ -2393,7 +2396,7 @@ required_files = ["CONTRIBUTING.md"]
     let readme_path = dir.path().join("README.md");
     write(
         &readme_path,
-        "# demo\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86%201%2F5%20Base&color=red)](https://github.com/kassoulet/lintlint)\n",
+        "# demo\n\n[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&color=red)](https://github.com/kassoulet/lintlint)\n",
     );
 
     // The project earns all five tiers, but the one-star badge blocks the
@@ -2430,7 +2433,10 @@ required_files = ["CONTRIBUTING.md"]
     assert_eq!(fix["applied"], true, "{fix}");
     assert_eq!(project["stars"]["achieved"], 5, "{report}");
     let readme = fs::read_to_string(&readme_path).unwrap();
-    assert!(readme.contains("5%2F5%20Sealed"), "{readme}");
+    assert!(
+        readme.contains("message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%85&"),
+        "{readme}"
+    );
     assert_eq!(
         readme.matches("lintlint star rating").count(),
         1,

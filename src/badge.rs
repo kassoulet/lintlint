@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::Result;
 use crate::report::{Severity, StarReport, Violation, WorkspaceReport};
-use crate::stars::{glyph, tier_name};
+use crate::stars::glyph;
 
 /// shields.io's static-badge endpoint. The label, message and colour ride as
 /// query parameters, so the stars and spaces need no path escaping.
@@ -63,14 +63,9 @@ fn color(achieved: u8) -> &'static str {
     }
 }
 
-/// The badge message, e.g. `★★★★☆ 4/5 Audited`.
+/// The badge message: the stars for the achieved level, e.g. `★★★★☆`.
 pub(crate) fn message(stars: &StarReport) -> String {
-    let achieved = stars.achieved.min(5);
-    if achieved == 0 {
-        format!("{} 0/5", glyph(0))
-    } else {
-        format!("{} {achieved}/5 {}", glyph(achieved), tier_name(achieved))
-    }
+    glyph(stars.achieved)
 }
 
 /// Percent-encode a query value, so the stars, slashes and spaces survive the
@@ -396,14 +391,14 @@ mod tests {
     }
 
     #[test]
-    fn badge_url_encodes_the_stars_and_tier() {
+    fn badge_url_encodes_the_stars() {
         assert_eq!(
             badge_url(&stars(4)),
-            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%86%204%2F5%20Audited&color=green"
+            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%86&color=green"
         );
         assert_eq!(
             badge_url(&stars(0)),
-            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%86%E2%98%86%E2%98%86%E2%98%86%E2%98%86%200%2F5&color=red"
+            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%86%E2%98%86%E2%98%86%E2%98%86%E2%98%86&color=red"
         );
     }
 
@@ -417,7 +412,7 @@ mod tests {
     #[test]
     fn advertised_rating_is_read_back_from_the_badge_url() {
         let readme = format!("# alpha\n\n{}\n", markdown(&stars(3)));
-        assert_eq!(advertised(&readme).as_deref(), Some("★★★☆☆ 3/5 Hardened"));
+        assert_eq!(advertised(&readme).as_deref(), Some("★★★☆☆"));
         assert_eq!(advertised("# alpha\n\nNo badge yet.\n"), None);
     }
 
@@ -447,7 +442,10 @@ mod tests {
         );
         let second = insert(&first, &line(&markdown(&stars(2))), Format::Markdown);
         assert_eq!(second.matches("lintlint star rating").count(), 1);
-        assert!(second.contains("2%2F5%20Wired"), "{second}");
+        assert!(
+            second.contains("message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&"),
+            "{second}"
+        );
         assert!(second.starts_with("# alpha\n\n[![lintlint star rating]"));
     }
 
@@ -482,7 +480,10 @@ mod tests {
         let second = insert(&first, &Format::Rst.badge(&stars(3)), Format::Rst);
         assert_eq!(second.matches(".. image::").count(), 1, "{second}");
         assert_eq!(second.matches(":target:").count(), 1, "{second}");
-        assert!(second.contains("3%2F5%20Hardened"), "{second}");
+        assert!(
+            second.contains("message=%E2%98%85%E2%98%85%E2%98%85%E2%98%86%E2%98%86&"),
+            "{second}"
+        );
     }
 
     #[test]
@@ -519,6 +520,9 @@ mod tests {
             1,
             "{second}"
         );
-        assert!(second.contains("2%2F5%20Wired"), "{second}");
+        assert!(
+            second.contains("message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&"),
+            "{second}"
+        );
     }
 }

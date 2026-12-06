@@ -42,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--badge` writes a shields.io star rating badge into every rated project's
   README (`README.md`, `README.markdown`, `README.rst`, `README.adoc` or
   `README.asciidoc`), below its title, and refreshes an existing badge in
-  place. `--badge --dry-run` prints the badge markup and writes nothing.
+  place. The badge shows the stars alone, with the tier setting its colour.
+  `--badge --dry-run` prints the badge markup and writes nothing.
 - A `readme_badge` warning reports a README badge whose rating no longer
   matches the project's and caps the rating at Audited like any other
   finding. `--badge` refreshes it, and `--fix` plans the same rewrite as a
