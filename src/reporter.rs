@@ -139,7 +139,13 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
                 Some(profile) => format!("{} ", format!("({profile})").dimmed()),
                 None => String::new(),
             };
-            writeln!(out, "  {icon} {profile}{message}")?;
+            // The finding names the star level it blocks, like the HTML table,
+            // so the human report says how far a failure reaches.
+            let level = match violation.level {
+                Some(level) => format!("{} ", format!("[{level}★ {}]", tier_name(level)).dimmed()),
+                None => String::new(),
+            };
+            writeln!(out, "  {icon} {level}{profile}{message}")?;
         }
 
         for action in &project.fixes {
