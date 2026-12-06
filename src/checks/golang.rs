@@ -158,7 +158,82 @@ fn empty_config(contents: &str, name: &str) -> Result<bool, ()> {
 
 #[cfg(test)]
 mod tests {
-    use super::use_directories;
+    use std::fs;
+
+    use super::{check_config, check_workspace, use_directories};
+    use crate::config::Profile;
+
+    fn go_profile(required: bool) -> Profile {
+        let mut profile = Profile::default();
+        if required {
+            profile.checks.required_tools = vec!["golangci-lint".to_string()];
+        }
+        profile
+    }
+
+    #[test]
+    fn workspace_members_must_exist_and_hold_a_module() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("app")).unwrap();
+        fs::write(dir.path().join("app/go.mod"), "module example.com/app\n").unwrap();
+        fs::create_dir_all(dir.path().join("plain")).unwrap();
+        fs::write(
+            dir.path().join("go.work"),
+            "go 1.23\n\nuse (\n    ./app\n    ./missing\n    ./plain\n)\n",
+        )
+        .unwrap();
+
+        let messages: Vec<String> = check_workspace(dir.path())
+            .into_iter()
+            .map(|violation| violation.message)
+            .collect();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.contains("./missing") && message.contains("does not exist")),
+            "{messages:?}"
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.contains("./plain") && message.contains("no go.mod")),
+            "{messages:?}"
+        );
+    }
+
+    #[test]
+    fn golangci_configuration_is_required_and_validated() {
+        let dir = tempfile::tempdir().unwrap();
+        let required = go_profile(true);
+        let violations = check_config(dir.path(), &required);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0]
+                .message
+                .contains("Missing golangci-lint configuration")
+        );
+
+        fs::write(dir.path().join(".golangci.yml"), "version: \"2\"\n").unwrap();
+        assert!(check_config(dir.path(), &required).is_empty());
+
+        fs::write(dir.path().join(".golangci.yml"), "{}\n").unwrap();
+        let violations = check_config(dir.path(), &required);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("empty"), "{violations:?}");
+
+        fs::write(dir.path().join(".golangci.yml"), "linters: [\n").unwrap();
+        let violations = check_config(dir.path(), &required);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(
+            violations[0].message.contains("does not parse"),
+            "{violations:?}"
+        );
+
+        // Without the tool requirement, a valid configuration is optional.
+        fs::write(dir.path().join(".golangci.yml"), "version: \"2\"\n").unwrap();
+        assert!(check_config(dir.path(), &go_profile(false)).is_empty());
+    }
 
     #[test]
     fn use_directives_read_single_and_blocked_paths() {

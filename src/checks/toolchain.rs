@@ -890,7 +890,12 @@ fn dedup(violations: Vec<Violation>) -> Vec<Violation> {
 
 #[cfg(test)]
 mod tests {
-    use super::{lower_bound, version_of};
+    use std::fs;
+
+    use super::{
+        gemfile_ruby_requirement, go_directive, gradle_java_version, java_version_of, lower_bound,
+        pom_java_requirement, version_of,
+    };
 
     #[test]
     fn versions_and_ranges() {
@@ -903,6 +908,84 @@ mod tests {
         assert_eq!(lower_bound(">=3.9,<4"), Some((3, 9, 0)));
         assert_eq!(lower_bound("^18.0.0"), Some((18, 0, 0)));
         assert_eq!(lower_bound("~=3.11"), Some((3, 11, 0)));
+        assert_eq!(lower_bound("~> 3.2"), Some((3, 2, 0)));
         assert_eq!(lower_bound("*"), None);
+    }
+
+    #[test]
+    fn go_and_java_versions_are_normalized() {
+        assert_eq!(java_version_of("1.8"), Some((8, 0, 0)));
+        assert_eq!(java_version_of("1_8"), Some((8, 0, 0)));
+        assert_eq!(java_version_of("1.8.0_292"), Some((8, 0, 0)));
+        assert_eq!(java_version_of("21"), Some((21, 0, 0)));
+
+        assert_eq!(
+            go_directive("module example.com/app\n\ngo 1.23\n"),
+            Some("1.23".to_string())
+        );
+        assert_eq!(
+            go_directive("module example.com/app\n\ntoolchain go1.24.1\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn gradle_declarations_find_the_highest_java_version() {
+        assert_eq!(
+            gradle_java_version(
+                "java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }"
+            ),
+            Some((21, 0, 0))
+        );
+        assert_eq!(
+            gradle_java_version("sourceCompatibility = JavaVersion.VERSION_1_8"),
+            Some((8, 0, 0))
+        );
+        assert_eq!(
+            gradle_java_version("sourceCompatibility = JavaVersion.VERSION_17\njvmToolchain(21)"),
+            Some((21, 0, 0))
+        );
+        assert_eq!(gradle_java_version("plugins { kotlin(\"jvm\") }"), None);
+    }
+
+    #[test]
+    fn gemfile_ruby_directives_are_requirements() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("Gemfile"),
+            "source \"https://rubygems.org\"\n# ruby \"9.9\"\nruby \"~> 3.2\"\n",
+        )
+        .unwrap();
+        let requirement = gemfile_ruby_requirement(dir.path()).expect("a requirement");
+        assert_eq!(requirement.raw, "~> 3.2");
+        assert_eq!(requirement.minimum, (3, 2, 0));
+
+        fs::write(dir.path().join("Gemfile"), "ruby file: \".ruby-version\"\n").unwrap();
+        assert!(gemfile_ruby_requirement(dir.path()).is_none());
+    }
+
+    #[test]
+    fn pom_java_properties_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("pom.xml"),
+            "<project><properties><maven.compiler.release>21</maven.compiler.release></properties></project>\n",
+        )
+        .unwrap();
+        assert_eq!(
+            pom_java_requirement(dir.path()).map(|requirement| requirement.minimum),
+            Some((21, 0, 0))
+        );
+
+        // A property reference falls through to the next declared version.
+        fs::write(
+            dir.path().join("pom.xml"),
+            "<project><properties><maven.compiler.release>${java.release}</maven.compiler.release><java.version>17</java.version></properties></project>\n",
+        )
+        .unwrap();
+        assert_eq!(
+            pom_java_requirement(dir.path()).map(|requirement| requirement.minimum),
+            Some((17, 0, 0))
+        );
     }
 }

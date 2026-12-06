@@ -1387,6 +1387,11 @@ mod tests {
             "on:\n  push:\nconcurrency:\n  group: custom\n  cancel-in-progress: false\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: acme/deploy-widget@v1\n",
         )
         .unwrap();
+        fs::write(
+            workflows.join("ship.yml"),
+            "on:\n  push:\nconcurrency:\n  group: ship\n  cancel-in-progress: false\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - run: just ship\n",
+        )
+        .unwrap();
 
         let ci = CiChecks {
             require_concurrency_cancel: true,
@@ -1426,6 +1431,10 @@ mod tests {
             .collect();
         assert!(
             custom.iter().any(|file| file.ends_with("custom.yml")),
+            "{custom:?}"
+        );
+        assert!(
+            custom.iter().any(|file| file.ends_with("ship.yml")),
             "{custom:?}"
         );
 

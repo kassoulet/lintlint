@@ -193,3 +193,143 @@ fn property<'a>(contents: &'a str, key: &str) -> Option<&'a str> {
         (!value.is_empty()).then_some(value)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::{check_locking, check_wrapper};
+
+    fn messages(violations: Vec<crate::report::Violation>) -> Vec<String> {
+        violations
+            .into_iter()
+            .map(|violation| violation.message)
+            .collect()
+    }
+
+    #[test]
+    fn wrapper_distribution_must_be_https_and_checksummed() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("gradle/wrapper")).unwrap();
+        fs::write(dir.path().join("gradlew"), "#!/bin/sh\n").unwrap();
+        fs::write(
+            dir.path().join("gradle/wrapper/gradle-wrapper.properties"),
+            "distributionUrl=http\\://services.gradle.org/distributions/gradle-8.10-bin.zip\n",
+        )
+        .unwrap();
+
+        let found = messages(check_wrapper(dir.path()));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found.iter().any(|message| message.contains("insecure URL")),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .iter()
+                .any(|message| message.contains("does not verify the distribution checksum")),
+            "{found:?}"
+        );
+
+        fs::write(
+            dir.path().join("gradle/wrapper/gradle-wrapper.properties"),
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10-bin.zip\ndistributionSha256Sum=abc\n",
+        )
+        .unwrap();
+        assert!(check_wrapper(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn wrapper_properties_are_required() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("gradlew"), "#!/bin/sh\n").unwrap();
+        let found = messages(check_wrapper(dir.path()));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("Missing gradle/wrapper/gradle-wrapper.properties"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_ci_wrapper_must_be_committed() {
+        let dir = tempfile::tempdir().unwrap();
+        let workflow = dir.path().join(".github/workflows/ci.yml");
+        fs::create_dir_all(workflow.parent().unwrap()).unwrap();
+        fs::write(
+            &workflow,
+            "on:\n  push:\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./gradlew build\n",
+        )
+        .unwrap();
+
+        let found = messages(check_wrapper(dir.path()));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("not committed"), "{found:?}");
+    }
+
+    #[test]
+    fn maven_wrapper_is_checked_too() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".mvn/wrapper")).unwrap();
+        fs::write(dir.path().join("mvnw"), "#!/bin/sh\n").unwrap();
+        fs::write(
+            dir.path().join(".mvn/wrapper/maven-wrapper.properties"),
+            "distributionUrl=https\\://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.9/apache-maven-3.9.9-bin.zip\n",
+        )
+        .unwrap();
+
+        let found = messages(check_wrapper(dir.path()));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("does not verify the distribution checksum"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn gradle_locking_and_lockfiles_must_agree() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "dependencyLocking {\n    lockAllConfigurations()\n}\n",
+        )
+        .unwrap();
+        let found = messages(check_locking(dir.path()));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("no lockfile is committed"), "{found:?}");
+
+        fs::write(dir.path().join("gradle.lockfile"), "empty=\n").unwrap();
+        assert!(check_locking(dir.path()).is_empty());
+
+        fs::write(dir.path().join("build.gradle.kts"), "plugins {}\n").unwrap();
+        let found = messages(check_locking(dir.path()));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("is not configured"), "{found:?}");
+    }
+
+    #[test]
+    fn dependency_lock_directories_count_as_lockfiles() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "dependencyLocking {}\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("gradle/dependency-locks")).unwrap();
+        fs::write(
+            dir.path()
+                .join("gradle/dependency-locks/compileClasspath.lockfile"),
+            "empty=\n",
+        )
+        .unwrap();
+        assert!(check_locking(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn maven_builds_have_no_gradle_lockfile_to_compare() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("pom.xml"), "<project/>\n").unwrap();
+        fs::write(dir.path().join("gradle.lockfile"), "empty=\n").unwrap();
+        assert!(check_locking(dir.path()).is_empty());
+    }
+}
