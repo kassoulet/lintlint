@@ -3,6 +3,7 @@
 pub mod ci_auditor;
 pub mod deps;
 pub mod git_hook;
+pub mod golang;
 pub mod governance;
 pub mod hygiene;
 pub mod meson;
@@ -375,6 +376,14 @@ pub fn analyze(
             security::check_gitleaks_config(root, profile),
             &mut violations,
         );
+        if golang::applies(root) {
+            record(
+                &mut outcomes,
+                "golangci configuration",
+                golang::check_config(root, profile),
+                &mut violations,
+            );
+        }
     }
 
     if filter.allows(Category::Deps) {
@@ -384,6 +393,14 @@ pub fn analyze(
             meson::check_wraps(root),
             &mut violations,
         );
+        if root.join("go.work").is_file() {
+            record(
+                &mut outcomes,
+                "go workspace",
+                golang::check_workspace(root),
+                &mut violations,
+            );
+        }
         if deps::is_configured(profile) {
             record(
                 &mut outcomes,
@@ -689,6 +706,9 @@ mod tests {
         // instead of silently leaving the check out of the rating.
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::write(dir.path().join("go.mod"), "module test\n\ngo 1.23\n").unwrap();
+        fs::write(dir.path().join("go.work"), "go 1.23\n\nuse .\n").unwrap();
+        fs::write(dir.path().join(".golangci.yml"), "version: \"2\"\n").unwrap();
         let profile = Profile {
             checks: Checks {
                 require_git: true,

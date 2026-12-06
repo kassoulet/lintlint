@@ -76,6 +76,15 @@ fn check_lockfiles(root: &Path, profile: &Profile) -> Vec<Violation> {
 
     let mut violations = Vec::new();
     for requirement in requirements {
+        // A `go.work` root holds no lockfile of its own: each used module
+        // keeps its own `go.sum` and is scanned as its own project.
+        if requirement.candidates.iter().all(|name| *name == "go.sum")
+            && root.join("go.work").is_file()
+            && !root.join("go.mod").is_file()
+            && !root.join("go.sum").is_file()
+        {
+            continue;
+        }
         let existing = requirement
             .candidates
             .iter()

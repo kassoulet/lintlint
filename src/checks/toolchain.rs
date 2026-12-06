@@ -2,9 +2,11 @@
 //!
 //! Compares the versions a project declares (`.python-version`, `rust-toolchain`,
 //! `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`,
-//! `package.json` `engines.node`) with the versions installed by its CI
-//! workflows. Only concrete versions are compared: channels such as `stable`,
-//! `nightly` or expression values such as `${{ matrix.toolchain }}` are skipped.
+//! `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`,
+//! `pom.xml`, Gradle Java toolchains, `.java-version`, `.sdkmanrc`) with the
+//! versions installed by its CI workflows. Only concrete versions are
+//! compared: channels such as `stable`, `nightly` or expression values such
+//! as `${{ matrix.toolchain }}` are skipped.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -37,6 +39,8 @@ pub fn check(root: &Path) -> Vec<Violation> {
     violations.extend(check_rust(root));
     violations.extend(check_python(root));
     violations.extend(check_node(root));
+    violations.extend(check_go(root));
+    violations.extend(check_java(root));
     dedup(violations)
 }
 
@@ -180,6 +184,326 @@ fn check_node(root: &Path) -> Vec<Violation> {
     }
 
     violations
+}
+
+fn check_go(root: &Path) -> Vec<Violation> {
+    let requirements = go_requirements(root);
+    let local = version_file(root, ".go-version");
+    let ci = ci_pins(
+        root,
+        &["actions/setup-go"],
+        &["go-version"],
+        &["go", "go-version"],
+    );
+    let mut violations = Vec::new();
+
+    for pin in &ci {
+        for requirement in &requirements {
+            if pin.version < requirement.minimum {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Error,
+                        format!(
+                            "CI installs Go {} but {} requires Go {}",
+                            pin.raw, requirement.file, requirement.raw
+                        ),
+                    ),
+                    pin,
+                ));
+            }
+        }
+        if let Some(local) = &local {
+            if !same_minor(pin.version, local.version) {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Warn,
+                        format!(
+                            "CI installs Go {} but .go-version pins {}",
+                            pin.raw, local.raw
+                        ),
+                    ),
+                    pin,
+                ));
+            }
+        }
+    }
+    if let Some(local) = &local {
+        for requirement in &requirements {
+            if local.version < requirement.minimum {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Error,
+                        format!(
+                            ".go-version pins Go {} but {} requires Go {}",
+                            local.raw, requirement.file, requirement.raw
+                        ),
+                    ),
+                    local,
+                ));
+            }
+        }
+    }
+
+    violations
+}
+
+fn check_java(root: &Path) -> Vec<Violation> {
+    let requirements = java_requirements(root);
+    let local = java_version_pin(root);
+    let ci = ci_pins(
+        root,
+        &["actions/setup-java"],
+        &["java-version"],
+        &["java", "java-version"],
+    );
+    let mut violations = Vec::new();
+
+    for pin in &ci {
+        // `1.8` and `8` both mean Java 8.
+        let version = java_version_of(&pin.raw).unwrap_or(pin.version);
+        for requirement in &requirements {
+            if version.0 < requirement.minimum.0 {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Error,
+                        format!(
+                            "CI installs Java {} but {} targets Java {}",
+                            pin.raw, requirement.file, requirement.raw
+                        ),
+                    ),
+                    pin,
+                ));
+            }
+        }
+        if let Some(local) = &local {
+            let pinned = java_version_of(&local.raw).unwrap_or(local.version);
+            if version.0 != pinned.0 {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Warn,
+                        format!(
+                            "CI installs Java {} but {} pins Java {}",
+                            pin.raw, local.file, local.raw
+                        ),
+                    ),
+                    pin,
+                ));
+            }
+        }
+    }
+    if let Some(local) = &local {
+        let pinned = java_version_of(&local.raw).unwrap_or(local.version);
+        for requirement in &requirements {
+            if pinned.0 < requirement.minimum.0 {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Error,
+                        format!(
+                            "{} pins Java {} but {} targets Java {}",
+                            local.file, local.raw, requirement.file, requirement.raw
+                        ),
+                    ),
+                    local,
+                ));
+            }
+        }
+    }
+
+    violations
+}
+
+fn go_requirements(root: &Path) -> Vec<Requirement> {
+    let mut requirements = Vec::new();
+    for file in ["go.mod", "go.work"] {
+        let Ok(contents) = fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let Some(raw) = go_directive(&contents) else {
+            continue;
+        };
+        let Some(minimum) = version_of(&raw) else {
+            continue;
+        };
+        requirements.push(Requirement {
+            file: file.to_string(),
+            raw,
+            minimum,
+        });
+    }
+    requirements
+}
+
+/// The `go 1.23` directive of a module or workspace file.
+fn go_directive(contents: &str) -> Option<String> {
+    contents.lines().map(str::trim).find_map(|line| {
+        let rest = line.strip_prefix("go ")?;
+        let raw = rest.split_whitespace().next()?;
+        if raw.starts_with("go") || raw.contains("${") {
+            return None;
+        }
+        Some(raw.to_string())
+    })
+}
+
+fn same_minor(left: Version, right: Version) -> bool {
+    left.0 == right.0 && left.1 == right.1
+}
+
+fn java_requirements(root: &Path) -> Vec<Requirement> {
+    let mut requirements = Vec::new();
+    if let Some(requirement) = pom_java_requirement(root) {
+        requirements.push(requirement);
+    }
+    if let Some(requirement) = gradle_java_requirement(root) {
+        requirements.push(requirement);
+    }
+    requirements
+}
+
+/// Maven properties that declare the Java release the project compiles for.
+const POM_JAVA_KEYS: &[&str] = &[
+    "maven.compiler.release",
+    "maven.compiler.target",
+    "maven.compiler.source",
+    "java.version",
+];
+
+fn pom_java_requirement(root: &Path) -> Option<Requirement> {
+    let contents = fs::read_to_string(root.join("pom.xml")).ok()?;
+    for key in POM_JAVA_KEYS {
+        let open = format!("<{key}>");
+        let close = format!("</{key}>");
+        let Some(start) = contents.find(&open).map(|index| index + open.len()) else {
+            continue;
+        };
+        let Some(end) = contents[start..].find(&close).map(|index| index + start) else {
+            continue;
+        };
+        let raw = contents[start..end].trim().to_string();
+        if raw.is_empty() || raw.contains("${") {
+            continue;
+        }
+        if let Some(minimum) = java_version_of(&raw) {
+            return Some(Requirement {
+                file: "pom.xml".to_string(),
+                raw,
+                minimum,
+            });
+        }
+    }
+    None
+}
+
+fn gradle_java_requirement(root: &Path) -> Option<Requirement> {
+    for file in ["build.gradle", "build.gradle.kts"] {
+        let Ok(contents) = fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let Some(minimum) = gradle_java_version(&contents) else {
+            continue;
+        };
+        return Some(Requirement {
+            file: file.to_string(),
+            raw: version_text(minimum),
+            minimum,
+        });
+    }
+    None
+}
+
+/// The highest Java version a Gradle build declares.
+fn gradle_java_version(contents: &str) -> Option<Version> {
+    let mut found: Option<Version> = None;
+    for marker in [
+        "JavaLanguageVersion.of(",
+        "jvmToolchain(",
+        "JavaVersion.VERSION_",
+        "sourceCompatibility",
+        "targetCompatibility",
+    ] {
+        let mut rest = contents;
+        while let Some(index) = rest.find(marker) {
+            rest = &rest[index + marker.len()..];
+            let raw: String = rest
+                .chars()
+                .skip_while(|character| !character.is_ascii_digit())
+                .take_while(|character| {
+                    character.is_ascii_digit() || *character == '.' || *character == '_'
+                })
+                .collect();
+            if let Some(version) = java_version_of(&raw) {
+                found = Some(found.map_or(version, |current| current.max(version)));
+            }
+        }
+    }
+    found
+}
+
+fn java_version_pin(root: &Path) -> Option<Pin> {
+    if let Ok(contents) = fs::read_to_string(root.join(".java-version")) {
+        let (index, line) = contents
+            .lines()
+            .enumerate()
+            .find(|(_, line)| !line.trim().is_empty() && !line.trim_start().starts_with('#'))?;
+        let raw = line.trim().to_string();
+        return Some(Pin {
+            file: ".java-version".to_string(),
+            line: Some(index + 1),
+            version: leading_java_version(&raw)?,
+            raw,
+        });
+    }
+
+    let contents = fs::read_to_string(root.join(".sdkmanrc")).ok()?;
+    for (index, line) in contents.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some(value) = line.strip_prefix("java=") else {
+            continue;
+        };
+        let raw = value.trim().to_string();
+        return Some(Pin {
+            file: ".sdkmanrc".to_string(),
+            line: Some(index + 1),
+            version: leading_java_version(&raw)?,
+            raw,
+        });
+    }
+    None
+}
+
+fn leading_java_version(text: &str) -> Option<Version> {
+    let start = text.find(|character: char| character.is_ascii_digit())?;
+    java_version_of(&text[start..])
+}
+
+/// Java 8 and older are spelled `1.8`, so the leading `1` is not a major.
+fn java_version_of(text: &str) -> Option<Version> {
+    let normalized = text.replace('_', ".");
+    let (major, minor, patch) = version_of(&normalized)?;
+    if major == 1 && (1..=8).contains(&minor) {
+        Some((minor, patch, 0))
+    } else {
+        Some((major, minor, patch))
+    }
+}
+
+fn version_text(version: Version) -> String {
+    if version.2 > 0 {
+        format!("{}.{}.{}", version.0, version.1, version.2)
+    } else if version.1 > 0 {
+        format!("{}.{}", version.0, version.1)
+    } else {
+        version.0.to_string()
+    }
 }
 
 fn cargo_rust_version(root: &Path) -> Option<Pin> {

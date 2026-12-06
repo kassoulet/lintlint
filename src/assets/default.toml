@@ -342,12 +342,13 @@ check_toolchain_consistency = true
 # PROFILE: Go module
 # ------------------------------------------------------------------------------
 [profiles.go]
-description = "Go module using golangci-lint"
-detect_all = ["go.mod"]
+description = "Go module or workspace using golangci-lint"
+detect_any = ["go.mod", "go.work"]
 
 [profiles.go.checks]
 required_tools = ["golangci-lint"]
 require_lockfile = true
+check_toolchain_consistency = true
 
 [profiles.go.dependencies]
 lockfiles = ["go.sum"]
@@ -392,6 +393,7 @@ detect_content = { "build.gradle" = ["org.jetbrains.kotlin.jvm", "kotlin-dsl", "
 
 [profiles.kotlin.checks]
 required_tools = ["ktlint"]
+check_toolchain_consistency = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: JVM project
@@ -406,6 +408,7 @@ detect_any = ["build.gradle", "settings.gradle", "pom.xml"]
 
 [profiles.jvm.checks]
 required_tools = ["gradle"]
+check_toolchain_consistency = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: built-in star ladder
@@ -498,6 +501,8 @@ required_files = [".gitignore"]
 "TOML" = 2
 "build backend" = 2
 "branch" = 2
+"go workspace" = 2
+"golangci" = 2
 # Hardened: pins, permissions and dependency policy.
 "action pins" = 3
 "sha pin" = 3

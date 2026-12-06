@@ -1558,6 +1558,109 @@ fn toolchain_pins_must_match_ci_versions() {
     }
 }
 
+const GO_JAVA_TOOLCHAIN_CONFIG: &str = r#"
+[profiles.gopher]
+detect_all = ["go.mod"]
+
+[profiles.gopher.checks]
+check_toolchain_consistency = true
+
+[profiles.maven]
+detect_all = ["pom.xml"]
+
+[profiles.maven.checks]
+check_toolchain_consistency = true
+"#;
+
+#[test]
+fn go_and_java_toolchain_pins_must_match_ci_versions() {
+    let dir = workspace_with(GO_JAVA_TOOLCHAIN_CONFIG);
+
+    let go = dir.path().join("gopher");
+    write(&go.join("go.mod"), "module example.com/app\n\ngo 1.23\n");
+    write(&go.join(".go-version"), "1.22\n");
+    write(
+        &go.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-go@v5\n        with:\n          go-version: \"1.22\"\n",
+    );
+
+    let java = dir.path().join("maven");
+    write(
+        &java.join("pom.xml"),
+        "<project>\n  <properties>\n    <maven.compiler.release>21</maven.compiler.release>\n  </properties>\n</project>\n",
+    );
+    write(&java.join(".java-version"), "17\n");
+    write(
+        &java.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with:\n          distribution: temurin\n          java-version: \"17\"\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "CI installs Go 1.22 but go.mod requires Go 1.23",
+        ".go-version pins Go 1.22 but go.mod requires Go 1.23",
+        "CI installs Java 17 but pom.xml targets Java 21",
+        ".java-version pins Java 17 but pom.xml targets Java 21",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+}
+
+const GO_WORKSPACE_CONFIG: &str = r#"
+[profiles.goworks]
+detect_all = ["go.work"]
+
+[profiles.goworks.checks]
+required_tools = ["golangci-lint"]
+
+[profiles.gopher]
+detect_all = ["go.mod"]
+
+[profiles.gopher.checks]
+required_tools = ["golangci-lint"]
+"#;
+
+#[test]
+fn go_work_directives_and_golangci_configuration_are_checked() {
+    let dir = workspace_with(GO_WORKSPACE_CONFIG);
+
+    let workspace = dir.path().join("workspace");
+    write(
+        &workspace.join("go.work"),
+        "go 1.23\n\nuse (\n    ./app\n    ./missing\n    ./plain\n)\n",
+    );
+    write(
+        &workspace.join("app/go.mod"),
+        "module example.com/app\n\ngo 1.23\n",
+    );
+    fs::create_dir_all(workspace.join("plain")).unwrap();
+    write(&workspace.join("Makefile"), "lint:\n\tgolangci-lint run\n");
+    write(&workspace.join(".golangci.yml"), "version: \"2\"\n");
+
+    let unconfigured = dir.path().join("unconfigured");
+    write(
+        &unconfigured.join("go.mod"),
+        "module example.com/unconfigured\n\ngo 1.23\n",
+    );
+    write(
+        &unconfigured.join("Makefile"),
+        "lint:\n\tgolangci-lint run\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "deps,tokens"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "go.work uses ./missing but the directory does not exist",
+        "go.work uses ./plain but it has no go.mod",
+        "Missing golangci-lint configuration: no .golangci.yml",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+}
+
 const PREK_CONFIG: &str = r#"
 [profiles.prek]
 detect_all = ["pyproject.toml"]

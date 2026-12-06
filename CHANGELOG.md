@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   baseline: each `LICENSE-*` file is recognised, so a repository under
   several licenses (`LICENSE-MIT`, `LICENSE-APACHE`) passes, and SPDX headers
   or a REUSE dep5 file stay required only by `repo-hygiene`/`sealed`.
+- The `go` profile detects `go.work` workspaces, compares the versions in
+  `go.mod` and `go.work` with `actions/setup-go` and `.go-version`, requires
+  a `golangci-lint` configuration, and checks that every `use` directory of
+  `go.work` holds a `go.mod`.
+- The `toolchain` check compares `actions/setup-go` and `actions/setup-java`
+  pins with `go.mod`, `go.work`, `.go-version`, `pom.xml`, Gradle Java
+  toolchains, `.java-version` and `.sdkmanrc`.
 - Each check's findings are listed inline in the HTML **Checks** panel, so the
   table explains every non-pass row without scrolling to the findings table.
 - The HTML **Checks** panel shows the star level each check blocks, in a

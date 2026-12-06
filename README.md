@@ -240,7 +240,7 @@ Resolution order, first match wins:
 | `rust` | Rust crates using `cargo fmt` + `clippy`, with this repository's own tiers |
 | `node` | Node and TypeScript packages |
 | `jvm` | JVM projects built with Gradle or Maven |
-| `go` | Go modules using `golangci-lint`, with a `go.sum` lockfile |
+| `go` | Go modules and workspaces (`go.work`) using `golangci-lint`, with a `go.sum` lockfile |
 | `cmake-cpp` | C / C++ projects built and tested with CMake and CTest |
 | `shell` | shell scripts checked with `shellcheck`, detected by the shell scripts in the tree |
 | `kotlin` | Kotlin projects using `ktlint`, detected from the Kotlin DSL, a Kotlin lint config or the Kotlin plugin in `build.gradle` |
@@ -513,7 +513,7 @@ categories run.
 | `required_hook_stages` | list | `[]` | Each stage is declared in the hook configuration or installed; `pre-commit` counts as declared when `default_install_hook_types` is absent |
 | `require_suppression_reason` | bool | `false` | Every `# lintlint-ignore` annotation carries a non-empty `-- <reason>` |
 | `require_prek` | bool | `false` | A hook configuration exists and `pre-commit` never runs against a prek-only configuration |
-| `check_toolchain_consistency` | bool | `false` | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
+| `check_toolchain_consistency` | bool | `false` | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python`, `engines.node`, `go.mod`/`go.work`, `.go-version`, `pom.xml`, Gradle toolchains, `.java-version` and `.sdkmanrc` agree with the versions CI installs |
 
 `[profiles.<name>.toml_values]` is the stricter companion of `toml_sections`:
 every dotted key must exist **and** hold the expected string, so
@@ -545,6 +545,8 @@ check reports a missing key, a non-string value or a different string.
 | `bandit_config` | error / warn | When Bandit is required, a configuration exists in `[tool.bandit]`, `.bandit` or `bandit.yaml` and defines a baseline/exclusion or severity threshold |
 | `secret_scanner` | error | A required secret scanner (`gitleaks` or `trufflehog`) is configured in hooks **and** runs in CI |
 | `gitleaks_config` | warn | `.gitleaks.toml` or `gitleaks.toml` exists when gitleaks is enforced; default rules are not disabled globally (`useDefault = false` with no rules, or a wildcard allowlist); and each `[[rules]]` entry has a unique non-empty `id`, a description, and a non-empty `regex` or `path` |
+| `golangci_config` | error / warn | When `golangci-lint` is required, a non-empty `.golangci.yml`/`.golangci.yaml`/`.golangci.toml`/`.golangci.json` exists and parses |
+| `go_workspace` | error | Every `use` directory in `go.work` exists and holds a `go.mod` |
 | `secret_hygiene` | error | Sensitive files (`.env`, `.env.local`, `.env.production`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, `service-account.json`, secret baseline files) are covered by `.gitignore` in nested directories too, and a sensitive file staged in git is reported even when ignored; `.env.example` and `.env.template` are exempt |
 | `vulnerability_scanner` | error | A required advisory scanner (`cargo audit`, `cargo deny`, `uv audit`, `trivy`, `grype`) runs in CI or hooks; `aquasecurity/trivy-action` and `anchore/scan-action` count as their tool |
 | `sbom_generation` | warn | A CI build or release step runs `syft`, `cargo sbom` or `spdx`, or uses `anchore/sbom-action` |
@@ -577,7 +579,7 @@ check reports a missing key, a non-string value or a different string.
 | `ci_continue_on_error` | warn | Jobs and steps do not ignore failures (`forbid_continue_on_error`) |
 | `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |
-| `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
+| `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python`, `engines.node`, `go.mod`/`go.work`, `.go-version`, `pom.xml`, Gradle toolchains, `.java-version` and `.sdkmanrc` agree with the versions CI installs |
 | `star_gate` | error | With `--enforce-stars <LEVEL>`, a profile with star tiers reaches that level; human output groups blockers by the tier they unlock |
 | `check_levels` | error | Every executed check is attached to a star level by a profile; a check no profile maps fails the scan instead of being ignored |
 | `devcontainer_config` | error | `.devcontainer/devcontainer.json` or `.devcontainer.json` exists and parses as JSONC |
@@ -588,13 +590,15 @@ Tokens are matched case-insensitively on word boundaries, so `black` does not
 match `blacken-docs` and `uv` does not match `uvx`. Scanned files include
 `pyproject.toml`, `meson.build`, `meson_options.txt`, `meson.options`,
 `subprojects/*.wrap`, `.bandit`, `bandit.yaml`, `.gitleaks.toml`,
-`gitleaks.toml`, `.trufflehog.yaml`, `Cargo.toml`, `prek.toml`,
-`package.json`, `.pre-commit-config.yaml`, `ruff.toml`, `tox.ini`, `Makefile`,
-every `.github/workflows/*.yml` and a few more. Bandit, gitleaks, trufflehog
+`gitleaks.toml`, `.trufflehog.yaml`, `Cargo.toml`, `go.mod`, `go.work`,
+`.golangci.yml`, `prek.toml`, `package.json`,
+`.pre-commit-config.yaml`, `ruff.toml`, `tox.ini`, `Makefile`, every
+`.github/workflows/*.yml` and a few more. Bandit, gitleaks, trufflehog
 and detect-secrets are recognized tool tokens; gitleaks hook ids such as
 `gitleaks-docker` count whether they run in hooks and CI. `cargo audit`,
 `cargo-audit`, `cargo deny`, `cargo-deny`, `uv audit`, `trivy`, `grype`,
-`syft`, `reuse` and `scorecard` are recognized supply-chain tokens.
+`syft`, `reuse` and `scorecard` are
+recognized supply-chain tokens.
 Supply-chain checks also read `deny.toml`/`.cargo/deny.toml`,
 `.github/dependabot.yml`, `renovate.json`, `LICENSE`/`LICENSES/`, `README.md`,
 `SECURITY.md`, `CONTRIBUTING.md` and `CHANGELOG.md` directly, and star tiers read
