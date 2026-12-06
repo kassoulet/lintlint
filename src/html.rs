@@ -580,7 +580,9 @@ fn render_checks(project: &ProjectReport, html: &mut String) {
         project.checks.len(),
         with_findings
     ));
-    html.push_str("<table>\n<thead><tr><th>Check</th><th>Result</th></tr></thead>\n<tbody>\n");
+    html.push_str(
+        "<table>\n<thead><tr><th>Check</th><th>Star</th><th>Result</th></tr></thead>\n<tbody>\n",
+    );
     for check in &project.checks {
         // A check is either ok or a finding: the row says so outright
         // instead of grading the finding as an error or a warning.
@@ -596,8 +598,9 @@ fn render_checks(project: &ProjectReport, html: &mut String) {
             .or(project.profile.as_deref())
             .map(|profile| format!(" <span class=\"tag\">{}</span>", escape(profile)))
             .unwrap_or_default();
+        let level = star_tag(check.level);
         html.push_str(&format!(
-            "<tr><td>{}{profile}</td><td><span class=\"sev {class}\">{}</span>",
+            "<tr><td>{}{profile}</td><td>{level}</td><td><span class=\"sev {class}\">{}</span>",
             escape(&check.check),
             escape(&label)
         ));
@@ -611,6 +614,20 @@ fn render_checks(project: &ProjectReport, html: &mut String) {
         html.push_str("</td></tr>\n");
     }
     html.push_str("</tbody>\n</table>\n</details>\n");
+}
+
+/// The `Star` cell: the level a check's findings block, or nothing when the
+/// check sits outside the ladder.
+fn star_tag(level: Option<u8>) -> String {
+    level
+        .map(|level| {
+            format!(
+                "<span class=\"tag\" title=\"blocks the {} level\">{}</span>",
+                crate::stars::tier_name(level),
+                level
+            )
+        })
+        .unwrap_or_default()
 }
 
 fn render_violations(project: &ProjectReport, html: &mut String) {
@@ -628,16 +645,7 @@ fn render_violations(project: &ProjectReport, html: &mut String) {
             .as_deref()
             .map(|profile| format!(" <span class=\"tag\">{}</span>", escape(profile)))
             .unwrap_or_default();
-        let level = violation
-            .level
-            .map(|level| {
-                format!(
-                    "<span class=\"tag\" title=\"blocks the {} level\">{}</span>",
-                    crate::stars::tier_name(level),
-                    level
-                )
-            })
-            .unwrap_or_default();
+        let level = star_tag(violation.level);
         html.push_str(&format!(
             "<tr><td><span class=\"sev {}\">{}</span></td><td>{level}</td><td><code>{}</code></td><td>{}{profile}{}</td></tr>\n",
             severity_class(violation.severity),
@@ -873,12 +881,12 @@ mod tests {
             vec![clean],
         ));
         let rows = html
-            .split("<thead><tr><th>Check</th><th>Result</th></tr></thead>")
+            .split("<thead><tr><th>Check</th><th>Star</th><th>Result</th></tr></thead>")
             .nth(1)
             .expect("checks table");
         let rows = rows.split("</tbody>").next().unwrap();
         assert_eq!(rows.matches("<tr><td>").count(), 2, "{rows}");
-        assert_eq!(rows.matches("<span class=\"tag\">").count(), 2, "{rows}");
+        assert_eq!(rows.matches("title=\"blocks the").count(), 2, "{rows}");
         assert!(
             rows.contains("<span class=\"tag\">repo, rust</span>"),
             "{rows}"
@@ -987,13 +995,18 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains("<td>git repository <span class=\"tag\">demo</span></td>")
-                && html.contains("<td><span class=\"sev pass\">ok</span></td>"),
+            html.contains("<th>Check</th><th>Star</th><th>Result</th>"),
             "{html}"
         );
         assert!(
             html.contains(
-                "<td>license compliance <span class=\"tag\">demo</span></td><td><span class=\"sev fail\">1 finding(s)</span><ul class=\"hint\">"
+                "<td>git repository <span class=\"tag\">demo</span></td><td><span class=\"tag\" title=\"blocks the Base level\">1</span></td><td><span class=\"sev pass\">ok</span></td>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "<td>license compliance <span class=\"tag\">demo</span></td><td><span class=\"tag\" title=\"blocks the Base level\">1</span></td><td><span class=\"sev fail\">1 finding(s)</span><ul class=\"hint\">"
             ),
             "{html}"
         );

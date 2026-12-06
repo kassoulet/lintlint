@@ -271,8 +271,8 @@ can add, override or clear its own checks. Every executed check needs a
 level: one that no profile maps would neither block a level nor lower the
 rating, so the scan fails with a `check_levels` finding instead, including
 a check a profile cleared. `--check-levels` prints the resolved map and
-exits. The HTML findings table shows the level in a `Star` column, and
-human findings name it in brackets, like `[2★ Wired]`.
+exits. The HTML findings and checks tables show the level in a `Star` column,
+and human findings name it in brackets, like `[2★ Wired]`.
 
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own

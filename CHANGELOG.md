@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or a REUSE dep5 file stay required only by `repo-hygiene`/`sealed`.
 - Each check's findings are listed inline in the HTML **Checks** panel, so the
   table explains every non-pass row without scrolling to the findings table.
+- The HTML **Checks** panel shows the star level each check blocks, in a
+  `Star` column like the findings table.
 - The HTML report has a filter box that hides projects by status or profile.
 - The HTML report opens with a vertical logo at the top of the page, beside
   the app name and version, with the tagline *Linting your linters.*
