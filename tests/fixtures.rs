@@ -2210,7 +2210,7 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
     let alpha = fs::read_to_string(dir.path().join("alpha").join("README.md")).unwrap();
     assert!(
         alpha.starts_with(
-            "[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&color=orange&logo=githubactions)]"
+            "[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%86%E2%98%86%E2%98%86&color=orange)]"
         ),
         "{alpha}"
     );
@@ -2220,7 +2220,7 @@ fn badge_flag_writes_the_star_rating_into_each_readme() {
         beta.contains("message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&"),
         "{beta}"
     );
-    assert!(beta.contains("&color=orange&logo=githubactions"), "{beta}");
+    assert!(beta.contains("&color=orange"), "{beta}");
 
     // A second run refreshes the badge in place instead of adding another.
     let output = run(&["scan", ".", "--badge"], dir.path());

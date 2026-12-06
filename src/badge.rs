@@ -11,8 +11,8 @@ use crate::config::Result;
 use crate::report::{Severity, StarReport, Violation, WorkspaceReport};
 use crate::stars::glyph;
 
-/// shields.io's static-badge endpoint. The label, message, colour and logo
-/// ride as query parameters, so the stars and spaces need no path escaping.
+/// shields.io's static-badge endpoint. The label, message and colour ride as
+/// query parameters, so the stars and spaces need no path escaping.
 const ENDPOINT: &str = "https://img.shields.io/static/v1?label=lintlint";
 
 /// A line that already holds a lintlint badge, so a rerun updates it instead
@@ -72,11 +72,11 @@ fn encode(value: &str) -> String {
     encoded
 }
 
-/// The shields.io URL for a rating, in the fixed badge style: orange with the
-/// GitHub Actions logo, so every project reads the same at a glance.
+/// The shields.io URL for a rating, in the fixed badge style: orange, so every
+/// project reads the same at a glance.
 fn badge_url(stars: &StarReport) -> String {
     format!(
-        "{ENDPOINT}&message={}&color=orange&logo=githubactions",
+        "{ENDPOINT}&message={}&color=orange",
         encode(&message(stars))
     )
 }
@@ -475,11 +475,11 @@ mod tests {
     fn badge_url_encodes_the_stars() {
         assert_eq!(
             badge_url(&stars(4)),
-            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%86&color=orange&logo=githubactions"
+            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%85%E2%98%85%E2%98%85%E2%98%86&color=orange"
         );
         assert_eq!(
             badge_url(&stars(0)),
-            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%86%E2%98%86%E2%98%86%E2%98%86%E2%98%86&color=orange&logo=githubactions"
+            "https://img.shields.io/static/v1?label=lintlint&message=%E2%98%86%E2%98%86%E2%98%86%E2%98%86%E2%98%86&color=orange"
         );
     }
 
