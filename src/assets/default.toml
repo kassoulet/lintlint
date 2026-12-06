@@ -365,6 +365,7 @@ detect_any = ["Gemfile", ".rubocop.yml", ".ruby-version"]
 [profiles.ruby.checks]
 required_tools = ["rubocop", "bundler-audit"]
 require_lockfile = true
+check_toolchain_consistency = true
 
 [profiles.ruby.dependencies]
 lockfiles = ["Gemfile.lock"]
@@ -525,6 +526,7 @@ required_files = [".gitignore"]
 "permission" = 3
 "caching" = 3
 "toolchain" = 3
+"jvm" = 3
 "CI/hook parity" = 3
 "dependency" = 3
 "dependabot" = 3

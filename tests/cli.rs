@@ -1704,6 +1704,39 @@ fn builtin_ruby_profile_requires_the_bundler_lockfile_and_tools() {
     );
 }
 
+const RUBY_TOOLCHAIN_CONFIG: &str = r#"
+[profiles.gem]
+detect_all = ["Gemfile"]
+
+[profiles.gem.checks]
+check_toolchain_consistency = true
+"#;
+
+#[test]
+fn ruby_toolchain_pins_must_match_ci_versions() {
+    let dir = workspace_with(RUBY_TOOLCHAIN_CONFIG);
+    let repo = dir.path().join("gem");
+    write(
+        &repo.join("Gemfile"),
+        "source \"https://rubygems.org\"\n\nruby \"3.3.1\"\n",
+    );
+    write(&repo.join(".ruby-version"), "3.2.2\n");
+    write(
+        &repo.join(".github/workflows/ci.yml"),
+        "on:\n  push:\n\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ruby/setup-ruby@v1\n        with:\n          ruby-version: \"3.2.2\"\n",
+    );
+
+    let output = run(&["scan", ".", "--only", "parity"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+    for needle in [
+        "CI installs Ruby 3.2.2 but Gemfile requires Ruby 3.3.1",
+        ".ruby-version pins Ruby 3.2.2 but Gemfile requires Ruby 3.3.1",
+    ] {
+        assert!(stdout.contains(needle), "missing {needle:?} in: {stdout}");
+    }
+}
+
 const PREK_CONFIG: &str = r#"
 [profiles.prek]
 detect_all = ["pyproject.toml"]

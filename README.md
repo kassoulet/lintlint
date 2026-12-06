@@ -248,6 +248,13 @@ Resolution order, first match wins:
 | `star-ladder` | the ladder that rates profiles declaring no tiers of their own |
 | `generic` | fallback for repositories without a specialised profile |
 
+The `go` profile detects `go.mod` or `go.work`, compares the module versions
+in both with `actions/setup-go` and `.go-version`, checks the `use`
+directories of `go.work`, and requires the project's `golangci-lint`
+configuration. The `ruby` profile requires Bundler's `Gemfile.lock` and the
+`rubocop` and `bundler-audit` tools, and compares `.ruby-version` and a
+`Gemfile` `ruby` directive with `ruby/setup-ruby`.
+
 Profiles can also declare `[profiles.<name>.stars.<N>]` blocks. A project earns
 N stars only when every criterion in levels 1 through N passes.
 A profile that sets no `default_star_target` aims at the highest level it
@@ -514,7 +521,7 @@ categories run.
 | `required_hook_stages` | list | `[]` | Each stage is declared in the hook configuration or installed; `pre-commit` counts as declared when `default_install_hook_types` is absent |
 | `require_suppression_reason` | bool | `false` | Every `# lintlint-ignore` annotation carries a non-empty `-- <reason>` |
 | `require_prek` | bool | `false` | A hook configuration exists and `pre-commit` never runs against a prek-only configuration |
-| `check_toolchain_consistency` | bool | `false` | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python`, `engines.node`, `go.mod`/`go.work`, `.go-version`, `pom.xml`, Gradle toolchains, `.java-version` and `.sdkmanrc` agree with the versions CI installs |
+| `check_toolchain_consistency` | bool | `false` | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python`, `engines.node`, `go.mod`/`go.work`, `.go-version`, `pom.xml`, Gradle toolchains, `.java-version`, `.sdkmanrc`, `.ruby-version` and a `Gemfile` `ruby` directive agree with the versions CI installs |
 
 `[profiles.<name>.toml_values]` is the stricter companion of `toml_sections`:
 every dotted key must exist **and** hold the expected string, so
@@ -580,7 +587,7 @@ check reports a missing key, a non-string value or a different string.
 | `ci_continue_on_error` | warn | Jobs and steps do not ignore failures (`forbid_continue_on_error`) |
 | `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |
-| `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python`, `engines.node`, `go.mod`/`go.work`, `.go-version`, `pom.xml`, Gradle toolchains, `.java-version` and `.sdkmanrc` agree with the versions CI installs |
+| `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python`, `engines.node`, `go.mod`/`go.work`, `.go-version`, `pom.xml`, Gradle toolchains, `.java-version`, `.sdkmanrc`, `.ruby-version` and a `Gemfile` `ruby` directive agree with the versions CI installs |
 | `star_gate` | error | With `--enforce-stars <LEVEL>`, a profile with star tiers reaches that level; human output groups blockers by the tier they unlock |
 | `check_levels` | error | Every executed check is attached to a star level by a profile; a check no profile maps fails the scan instead of being ignored |
 | `devcontainer_config` | error | `.devcontainer/devcontainer.json` or `.devcontainer.json` exists and parses as JSONC |
@@ -698,6 +705,7 @@ suppressions keep working across releases.
 | OS Matrix | `ci_os_matrix` |
 | Dependencies | `lockfile`, `wildcard_deps`, `advisory`, `workspace_deps` |
 | Meson & Ninja | `meson_build`, `meson_wrap`, `ninja` |
+| Go | `golangci_config`, `go_workspace` |
 | Python build & install | `python_build_backend`, `python_install_step` |
 | CI | `ci`, `ci_workflow`, `ci_triggers`, `ci_steps`, `ci_branches`, `ci_matrix`, `ci_actions`, `ci_permissions`, `ci_concurrency`, `ci_timeout`, `ci_continue_on_error`, `ci_injection`, `ci_pull_request_target` |
 | Cross-checks | `parity`, `toolchain` |

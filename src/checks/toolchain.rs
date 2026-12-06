@@ -41,6 +41,7 @@ pub fn check(root: &Path) -> Vec<Violation> {
     violations.extend(check_node(root));
     violations.extend(check_go(root));
     violations.extend(check_java(root));
+    violations.extend(check_ruby(root));
     dedup(violations)
 }
 
@@ -318,6 +319,70 @@ fn check_java(root: &Path) -> Vec<Violation> {
     violations
 }
 
+fn check_ruby(root: &Path) -> Vec<Violation> {
+    let requirement = gemfile_ruby_requirement(root);
+    let local = ruby_version_pin(root);
+    let ci = ci_pins(
+        root,
+        &["ruby/setup-ruby"],
+        &["ruby-version"],
+        &["ruby", "ruby-version"],
+    );
+    let mut violations = Vec::new();
+
+    for pin in &ci {
+        if let Some(requirement) = &requirement {
+            if pin.version < requirement.minimum {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Error,
+                        format!(
+                            "CI installs Ruby {} but Gemfile requires Ruby {}",
+                            pin.raw, requirement.raw
+                        ),
+                    ),
+                    pin,
+                ));
+            }
+        }
+        if let Some(local) = &local {
+            if !same_minor(pin.version, local.version) {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Warn,
+                        format!(
+                            "CI installs Ruby {} but .ruby-version pins {}",
+                            pin.raw, local.raw
+                        ),
+                    ),
+                    pin,
+                ));
+            }
+        }
+    }
+    if let Some(local) = &local {
+        if let Some(requirement) = &requirement {
+            if local.version < requirement.minimum {
+                violations.push(at(
+                    Violation::new(
+                        "toolchain",
+                        Severity::Error,
+                        format!(
+                            ".ruby-version pins Ruby {} but Gemfile requires Ruby {}",
+                            local.raw, requirement.raw
+                        ),
+                    ),
+                    local,
+                ));
+            }
+        }
+    }
+
+    violations
+}
+
 fn go_requirements(root: &Path) -> Vec<Requirement> {
     let mut requirements = Vec::new();
     for file in ["go.mod", "go.work"] {
@@ -504,6 +569,64 @@ fn version_text(version: Version) -> String {
     } else {
         version.0.to_string()
     }
+}
+
+fn gemfile_ruby_requirement(root: &Path) -> Option<Requirement> {
+    let contents = fs::read_to_string(root.join("Gemfile")).ok()?;
+    for line in contents.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("ruby") else {
+            continue;
+        };
+        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let rest = rest.trim_start();
+        let quote = match rest.chars().next() {
+            Some(quote @ ('\'' | '"')) => quote,
+            _ => continue,
+        };
+        let spec = &rest[quote.len_utf8()..];
+        let Some(end) = spec.find(quote) else {
+            continue;
+        };
+        let raw = spec[..end].trim().to_string();
+        if raw.is_empty() || raw.contains("${") {
+            continue;
+        }
+        let Some(minimum) = lower_bound(&raw) else {
+            continue;
+        };
+        return Some(Requirement {
+            file: "Gemfile".to_string(),
+            raw,
+            minimum,
+        });
+    }
+    None
+}
+
+fn ruby_version_pin(root: &Path) -> Option<Pin> {
+    let contents = fs::read_to_string(root.join(".ruby-version")).ok()?;
+    let (index, line) = contents
+        .lines()
+        .enumerate()
+        .find(|(_, line)| !line.trim().is_empty() && !line.trim_start().starts_with('#'))?;
+    let raw = line.trim().to_string();
+    Some(Pin {
+        file: ".ruby-version".to_string(),
+        line: Some(index + 1),
+        version: leading_version(&raw)?,
+        raw,
+    })
+}
+
+fn leading_version(text: &str) -> Option<Version> {
+    let start = text.find(|character: char| character.is_ascii_digit())?;
+    version_of(&text[start..])
 }
 
 fn cargo_rust_version(root: &Path) -> Option<Pin> {

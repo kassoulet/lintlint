@@ -356,8 +356,9 @@ pub struct Checks {
     pub require_prek: bool,
     /// Compare repository toolchain pins (`.python-version`, `rust-toolchain`,
     /// `rust-version`, `requires-python`, `engines.node`, `go.mod`/`go.work`,
-    /// `.go-version`, `pom.xml`, Gradle toolchains, `.java-version` and
-    /// `.sdkmanrc`) with the versions CI installs.
+    /// `.go-version`, `pom.xml`, Gradle toolchains, `.java-version`,
+    /// `.sdkmanrc`, `.ruby-version` and `Gemfile`) with the versions CI
+    /// installs.
     pub check_toolchain_consistency: bool,
     /// Reject `pull_request_target` workflows that read the pull request head;
     /// the profile-level spelling of the `[ci]` rule.

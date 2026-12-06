@@ -47,7 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pins with `go.mod`, `go.work`, `.go-version`, `pom.xml`, Gradle Java
   toolchains, `.java-version` and `.sdkmanrc`.
 - A built-in `ruby` profile requires Bundler's `Gemfile.lock` and rubocop, and
-  `bundler-audit` counts as a dependency advisory scanner.
+  `bundler-audit` counts as a dependency advisory scanner. `.ruby-version` and
+  a `Gemfile` `ruby` directive are compared with `ruby/setup-ruby`, and the
+  profile enables toolchain consistency.
 - Each check's findings are listed inline in the HTML **Checks** panel, so the
   table explains every non-pass row without scrolling to the findings table.
 - The HTML **Checks** panel shows the star level each check blocks, in a
