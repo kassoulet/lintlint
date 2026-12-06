@@ -495,7 +495,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
         args.ci,
         args.require_sha_pins,
         args.enforce_stars,
-        args.star_target,
+        args.target_level,
     );
     let config = &config;
 

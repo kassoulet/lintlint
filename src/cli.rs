@@ -106,7 +106,7 @@ pub struct ScanArgs {
     /// Skip every check attached to a star level above this one and cap the
     /// rating here for this scan (1-5)
     #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(u8).range(1..=5))]
-    pub star_target: Option<u8>,
+    pub target_level: Option<u8>,
 
     /// Print the resolved check-to-star-level map and exit
     #[arg(long)]
@@ -227,7 +227,7 @@ impl BaselineArgs {
             ci: false,
             require_sha_pins: false,
             enforce_stars: None,
-            star_target: None,
+            target_level: None,
             check_levels: false,
             strict: false,
             fix: false,
@@ -294,7 +294,7 @@ impl WorkspaceArgs {
             ci: false,
             require_sha_pins: false,
             enforce_stars: None,
-            star_target: None,
+            target_level: None,
             check_levels: false,
             strict: false,
             fix: false,

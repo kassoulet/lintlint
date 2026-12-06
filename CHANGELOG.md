@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to a higher star level are skipped, so they neither fail the scan nor appear
   in the checks table, and the ladder stops at that level. Unlike
   `default_star_target`, which only sets the aim, this is a hard ceiling.
-  `--star-target <LEVEL>` applies the same ceiling to a single scan.
+  `--target-level <LEVEL>` applies the same ceiling to a single scan.
 - The report counts checks dropped by a fixed target: the human summary prints
   `Checks skipped: N above the star target`, and JSON and HTML carry
   `checks_skipped`.

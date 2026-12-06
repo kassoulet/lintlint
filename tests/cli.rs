@@ -344,7 +344,7 @@ require_sha_pins = true
             "json",
             "--profile",
             "demo",
-            "--star-target",
+            "--target-level",
             "2",
         ],
         dir.path(),
