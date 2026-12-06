@@ -80,6 +80,7 @@ lintlint workspace-report ~/projects/api ~/projects/web --format json
 # Machine readable output for CI
 lintlint scan . --format github --fail-on warn
 lintlint scan . --format sarif > lintlint.sarif   # GitHub code scanning
+lintlint scan . --format markdown                # sticky PR comment
 
 # Record current findings so only new violations fail future runs
 lintlint baseline . --output .lintlint-baseline.json
@@ -173,7 +174,7 @@ and remembers the choice; `auto` clears it so the report follows
 | --- | --- |
 | `-p, --profile <NAME>` | Force one or more profiles (comma-separated) instead of auto-detecting them |
 | `-c, --config <PATH>` | Configuration file to use |
-| `-f, --format <FORMAT>` | `human` (default), `json`, `junit`, `github`, `sarif` |
+| `-f, --format <FORMAT>` | `human` (default), `json`, `junit`, `github`, `sarif`, `markdown` |
 | `--fail-on <SEVERITY>` | Exit 1 threshold: `error` (default), `warn`, `info` |
 | `-j, --jobs <N>` | Worker threads for project analysis (default: logical CPUs) |
 | `--max-depth <LEVEL>` | Traversal depth below each target for `scan`, `baseline` and `workspace-report`; `0` scans only the target folder (default: `settings.max_depth`, 8) |
@@ -873,6 +874,10 @@ one finding per line so each can be suppressed or baselined separately.
   one result per finding with its rule ID and level (`error`, `warning`,
   `note`), a file/line location when it has one, and rule metadata (summary,
   category, star level) from the rule registry.
+* `markdown` emits a pull-request comment: a project table with profile,
+  stars, status and finding count, then each failing project's findings as a
+  list carrying the rule ID and the blocked star level, and a closing
+  summary line.
 
 ## Repository hooks and CI
 
@@ -1074,7 +1079,7 @@ src/
 ├── report.rs             result model (serialisable)
 ├── badge.rs              shields.io star badge writer (--badge)
 ├── rules.rs              rule registry behind `lintlint explain`
-├── reporter.rs           human / json / junit / github / sarif renderers
+├── reporter.rs           human / json / junit / github / sarif / markdown renderers
 ├── fix.rs                remediation planner and applier (--fix / --dry-run)
 ├── workspace.rs          drift, staleness signals and health scores
 └── checks/

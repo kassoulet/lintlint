@@ -1,4 +1,5 @@
-//! Output rendering: human, JSON, JUnit XML, GitHub annotations and SARIF.
+//! Output rendering: human, JSON, JUnit XML, GitHub annotations, SARIF and
+//! Markdown.
 
 use std::io::{self, Write};
 
@@ -15,6 +16,7 @@ pub enum OutputFormat {
     Junit,
     Github,
     Sarif,
+    Markdown,
 }
 
 pub fn write(
@@ -28,6 +30,7 @@ pub fn write(
         OutputFormat::Junit => junit(report, out),
         OutputFormat::Github => github(report, out),
         OutputFormat::Sarif => sarif(report, out),
+        OutputFormat::Markdown => markdown(report, out),
     }
 }
 
@@ -465,6 +468,85 @@ fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         write!(out, " | {stars}")?;
     }
     writeln!(out)
+}
+
+/// Markdown for a sticky pull-request comment: a project table, then the
+/// findings of each failing project under its own heading.
+fn markdown(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, "## lintlint v{}", report.version)?;
+    writeln!(out)?;
+    writeln!(
+        out,
+        "**Target:** `{}` — {} project(s) scanned",
+        markdown_text(&report.target),
+        report.projects.len()
+    )?;
+    if let Some(source) = &report.config_source {
+        writeln!(out, "**Config:** `{}`", markdown_text(source))?;
+    }
+    writeln!(out)?;
+    writeln!(out, "| Project | Profile | Stars | Status | Findings |")?;
+    writeln!(out, "| --- | --- | --- | --- | --- |")?;
+    for project in &report.projects {
+        let stars = project
+            .stars
+            .as_ref()
+            .map(|stars| glyph(stars.achieved))
+            .unwrap_or_else(|| "-".to_string());
+        let status = match project.status {
+            Status::Pass => "pass",
+            Status::Fail => "fail",
+            Status::Skipped => "skipped",
+        };
+        writeln!(
+            out,
+            "| `{}` | {} | {stars} | {status} | {} |",
+            markdown_text(&project.root),
+            markdown_text(project.profile.as_deref().unwrap_or("none")),
+            project.violations.len()
+        )?;
+    }
+
+    for project in &report.projects {
+        if project.violations.is_empty() {
+            continue;
+        }
+        writeln!(out)?;
+        writeln!(out, "### `{}`", markdown_text(&project.root))?;
+        for violation in &project.violations {
+            let level = violation
+                .level
+                .map(|level| format!("`[{level}★ {}]` ", tier_name(level)))
+                .unwrap_or_default();
+            writeln!(
+                out,
+                "- {level}{} — {}",
+                markdown_text(&violation.check),
+                markdown_text(&violation.render())
+            )?;
+        }
+    }
+
+    let summary = &report.summary;
+    writeln!(out)?;
+    writeln!(
+        out,
+        "**Summary:** {} passed · {} failed · {} skipped · {} error(s), {} warning(s)",
+        summary.projects_passed,
+        summary.projects_failed,
+        summary.projects_skipped,
+        summary.violations_error,
+        summary.violations_warn
+    )?;
+    if let Some(rating) = rating_line(report) {
+        writeln!(out, "**Rating:** {rating}")?;
+    }
+    Ok(())
+}
+
+/// Escape the characters that would break a Markdown table cell or line.
+fn markdown_text(value: &str) -> String {
+    value.replace('|', "\\|").replace('\n', " ")
 }
 
 /// SARIF 2.1.0, for GitHub code scanning and other SARIF consumers.

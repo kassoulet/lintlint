@@ -28,6 +28,36 @@ required_steps = ["ruff check"]
 "#;
 
 #[test]
+fn markdown_report_has_a_table_and_the_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join(".lintlint.toml"), CONFIG);
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nblack = 1\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--format", "markdown", "--profile", "demo"],
+        dir.path(),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("## lintlint v"), "{stdout}");
+    assert!(
+        stdout.contains("| Project | Profile | Stars | Status | Findings |"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("| `"));
+    assert!(stdout.contains("### `"), "{stdout}");
+    assert!(
+        stdout.contains("`required_tools` — Missing required tool")
+            || stdout.contains("Missing required tool"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("**Summary:**"), "{stdout}");
+}
+
+#[test]
 fn skip_rules_drops_findings_and_keeps_the_rating() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join(".git")).unwrap();

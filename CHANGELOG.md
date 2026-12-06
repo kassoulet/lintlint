@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--format markdown` writes a report meant for a sticky pull-request comment:
+  a project table with profile, stars, status and finding count, then each
+  failing project's findings with their rule IDs and star levels.
 - `skip_rules = ["readme_badge", ...]` lets a profile opt out of specific
   rules by their stable IDs: a skipped rule does not run, so its findings
   neither fail the project nor lower its rating, and it no longer trips the
