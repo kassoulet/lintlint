@@ -92,6 +92,10 @@ lintlint scan . --since HEAD~5 --format json
 lintlint scan . --only deps,parity
 lintlint scan . --skip hygiene --strict
 
+# Explain a rule before suppressing or baselining it
+lintlint explain readme_badge
+lintlint explain
+
 # Validate profile inheritance and detection rules
 lintlint profile validate --config .lintlint.toml
 
@@ -705,7 +709,10 @@ work counts, because the index blobs are compared with the `HEAD` tree.
 
 `violations[].check` — and the id in `# lintlint-ignore: <id> -- <reason>` — is
 a stable rule ID: lowercase snake_case, never renamed, so baselines and inline
-suppressions keep working across releases.
+suppressions keep working across releases. `lintlint explain <id>` prints what a
+rule requires, the check group and star level that run it, the `--fix` action
+that repairs it and the annotation that suppresses it; without an ID it lists
+every rule.
 
 | Area | Rule IDs |
 | --- | --- |

@@ -9,6 +9,7 @@ mod html;
 mod profile;
 mod report;
 mod reporter;
+mod rules;
 mod scanner;
 mod stars;
 mod workspace;
@@ -21,7 +22,9 @@ use std::time::Instant;
 use clap::Parser;
 use rayon::prelude::*;
 
-use crate::cli::{BaselineArgs, Cli, Command, ProfileCommand, ScanArgs, WorkspaceArgs};
+use crate::cli::{
+    BaselineArgs, Cli, Command, ExplainArgs, ProfileCommand, ScanArgs, WorkspaceArgs,
+};
 use crate::config::{Config, Profile, Result};
 use crate::report::{
     BaselineReport, CheckOutcome, ProjectReport, Severity, ShaPinMode, Violation, WorkspaceReport,
@@ -42,6 +45,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<u8> {
     match cli.command {
         Command::Scan(args) => run_scan(args),
+        Command::Explain(args) => run_explain(args),
         Command::Baseline(args) => run_baseline(args),
         Command::Profile(args) => match args.command {
             ProfileCommand::List { name, config } => run_profile_list(name, config),
@@ -233,6 +237,72 @@ fn apply_baseline(
     });
     report.refresh_summary();
     Ok(())
+}
+
+/// Describe one rule, or list every registered rule with its level.
+fn run_explain(args: ExplainArgs) -> Result<u8> {
+    use std::io::Write;
+
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    match &args.rule {
+        Some(id) => {
+            let Some(rule) = rules::find(id) else {
+                return Err(
+                    format!("unknown rule \"{id}\" (run `lintlint explain` to list them)").into(),
+                );
+            };
+            writeln!(out, "{}", rule.id)?;
+            writeln!(out, "  summary:    {}", rule.summary)?;
+            writeln!(
+                out,
+                "  category:   {}",
+                rules::category_label(rule.category)
+            )?;
+            writeln!(
+                out,
+                "  star level: {}",
+                match rule.level {
+                    Some(level) => format!("{level} ({})", stars::tier_name(level)),
+                    None => "not part of the star ladder".to_string(),
+                }
+            )?;
+            writeln!(
+                out,
+                "  fix:        {}",
+                match rules::fix_label(rule.fix) {
+                    Some(action) => format!("--fix ({action})"),
+                    None => "none (reported only)".to_string(),
+                }
+            )?;
+            writeln!(
+                out,
+                "  suppress:   # lintlint-ignore: {} -- <reason>",
+                rule.id
+            )?;
+        }
+        None => {
+            writeln!(
+                out,
+                "{:<26} {:<4} {:<12} SUMMARY",
+                "RULE", "LVL", "CATEGORY"
+            )?;
+            for rule in rules::RULES {
+                writeln!(
+                    out,
+                    "{:<26} {:<4} {:<12} {}",
+                    rule.id,
+                    rule.level
+                        .map(|level| level.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    rules::category_label(rule.category),
+                    rule.summary
+                )?;
+            }
+        }
+    }
+    out.flush()?;
+    Ok(0)
 }
 
 fn run_baseline(args: BaselineArgs) -> Result<u8> {

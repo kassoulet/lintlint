@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lintlint explain <rule>` describes a rule: what it requires, the check
+  group and default star level that run it, the `--fix` action that repairs it,
+  and the `# lintlint-ignore: <rule> -- <reason>` annotation that suppresses it.
+  Without a rule it lists every registered rule with its category and level.
 - `--badge` writes a shields.io star rating badge into every rated project's
   README (`README.md`, `README.markdown`, `README.rst`, `README.adoc` or
   `README.asciidoc`): at the top of the page, after the badges already

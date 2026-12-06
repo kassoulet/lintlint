@@ -27,6 +27,35 @@ required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["ruff check"]
 "#;
 
+#[test]
+fn explain_lists_rules_and_describes_one() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let output = run(&["explain"], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("RULE"), "stdout: {stdout}");
+    assert!(stdout.contains("readme_badge"), "stdout: {stdout}");
+
+    let output = run(&["explain", "readme_badge"], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("star level: 4 (Audited)"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("--fix (badges)"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("# lintlint-ignore: readme_badge -- <reason>"),
+        "stdout: {stdout}"
+    );
+
+    let output = run(&["explain", "no_such_rule"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unknown rule"), "stderr: {stderr}");
+}
+
 fn run(args: &[&str], cwd: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_lintlint"))
         .args(args)

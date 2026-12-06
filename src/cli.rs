@@ -27,6 +27,8 @@ pub enum Command {
     Scan(ScanArgs),
     /// Record the current findings as a baseline file
     Baseline(BaselineArgs),
+    /// Explain a rule, or list every rule with its category and star level
+    Explain(ExplainArgs),
     /// Inspect the configured profiles
     Profile(ProfileArgs),
     /// Compare toolchains, CI and hook setups across a workspace
@@ -159,6 +161,13 @@ impl FailOn {
             FailOn::Info => Severity::Info,
         }
     }
+}
+
+#[derive(Args, Debug)]
+pub struct ExplainArgs {
+    /// Rule ID to describe; omit to list every rule
+    #[arg(value_name = "RULE")]
+    pub rule: Option<String>,
 }
 
 #[derive(Args, Debug)]
