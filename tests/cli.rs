@@ -168,6 +168,74 @@ required_tools = ["absent-tool"]
 }
 
 #[test]
+fn skip_rules_clears_a_ladder_only_criterion() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    write(
+        &dir.path().join(".gitignore"),
+        ".venv\n__pycache__\n*.pyc\n",
+    );
+
+    let config = |extra: &str| {
+        format!(
+            r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+{extra}
+[profiles.demo.stars.1]
+require_git = true
+required_files = [".devcontainer/devcontainer.json"]
+"#
+        )
+    };
+
+    // The devcontainer criterion lives only in the ladder, so it reaches the
+    // report as a blocker rather than as a violation from a check group.
+    write(&dir.path().join(".lintlint.toml"), &config(""));
+    let output = run(
+        &["scan", ".", "--format", "json", "--profile", "demo"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["stars"]["achieved"], 0, "{report}");
+    assert!(
+        project["stars"]["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|blocker| blocker["check"] == "devcontainer_config"),
+        "{report}"
+    );
+
+    write(
+        &dir.path().join(".lintlint.toml"),
+        &config("skip_rules = [\"devcontainer_config\"]"),
+    );
+    let output = run(
+        &["scan", ".", "--format", "json", "--profile", "demo"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["stars"]["achieved"], 1, "{report}");
+    let blockers = project["stars"]["blockers"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        !blockers
+            .iter()
+            .any(|blocker| blocker["check"] == "devcontainer_config"),
+        "{report}"
+    );
+}
+
+#[test]
 fn profile_validate_rejects_an_unknown_skipped_rule() {
     let dir = tempfile::tempdir().unwrap();
     write(
