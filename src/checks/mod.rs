@@ -46,6 +46,7 @@ pub struct Filter {
     ci: bool,
     require_sha_pins: bool,
     enforce_stars: Option<u8>,
+    star_target: Option<u8>,
 }
 
 impl Filter {
@@ -56,6 +57,7 @@ impl Filter {
         ci: bool,
         require_sha_pins: bool,
         enforce_stars: Option<u8>,
+        star_target: Option<u8>,
     ) -> Self {
         Self {
             only,
@@ -64,6 +66,7 @@ impl Filter {
             ci,
             require_sha_pins,
             enforce_stars,
+            star_target,
         }
     }
 
@@ -96,6 +99,11 @@ impl Filter {
     /// A star level only fails the scan when explicitly enforced.
     pub fn enforced_stars(&self) -> Option<u8> {
         self.enforce_stars
+    }
+
+    /// The CLI ceiling on the rating, for this scan only.
+    pub fn star_target(&self) -> Option<u8> {
+        self.star_target
     }
 }
 
@@ -133,10 +141,16 @@ pub fn analyze(
     // The profile declares the star level each check is attached to, so a
     // finding lowers the rating there instead of only being listed.
     let levels = crate::stars::check_levels(&[(profile_name, profile)]);
+    // The CLI ceiling narrows the profile's own fixed target for this scan.
+    let ceiling = match (profile.star_target, filter.star_target()) {
+        (Some(profile), Some(cli)) => Some(profile.min(cli)),
+        (profile, cli) => profile.or(cli),
+    };
     let mut rec = Recorder {
         skipped: &skipped,
         levels: &levels,
-        ceiling: profile.star_target,
+        ceiling,
+        skipped_by_target: 0,
         outcomes: Vec::new(),
         violations: Vec::new(),
     };
@@ -168,6 +182,7 @@ pub fn analyze(
     let Recorder {
         mut outcomes,
         mut violations,
+        skipped_by_target,
         ..
     } = rec;
 
@@ -196,7 +211,8 @@ pub fn analyze(
             )),
         );
     }
-    let mut stars = crate::stars::evaluate(root, profile, filter.enforced_stars());
+    let mut stars =
+        crate::stars::evaluate(root, profile, filter.enforced_stars(), filter.star_target());
     if let Some(report) = &mut stars {
         crate::stars::cap(report, &outcomes);
     }
@@ -283,6 +299,7 @@ pub fn analyze(
         parent: layout.parent.clone(),
         status,
         checks_run: outcomes.len(),
+        checks_skipped: skipped_by_target,
         checks: outcomes,
         suppressed,
         detail,
@@ -598,6 +615,8 @@ struct Recorder<'a> {
     skipped: &'a BTreeSet<String>,
     levels: &'a BTreeMap<String, u8>,
     ceiling: Option<u8>,
+    /// Checks dropped because they sit above the fixed target.
+    skipped_by_target: usize,
     outcomes: Vec<CheckOutcome>,
     violations: Vec<Violation>,
 }
@@ -612,6 +631,7 @@ impl Recorder<'_> {
         if self.ceiling.is_some_and(|ceiling| {
             crate::stars::level_for(self.levels, &check).is_some_and(|level| level > ceiling)
         }) {
+            self.skipped_by_target += 1;
             return;
         }
         let total = findings.len();

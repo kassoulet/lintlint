@@ -495,6 +495,7 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
         args.ci,
         args.require_sha_pins,
         args.enforce_stars,
+        args.star_target,
     );
     let config = &config;
 
@@ -578,8 +579,12 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                     .iter()
                     .map(|(name, profile)| (name.as_str(), *profile))
                     .collect();
-                report.stars =
-                    stars::evaluate_profiles(&project.root, &profiles, filter.enforced_stars());
+                report.stars = stars::evaluate_profiles(
+                    &project.root,
+                    &profiles,
+                    filter.enforced_stars(),
+                    filter.star_target(),
+                );
                 if let Some(merged) = report.stars.as_mut() {
                     stars::cap(merged, &report.checks);
                 }
@@ -597,11 +602,18 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 let star_target = matched
                     .iter()
                     .filter_map(|(_, profile)| profile.star_target)
+                    .chain(filter.star_target())
                     .min();
                 let badge_within_target = star_target.is_none_or(|target| {
                     stars::level_for(&stars::check_levels(&profiles), "README badge")
                         .is_none_or(|level| level <= target)
                 });
+                if filter.allows(checks::Category::Hygiene)
+                    && !badge_skipped
+                    && !badge_within_target
+                {
+                    report.checks_skipped += 1;
+                }
                 if filter.allows(checks::Category::Hygiene) && !badge_skipped && badge_within_target
                 {
                     if let Some(stars) = report.stars.clone() {
@@ -950,6 +962,7 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
     merged.profile = Some(profiles.join(", "));
     for report in reports {
         merged.checks_run = merged.checks_run.max(report.checks_run);
+        merged.checks_skipped = merged.checks_skipped.max(report.checks_skipped);
         merged.suppressed = merged.suppressed.max(report.suppressed);
         if report.sha_pin_mode == Some(ShaPinMode::FullSha) {
             merged.sha_pin_mode = Some(ShaPinMode::FullSha);

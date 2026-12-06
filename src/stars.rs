@@ -162,8 +162,13 @@ fn parsed_tiers(profile: &Profile) -> (BTreeMap<u8, StarTier>, Option<&'static P
 /// `enforced_target` only changes the reported target and the caller's gate;
 /// evaluation itself stays report-only so merely declaring a target never fails
 /// a scan.
-pub fn evaluate(root: &Path, profile: &Profile, enforced_target: Option<u8>) -> Option<StarReport> {
-    evaluate_named(root, &[(None, profile)], enforced_target)
+pub fn evaluate(
+    root: &Path,
+    profile: &Profile,
+    enforced_target: Option<u8>,
+    forced_ceiling: Option<u8>,
+) -> Option<StarReport> {
+    evaluate_named(root, &[(None, profile)], enforced_target, forced_ceiling)
 }
 
 /// Evaluate the ladders of every profile a project matches as one rating.
@@ -175,6 +180,7 @@ pub fn evaluate_profiles(
     root: &Path,
     profiles: &[(&str, &Profile)],
     enforced_target: Option<u8>,
+    forced_ceiling: Option<u8>,
 ) -> Option<StarReport> {
     // A language profile is not rated next to the repository profile: the
     // repository already answers for its shared files. When no profile owns a
@@ -191,13 +197,14 @@ pub fn evaluate_profiles(
             .map(|(name, profile)| (Some(*name), *profile))
             .collect();
     }
-    evaluate_named(root, &named, enforced_target)
+    evaluate_named(root, &named, enforced_target, forced_ceiling)
 }
 
 fn evaluate_named(
     root: &Path,
     profiles: &[(Option<&str>, &Profile)],
     enforced_target: Option<u8>,
+    forced_ceiling: Option<u8>,
 ) -> Option<StarReport> {
     // The built-in ladder rates a repository, so a crate folder inside a
     // repository is not rated against criteria only its root can meet.
@@ -235,7 +242,11 @@ fn evaluate_named(
         return None;
     }
     // Levels above the ceiling are not part of the ladder at all, so their
-    // criteria are never evaluated and no blocker is reported for them.
+    // criteria are never evaluated and no blocker is reported for them. The
+    // CLI ceiling narrows every profile's own fixed target.
+    if let Some(forced) = forced_ceiling {
+        ceiling = Some(ceiling.map_or(forced, |ceiling| ceiling.min(forced)));
+    }
     if let Some(ceiling) = ceiling {
         highest = highest.min(ceiling);
     }
@@ -810,7 +821,7 @@ mod tests {
             },
         );
 
-        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        let report = evaluate(dir.path(), &profile, None, None).expect("rating");
         assert_eq!(report.achieved, 0, "{report:?}");
         assert!(
             report.blockers.iter().any(|blocker| {
@@ -826,7 +837,7 @@ mod tests {
             "MIT License\n\nPermission is hereby granted, free of charge.\n",
         )
         .unwrap();
-        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        let report = evaluate(dir.path(), &profile, None, None).expect("rating");
         assert_eq!(report.achieved, 1, "{report:?}");
     }
 
@@ -843,7 +854,7 @@ mod tests {
         );
         // A check is either ok or a finding: the missing file is attached to
         // the first level, so it holds the rating at zero.
-        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        let report = evaluate(dir.path(), &profile, None, None).expect("rating");
         assert_eq!(report.achieved, 0, "{report:?}");
         assert!(
             report
@@ -862,7 +873,7 @@ mod tests {
                 ..StarTier::default()
             },
         );
-        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        let report = evaluate(dir.path(), &profile, None, None).expect("rating");
         assert_eq!(report.achieved, 1, "{report:?}");
         assert!(
             report
@@ -891,7 +902,7 @@ mod tests {
             },
         );
 
-        let report = evaluate(dir.path(), &profile, None).expect("rating");
+        let report = evaluate(dir.path(), &profile, None, None).expect("rating");
         assert_eq!(report.target, 2, "{report:?}");
         assert_eq!(report.achieved, 2, "{report:?}");
         // The level above the target is not evaluated at all.
@@ -901,7 +912,7 @@ mod tests {
         );
 
         // An enforced target cannot raise the aim above the fixed one.
-        let report = evaluate(dir.path(), &profile, Some(5)).expect("rating");
+        let report = evaluate(dir.path(), &profile, Some(5), None).expect("rating");
         assert_eq!(report.target, 2, "{report:?}");
     }
 

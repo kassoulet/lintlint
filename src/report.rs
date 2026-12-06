@@ -191,6 +191,9 @@ pub struct ProjectReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<CheckOutcome>,
     pub checks_run: usize,
+    /// Checks dropped because they sit above the fixed star target.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub checks_skipped: usize,
     /// Violations dropped by inline `lintlint-ignore` annotations.
     #[serde(skip_serializing_if = "is_zero")]
     pub suppressed: usize,
@@ -222,6 +225,7 @@ impl ProjectReport {
             status: Status::Skipped,
             checks: Vec::new(),
             checks_run: 0,
+            checks_skipped: 0,
             suppressed: 0,
             detail: None,
             stars: None,
@@ -270,6 +274,9 @@ pub struct Summary {
     /// Baseline entries that no longer occur.
     pub baseline_resolved: usize,
     pub checks_run: usize,
+    /// Checks dropped because they sit above the fixed star target.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub checks_skipped: usize,
     /// Remediation actions planned by `--fix` / `--dry-run`.
     pub fixes_planned: usize,
     /// Remediation actions written to disk.
@@ -339,6 +346,7 @@ fn summarize(projects: &[ProjectReport], baseline: Option<&BaselineReport>) -> S
             Status::Skipped => summary.projects_skipped += 1,
         }
         summary.checks_run += project.checks_run;
+        summary.checks_skipped += project.checks_skipped;
         summary.violations_suppressed += project.suppressed;
         summary.fixes_planned += project.fixes.len();
         summary.fixes_applied += project.fixes.iter().filter(|action| action.applied).count();

@@ -366,8 +366,16 @@ pub fn render(report: &WorkspaceReport) -> String {
         ));
     }
     html.push_str("</div>\n");
+    let skipped = if report.summary.checks_skipped > 0 {
+        format!(
+            "{} check(s) skipped above the star target · ",
+            report.summary.checks_skipped
+        )
+    } else {
+        String::new()
+    };
     html.push_str(&format!(
-        "<p class=\"meta\">{} error(s) · {} warning(s) · {} info · {} check(s) executed · {}</p>\n",
+        "<p class=\"meta\">{} error(s) · {} warning(s) · {} info · {skipped}{} check(s) executed · {}</p>\n",
         report.summary.violations_error,
         report.summary.violations_warn,
         report.summary.violations_info,
@@ -912,6 +920,7 @@ mod tests {
             status,
             checks: Vec::new(),
             checks_run: 3,
+            checks_skipped: 0,
             suppressed: 0,
             detail: None,
             stars: None,

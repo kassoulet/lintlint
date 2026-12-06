@@ -235,6 +235,13 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             report.summary.fixes_planned, report.summary.fixes_applied
         )?;
     }
+    if report.summary.checks_skipped > 0 {
+        writeln!(
+            out,
+            "Checks skipped: {} above the star target",
+            report.summary.checks_skipped
+        )?;
+    }
     writeln!(out, "Checks executed: {}", report.summary.checks_run)?;
     if let Some(stars) = rating_line(report) {
         writeln!(out, "{stars}")?;
@@ -790,6 +797,7 @@ mod tests {
             status: Status::Pass,
             checks: Vec::new(),
             checks_run: 1,
+            checks_skipped: 0,
             suppressed: 0,
             detail: None,
             stars: Some(star_report(

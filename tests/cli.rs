@@ -325,6 +325,66 @@ require_sha_pins = true
             .any(|violation| violation["check"] == "ci_actions"),
         "{report}"
     );
+    let skipped = project["checks_skipped"].as_u64().unwrap_or_default();
+    assert!(skipped > 0, "{report}");
+    assert_eq!(
+        report["summary"]["checks_skipped"].as_u64(),
+        Some(skipped),
+        "{report}"
+    );
+
+    // The flag applies the same ceiling to a single scan, without editing the
+    // profile's configuration.
+    write(&dir.path().join(".lintlint.toml"), &config(""));
+    let output = run(
+        &[
+            "scan",
+            ".",
+            "--format",
+            "json",
+            "--profile",
+            "demo",
+            "--star-target",
+            "2",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["status"], "pass", "{report}");
+    assert_eq!(project["stars"]["target"], 2, "{report}");
+    assert!(
+        !project["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["check"] == "action pins"),
+        "{report}"
+    );
+    assert!(
+        project["checks_skipped"].as_u64().unwrap_or_default() > 0,
+        "{report}"
+    );
+}
+
+#[test]
+fn profile_validate_rejects_an_out_of_range_star_target() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join(".lintlint.toml"),
+        r#"
+[profiles.demo]
+star_target = 6
+"#,
+    );
+    let output = run(&["profile", "validate"], dir.path());
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("star_target 6 must be between 1 and 5"),
+        "stdout: {stdout}"
+    );
 }
 
 #[test]

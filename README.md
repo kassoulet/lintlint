@@ -187,6 +187,7 @@ and remembers the choice; `auto` clears it so the report follows
 | `--ci` | Skip machine-local checks, currently installed git hooks, that cannot pass in a CI checkout |
 | `--require-sha-pins` | Require actions to use a full commit SHA for this scan, overriding `require_sha_pins = false` in the profile |
 | `--enforce-stars <LEVEL>` | Fail unless the project reaches this star level (1-5); without it, stars are reported but do not fail the scan |
+| `--star-target <LEVEL>` | Skip every check attached to a star level above this one for this scan and cap the rating there (1-5); the report counts them under `checks_skipped` |
 | `--check-levels` | Print the resolved check-to-star-level map and exit |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) and refresh a stale README badge |
@@ -298,6 +299,11 @@ reported aim.
 [profiles.legacy]
 star_target = 2                     # skip every check attached to level 3 and up
 ```
+
+`--star-target <LEVEL>` applies the same ceiling to one scan without editing
+the profile. The skipped checks are counted separately: the human summary
+prints `Checks skipped: N above the star target`, and JSON and the HTML report
+carry `checks_skipped`.
 
 A profile attaches each check to its star level in a
 `[profiles.<name>.check_levels]` block, keyed by a check-name prefix:
@@ -871,6 +877,7 @@ one finding per line so each can be suppressed or baselined separately.
 * `json` emits a stable document with `schema_version`, `tool`, `version`,
   `config_source`, `target`, `summary` and one entry per project (with `status`,
   `profile`, `sha_pin_mode` (`tag-or-sha` or `full-sha`), `checks_run`,
+  `checks_skipped` (when a star target dropped checks),
   `violations` carrying `check`, `severity`, `message`,
   optional `file`/`line`/`hint`, and `fixes` when a fix pass ran). Wall-clock
   timing is only printed by the human reporter, so repeated JSON runs over an

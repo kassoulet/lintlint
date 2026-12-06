@@ -57,6 +57,10 @@
         "baseline_suppressed": { "type": "integer" },
         "baseline_resolved": { "type": "integer" },
         "checks_run": { "type": "integer" },
+        "checks_skipped": {
+          "type": "integer",
+          "description": "Checks skipped because they sit above the fixed star target."
+        },
         "fixes_planned": { "type": "integer" },
         "fixes_applied": { "type": "integer" }
       }
@@ -77,6 +81,10 @@
           "parent": { "type": "string", "description": "Enclosing project root for monorepo sub-projects." },
           "status": { "enum": ["pass", "fail", "skipped"] },
           "checks_run": { "type": "integer" },
+          "checks_skipped": {
+            "type": "integer",
+            "description": "Checks skipped because they sit above the fixed star target."
+          },
           "suppressed": { "type": "integer" },
           "detail": { "type": "string" },
           "stars": {
