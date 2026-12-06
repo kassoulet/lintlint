@@ -277,6 +277,28 @@ fn sarif_output_carries_rules_and_locations() {
         "{location}"
     );
     assert!(location["region"]["startLine"].is_number(), "{location}");
+
+    // Fingerprints are stable across runs, so alerts correlate instead of
+    // reopening on every scan.
+    let fingerprints: Vec<&Value> = results
+        .iter()
+        .map(|result| &result["partialFingerprints"]["lintlint/v1"])
+        .collect();
+    for fingerprint in &fingerprints {
+        assert_eq!(fingerprint.as_str().unwrap().len(), 40, "{fingerprint}");
+    }
+    let output = run(
+        &["scan", ".", "--format", "sarif", "--profile", "demo"],
+        dir.path(),
+    );
+    let again: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let repeated: Vec<&Value> = again["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|result| &result["partialFingerprints"]["lintlint/v1"])
+        .collect();
+    assert_eq!(fingerprints, repeated);
 }
 
 #[test]

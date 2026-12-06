@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- SARIF results carry `partialFingerprints` (rule, project path, file and
+  message, without the line number), so GitHub code-scanning alerts correlate
+  across runs and survive a finding moving down a file.
 - `--fix --dry-run` prints each planned action with a line diff of the file
   it would write, so remediation can be reviewed before it lands.
 - `--format markdown` writes a report meant for a sticky pull-request comment:

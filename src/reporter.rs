@@ -2,6 +2,7 @@
 //! Markdown.
 
 use std::io::{self, Write};
+use std::path::Path;
 
 use clap::ValueEnum;
 use colored::Colorize;
@@ -544,6 +545,36 @@ fn markdown(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
     Ok(())
 }
 
+/// A stable fingerprint for one finding: its rule, the project's path inside
+/// the scan target, its file and its message.
+///
+/// The line number is left out, so moving a finding down a file keeps the same
+/// code-scanning alert; changing the message starts a new one, because it is a
+/// different finding. Project paths are relative to the target, so a checkout
+/// in another directory produces the same fingerprints.
+fn fingerprint(root: &str, violation: &Violation, target: &str) -> String {
+    use sha1::{Digest, Sha1};
+
+    let scope = Path::new(root)
+        .strip_prefix(target)
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|_| root.to_string());
+    let material = format!(
+        "{}\0{}\0{}\0{}",
+        violation.check,
+        scope.replace('\\', "/"),
+        violation.file.as_deref().unwrap_or("").replace('\\', "/"),
+        violation.message
+    );
+    let mut hasher = Sha1::new();
+    hasher.update(material.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// Escape the characters that would break a Markdown table cell or line.
 fn markdown_text(value: &str) -> String {
     value.replace('|', "\\|").replace('\n', " ")
@@ -564,6 +595,7 @@ fn sarif(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
             if !used.contains(&violation.check.as_str()) {
                 used.push(&violation.check);
             }
+            let fingerprint = fingerprint(&project.root, violation, &report.target);
             let mut result = json!({
                 "ruleId": violation.check,
                 "level": match violation.severity {
@@ -572,6 +604,13 @@ fn sarif(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
                     Severity::Info => "note",
                 },
                 "message": { "text": violation.render() },
+                "partialFingerprints": {
+                    "lintlint/v1": fingerprint,
+                    "primaryLocationLineHash": match violation.line {
+                        Some(line) => format!("{fingerprint}:{line}"),
+                        None => fingerprint.clone(),
+                    },
+                },
                 "properties": {
                     "project": project.root,
                     "profile": project.profile,
@@ -666,9 +705,32 @@ fn escape_property(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{junit, stars_line};
-    use crate::report::{ProjectReport, StarReport, Status, WorkspaceReport};
+    use super::{fingerprint, junit, stars_line};
+    use crate::report::{ProjectReport, Severity, StarReport, Status, Violation, WorkspaceReport};
     use crate::stars::tier_name;
+
+    #[test]
+    fn fingerprint_ignores_the_line_and_follows_the_message() {
+        let mut violation = Violation::new("git", Severity::Error, "not a repository")
+            .with_file_line("README.md", 3);
+        let first = fingerprint("/work", &violation, "/work");
+        assert_eq!(first.len(), 40);
+
+        violation.line = Some(90);
+        assert_eq!(first, fingerprint("/work", &violation, "/work"));
+
+        violation.message = "not a git repository".to_string();
+        assert_ne!(first, fingerprint("/work", &violation, "/work"));
+    }
+
+    #[test]
+    fn fingerprint_is_relative_to_the_scan_target() {
+        let violation = Violation::new("git", Severity::Error, "not a repository");
+        assert_eq!(
+            fingerprint("/work/api", &violation, "/work"),
+            fingerprint("/other/checkout/api", &violation, "/other/checkout")
+        );
+    }
 
     fn star_report(achieved: u8, target: u8, name: &str, target_name: &str) -> StarReport {
         StarReport {

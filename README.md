@@ -874,7 +874,10 @@ one finding per line so each can be suppressed or baselined separately.
 * `sarif` emits SARIF 2.1.0 for GitHub code scanning and other SARIF viewers:
   one result per finding with its rule ID and level (`error`, `warning`,
   `note`), a file/line location when it has one, and rule metadata (summary,
-  category, star level) from the rule registry.
+  category, star level) from the rule registry. Each result carries
+  `partialFingerprints` derived from the rule, its project path, file and
+  message (not the line number), so code-scanning alerts persist across runs
+  and line moves.
 * `markdown` emits a pull-request comment: a project table with profile,
   stars, status and finding count, then each failing project's findings as a
   list carrying the rule ID and the blocked star level, and a closing
