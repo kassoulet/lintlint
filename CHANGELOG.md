@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--format sarif` emits SARIF 2.1.0 for GitHub code scanning: one result per
+  finding with its rule ID, level and file/line location, plus the rule
+  metadata from the registry.
 - `lintlint explain <rule>` describes a rule: what it requires, the check
   group and default star level that run it, the `--fix` action that repairs it,
   and the `# lintlint-ignore: <rule> -- <reason>` annotation that suppresses it.

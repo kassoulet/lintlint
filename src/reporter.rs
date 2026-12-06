@@ -1,4 +1,4 @@
-//! Output rendering: human, JSON, JUnit XML and GitHub annotations.
+//! Output rendering: human, JSON, JUnit XML, GitHub annotations and SARIF.
 
 use std::io::{self, Write};
 
@@ -14,6 +14,7 @@ pub enum OutputFormat {
     Json,
     Junit,
     Github,
+    Sarif,
 }
 
 pub fn write(
@@ -26,6 +27,7 @@ pub fn write(
         OutputFormat::Json => json(report, out),
         OutputFormat::Junit => junit(report, out),
         OutputFormat::Github => github(report, out),
+        OutputFormat::Sarif => sarif(report, out),
     }
 }
 
@@ -463,6 +465,86 @@ fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         write!(out, " | {stars}")?;
     }
     writeln!(out)
+}
+
+/// SARIF 2.1.0, for GitHub code scanning and other SARIF consumers.
+///
+/// Each finding becomes a result with its rule metadata, taken from the rule
+/// registry, and a location when it points at a file. Results without a file
+/// (missing files, missing CI) still carry the message and rule.
+fn sarif(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
+    use serde_json::{Value, json};
+
+    let mut results: Vec<Value> = Vec::new();
+    let mut used: Vec<&str> = Vec::new();
+    for project in &report.projects {
+        for violation in &project.violations {
+            if !used.contains(&violation.check.as_str()) {
+                used.push(&violation.check);
+            }
+            let mut result = json!({
+                "ruleId": violation.check,
+                "level": match violation.severity {
+                    Severity::Error => "error",
+                    Severity::Warn => "warning",
+                    Severity::Info => "note",
+                },
+                "message": { "text": violation.render() },
+                "properties": {
+                    "project": project.root,
+                    "profile": project.profile,
+                    "star": violation.level,
+                    "hint": violation.hint,
+                },
+            });
+            if let Some(file) = &violation.file {
+                let mut physical = json!({
+                    "artifactLocation": {
+                        "uri": format!("{}/{}", project.root.trim_end_matches('/'), file),
+                    },
+                });
+                if let Some(line) = violation.line {
+                    physical["region"] = json!({ "startLine": line });
+                }
+                result["locations"] = json!([{ "physicalLocation": physical }]);
+            }
+            results.push(result);
+        }
+    }
+
+    let rules: Vec<Value> = used
+        .iter()
+        .map(|id| match crate::rules::find(id) {
+            Some(rule) => json!({
+                "id": rule.id,
+                "shortDescription": { "text": rule.summary },
+                "help": { "text": rule.summary },
+                "properties": {
+                    "category": crate::rules::category_label(rule.category),
+                    "star": rule.level,
+                },
+            }),
+            None => json!({ "id": id }),
+        })
+        .collect();
+
+    let document = json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "lintlint",
+                    "version": report.version,
+                    "informationUri": env!("CARGO_PKG_REPOSITORY"),
+                    "rules": rules,
+                },
+            },
+            "results": results,
+        }],
+    });
+    let encoded = serde_json::to_string_pretty(&document).map_err(io::Error::other)?;
+    writeln!(out, "{encoded}")
 }
 
 const SCHEMA: &str = include_str!("assets/report.schema.json");

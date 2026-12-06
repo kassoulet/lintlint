@@ -28,6 +28,53 @@ required_steps = ["ruff check"]
 "#;
 
 #[test]
+fn sarif_output_carries_rules_and_locations() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join(".lintlint.toml"), CONFIG);
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nblack = 1\n",
+    );
+
+    let output = run(
+        &["scan", ".", "--format", "sarif", "--profile", "demo"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["version"], "2.1.0");
+    assert_eq!(report["runs"][0]["tool"]["driver"]["name"], "lintlint");
+
+    let results = report["runs"][0]["results"].as_array().unwrap();
+    assert!(!results.is_empty());
+    for result in results {
+        assert!(result["ruleId"].is_string());
+        assert!(
+            matches!(result["level"].as_str(), Some("error" | "warning" | "note")),
+            "{result}"
+        );
+    }
+
+    let rules = report["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .unwrap();
+    assert!(rules.iter().any(|rule| rule["id"] == "forbidden_tools"));
+
+    let hit = results
+        .iter()
+        .find(|result| result["ruleId"] == "forbidden_tools")
+        .expect("forbidden tool finding");
+    let location = &hit["locations"][0]["physicalLocation"];
+    assert!(
+        location["artifactLocation"]["uri"]
+            .as_str()
+            .is_some_and(|uri| uri.ends_with("pyproject.toml")),
+        "{location}"
+    );
+    assert!(location["region"]["startLine"].is_number(), "{location}");
+}
+
+#[test]
 fn explain_lists_rules_and_describes_one() {
     let dir = tempfile::tempdir().unwrap();
 
