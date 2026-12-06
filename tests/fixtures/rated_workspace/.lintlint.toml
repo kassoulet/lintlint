@@ -1,0 +1,13 @@
+# Two projects on the same ladder: the closing line averages their achieved
+# tier and lists the target of each, so a workspace shows where it aims and
+# not only where it stands.
+[profiles.rated]
+description = "Two projects on a two-level ladder"
+detect_all = ["README.md"]
+default_star_target = 2
+
+[profiles.rated.stars.1]
+require_license = true
+
+[profiles.rated.stars.2]
+required_tools = ["rated-tool"]

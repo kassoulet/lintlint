@@ -2177,6 +2177,27 @@ fn mixed_workspace_separates_pass_warn_and_fail() {
 }
 
 #[test]
+fn closing_star_line_rates_a_whole_workspace() {
+    let dir = fixture("rated_workspace");
+
+    let output = run(&["scan", "."], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Stars: 1.5 average (★★☆☆☆ ×1 · ★☆☆☆☆ ×1) | Targets: ★★☆☆☆ ×2"),
+        "stdout: {stdout}"
+    );
+
+    // The GitHub format carries the same closing rating in its summary notice.
+    let output = run(&["scan", ".", "--format", "github"], dir.path());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("::notice title=lintlint::2 passed, 0 failed, 0 skipped (0 error(s), 0 warning(s)) | Stars: 1.5 average (★★☆☆☆ ×1 · ★☆☆☆☆ ×1) | Targets: ★★☆☆☆ ×2"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
 fn category_workspace_skips_ci_findings() {
     let dir = fixture("category_workspace");
 

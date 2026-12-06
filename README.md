@@ -825,7 +825,8 @@ one finding per line so each can be suppressed or baselined separately.
 * `junit` emits one `<testsuite>` per project; error-severity violations become
   `<failure>` elements, warnings and info become `<system-out>`.
 * `github` emits `::error`/`::warning`/`::notice` workflow commands with
-  `file`/`line` properties.
+  `file`/`line` properties; its closing summary notice ends with the star
+  rating, like the human report.
 
 ## Repository hooks and CI
 

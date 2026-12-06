@@ -1,0 +1,2 @@
+lint:
+	rated-tool run

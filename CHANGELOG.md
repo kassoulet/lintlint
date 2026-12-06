@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workflow that does set `cancel-in-progress: true` is warned about, and
   `deploy_actions`/`deploy_commands` in `[profiles.<name>.ci]` add
   stack-specific deploy steps to the exemption.
+- The human report closes with the star rating: one project shows its achieved
+  tier and target, and a workspace shows the average achieved tier plus each
+  project's target in the distribution. The GitHub summary notice carries the
+  same closing line.
 - Human findings name the star level they block, like `[2★ Wired]`, the way the
   HTML findings table shows it.
 - A check is either ok or a finding, and every finding blocks the star level

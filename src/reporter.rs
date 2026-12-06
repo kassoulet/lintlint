@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use clap::ValueEnum;
 use colored::Colorize;
 
-use crate::report::{ProjectReport, Severity, Status, Violation, WorkspaceReport};
+use crate::report::{ProjectReport, Severity, StarReport, Status, Violation, WorkspaceReport};
 use crate::stars::{glyph, tier_name};
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,20 +230,23 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         )?;
     }
     writeln!(out, "Checks executed: {}", report.summary.checks_run)?;
-    let rated: Vec<&crate::report::StarReport> = report
-        .projects
-        .iter()
-        .filter_map(|project| project.stars.as_ref())
-        .collect();
-    if let Some(stars) = stars_line(&rated) {
+    if let Some(stars) = stars_line(&rated_projects(report)) {
         writeln!(out, "{stars}")?;
     }
     Ok(())
 }
 
+fn rated_projects(report: &WorkspaceReport) -> Vec<&StarReport> {
+    report
+        .projects
+        .iter()
+        .filter_map(|project| project.stars.as_ref())
+        .collect()
+}
+
 /// The closing rating: a single project's achieved and target tier, or the
-/// average and distribution across a multi-project workspace.
-fn stars_line(projects: &[&crate::report::StarReport]) -> Option<String> {
+/// average achieved tier plus each project's target across a workspace.
+fn stars_line(projects: &[&StarReport]) -> Option<String> {
     if let Some(stars) = projects.first().filter(|_| projects.len() == 1) {
         let mut line = format!(
             "Stars: {} {}/5 ({})",
@@ -265,22 +268,30 @@ fn stars_line(projects: &[&crate::report::StarReport]) -> Option<String> {
         return None;
     }
 
-    let mut counts = [0usize; 6];
-    for stars in projects {
-        counts[usize::from(stars.achieved.min(5))] += 1;
-    }
     let total: usize = projects
         .iter()
         .map(|stars| usize::from(stars.achieved.min(5)))
         .sum();
     let average = total as f64 / projects.len() as f64;
-    let distribution = (1..=5)
+    let achieved = distribution(projects.iter().map(|stars| stars.achieved));
+    let targets = distribution(projects.iter().map(|stars| stars.target));
+    Some(format!(
+        "Stars: {average:.1} average ({achieved}) | Targets: {targets}"
+    ))
+}
+
+/// Count star levels highest first, e.g. `★★★★★ ×1 · ★★★☆☆ ×2`.
+fn distribution(levels: impl Iterator<Item = u8>) -> String {
+    let mut counts = [0usize; 6];
+    for level in levels {
+        counts[usize::from(level.min(5))] += 1;
+    }
+    (1..=5)
         .rev()
         .filter(|level| counts[usize::from(*level)] > 0)
         .map(|level| format!("{} ×{}", glyph(level), counts[usize::from(level)]))
         .collect::<Vec<_>>()
-        .join(" · ");
-    Some(format!("Stars: {average:.1} average ({distribution})"))
+        .join(" · ")
 }
 
 /// Human output only: repeated findings with the same check, severity, message,
@@ -420,7 +431,7 @@ fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         }
     }
 
-    writeln!(
+    write!(
         out,
         "::notice title=lintlint::{} passed, {} failed, {} skipped ({} error(s), {} warning(s))",
         report.summary.projects_passed,
@@ -428,7 +439,11 @@ fn github(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         report.summary.projects_skipped,
         report.summary.violations_error,
         report.summary.violations_warn
-    )
+    )?;
+    if let Some(stars) = stars_line(&rated_projects(report)) {
+        write!(out, " | {stars}")?;
+    }
+    writeln!(out)
 }
 
 const SCHEMA: &str = include_str!("assets/report.schema.json");
@@ -498,7 +513,14 @@ mod tests {
         let hardened = star_report(3, 4, "Hardened", "Audited");
         assert_eq!(
             stars_line(&[&base, &hardened]).as_deref(),
-            Some("Stars: 2.0 average (★★★☆☆ ×1 · ★☆☆☆☆ ×1)")
+            Some("Stars: 2.0 average (★★★☆☆ ×1 · ★☆☆☆☆ ×1) | Targets: ★★★★★ ×1 · ★★★★☆ ×1")
+        );
+
+        // A workspace aiming at one tier says so once instead of repeating it.
+        let other = star_report(2, 5, "Wired", "Sealed");
+        assert_eq!(
+            stars_line(&[&base, &other]).as_deref(),
+            Some("Stars: 1.5 average (★★☆☆☆ ×1 · ★☆☆☆☆ ×1) | Targets: ★★★★★ ×2")
         );
 
         assert_eq!(stars_line(&[]), None);
