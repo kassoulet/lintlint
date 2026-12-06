@@ -9,6 +9,8 @@ mod html;
 mod profile;
 mod report;
 mod reporter;
+#[cfg(test)]
+mod requirements;
 mod rules;
 mod scanner;
 mod stars;

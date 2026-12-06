@@ -582,6 +582,11 @@ check reports a missing key, a non-string value or a different string.
 
 ## What is checked
 
+[docs/requirements.md](docs/requirements.md) lists every requirement of every
+built-in profile, one table per profile with its star level, configuration key
+and what it asks for; a test keeps that page in step with the built-in
+configuration.
+
 | Check | Severity | Behaviour |
 | --- | --- | --- |
 | `require_git` | error | `.git` exists (directory or worktree file) |

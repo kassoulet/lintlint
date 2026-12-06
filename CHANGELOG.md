@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The report counts checks dropped by a fixed target: the human summary prints
   `Checks skipped: N above the star target`, and JSON and HTML carry
   `checks_skipped`.
+- `docs/requirements.md` documents every built-in profile's requirements, one
+  table per profile with the star level, key and description; a test keeps the
+  page in step with `src/assets/default.toml`.
 - Every executed check must be attached to a star level: a check no profile
   maps would neither block a level nor lower the rating, so it now fails the
   scan with a `check_levels` finding. The built-in ladder maps every check it
