@@ -152,6 +152,10 @@ pub struct Profile {
     /// Omitted checks do not lower the rating.
     #[serde(default)]
     pub check_levels: BTreeMap<String, CheckLevel>,
+    /// Rule IDs this profile opts out of. A skipped rule does not run, so its
+    /// findings neither fail the project nor lower the rating, and its ladder
+    /// entry is cleared. IDs are the stable ones `lintlint explain` lists.
+    pub skip_rules: Vec<String>,
     /// Required sections inside structured config files, e.g. `"pyproject.toml" = ["tool.ruff"]`.
     /// A section may list alternatives separated by `|`.
     pub toml_sections: BTreeMap<String, Vec<String>>,

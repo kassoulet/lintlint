@@ -299,6 +299,19 @@ a check a profile cleared. `--check-levels` prints the resolved map and
 exits. The HTML findings and checks tables show the level in a `Star` column,
 and human findings name it in brackets, like `[2★ Wired]`.
 
+A profile can opt out of a rule entirely with `skip_rules`, keyed by the
+stable rule IDs `lintlint explain` lists:
+
+```toml
+[profiles.legacy]
+skip_rules = ["readme_badge", "scorecard_ci"]
+```
+
+A skipped rule does not run: its findings neither fail the project nor lower
+the rating, and its ladder entry is cleared so the scan does not fail with a
+`check_levels` finding. `lintlint profile validate` rejects an ID that names
+no rule, and `--fix` never plans a skipped rule.
+
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
 `[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at

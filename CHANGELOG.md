@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `skip_rules = ["readme_badge", ...]` lets a profile opt out of specific
+  rules by their stable IDs: a skipped rule does not run, so its findings
+  neither fail the project nor lower its rating, and it no longer trips the
+  `check_levels` guard. `lintlint profile validate` rejects unknown IDs.
 - `lintlint profile why <path>` explains profile detection: every profile with
   the verdict of each `detect_all`, `detect_any`, `detect_content` and
   `detect_shell_scripts` rule, and the profiles auto-detection selected.

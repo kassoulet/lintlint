@@ -375,6 +375,15 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
             });
         };
 
+        for rule in &profile.skip_rules {
+            if crate::rules::find(rule).is_none() {
+                push(
+                    Severity::Error,
+                    format!("skip_rules names unknown rule \"{rule}\""),
+                );
+            }
+        }
+
         let required: BTreeSet<String> = profile
             .checks
             .required_tools

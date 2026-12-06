@@ -54,6 +54,11 @@ pub fn check_levels(profiles: &[(&str, &Profile)]) -> BTreeMap<String, u8> {
                 CheckLevel::None => clear(&mut levels, check),
             }
         }
+        // A rule the profile opts out of leaves the ladder as well, so no
+        // missing level is reported for a check that does not run.
+        for rule in &profile.skip_rules {
+            clear(&mut levels, rule);
+        }
     }
     levels
 }
@@ -638,6 +643,8 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier, profile: &Profile) -> 
         ));
     }
 
+    // A rule the profile opts out of does not block its tier.
+    blockers.retain(|blocker| !profile.skip_rules.iter().any(|rule| rule == &blocker.check));
     blockers
 }
 

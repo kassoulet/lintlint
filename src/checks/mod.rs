@@ -18,6 +18,7 @@ pub mod toml_sections;
 pub mod toml_values;
 pub mod toolchain;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
@@ -128,46 +129,42 @@ pub fn analyze(
         .workspace
         .as_deref()
         .map(token_scanner::ConfigFiles::load);
-    let mut violations: Vec<Violation> = Vec::new();
-    let mut outcomes: Vec<CheckOutcome> = Vec::new();
+    let skipped: BTreeSet<String> = profile.skip_rules.iter().cloned().collect();
+    let mut rec = Recorder {
+        skipped: &skipped,
+        outcomes: Vec::new(),
+        violations: Vec::new(),
+    };
 
     if filter.allows(Category::Hooks) {
-        run_hooks(root, profile, filter, &mut outcomes, &mut violations);
+        run_hooks(root, profile, filter, &mut rec);
     }
 
     if filter.allows(Category::Ci) {
-        run_ci(root, layout, profile, &mut outcomes, &mut violations);
+        run_ci(root, layout, profile, &mut rec);
     }
 
     if filter.allows(Category::Tokens) {
-        run_tokens(
-            root,
-            profile,
-            &files,
-            &workspace_files,
-            &mut outcomes,
-            &mut violations,
-        );
+        run_tokens(root, profile, &files, &workspace_files, &mut rec);
     }
 
     if filter.allows(Category::Deps) {
-        run_deps(root, profile, &mut outcomes, &mut violations);
+        run_deps(root, profile, &mut rec);
     }
 
     if filter.allows(Category::Parity) {
-        run_parity(root, profile, filter, &mut outcomes, &mut violations);
+        run_parity(root, profile, filter, &mut rec);
     }
 
     if filter.allows(Category::Hygiene) {
-        run_hygiene(
-            root,
-            layout,
-            profile,
-            settings,
-            &mut outcomes,
-            &mut violations,
-        );
+        run_hygiene(root, layout, profile, settings, &mut rec);
     }
+
+    let Recorder {
+        mut outcomes,
+        mut violations,
+        ..
+    } = rec;
 
     // The profile declares the star level each check is attached to, so a
     // finding lowers the rating there instead of only being listed.
@@ -295,128 +292,66 @@ pub fn analyze(
 
 /// Git presence, the pre-commit configuration, the installed hooks the profile
 /// asks for, and prek.
-fn run_hooks(
-    root: &Path,
-    profile: &Profile,
-    filter: &Filter,
-    outcomes: &mut Vec<CheckOutcome>,
-    violations: &mut Vec<Violation>,
-) {
+fn run_hooks(root: &Path, profile: &Profile, filter: &Filter, rec: &mut Recorder<'_>) {
     let checks = &profile.checks;
     if checks.require_git {
-        record(
-            &mut *outcomes,
-            "git repository",
-            git_hook::check_git_present(root),
-            &mut *violations,
-        );
+        rec.check("git repository", git_hook::check_git_present(root));
     }
     if checks.require_pre_commit_config {
-        record(
-            &mut *outcomes,
+        rec.check(
             "pre-commit configuration",
             git_hook::check_pre_commit_config(root),
-            &mut *violations,
         );
     }
     if !filter.skips_installed_hooks() {
         for hook in &checks.require_installed_hooks {
-            record(
-                &mut *outcomes,
+            rec.check(
                 format!("installed hook \"{hook}\""),
                 git_hook::check_installed_hook(root, hook),
-                &mut *violations,
             );
         }
     }
-    record(
-        &mut *outcomes,
-        "prek",
-        prek::check(root, checks.require_prek),
-        &mut *violations,
-    );
+    rec.check("prek", prek::check(root, checks.require_prek));
 }
 /// The CI workflow itself: presence and structure, the triggers, steps and
 /// security settings it must carry, the build steps it must run, and the
 /// Scorecard wiring that rides along with it.
-fn run_ci(
-    root: &Path,
-    layout: &Layout,
-    profile: &Profile,
-    outcomes: &mut Vec<CheckOutcome>,
-    violations: &mut Vec<Violation>,
-) {
+fn run_ci(root: &Path, layout: &Layout, profile: &Profile, rec: &mut Recorder<'_>) {
     let checks = &profile.checks;
     let ci_configured = profile.ci.as_ref().is_some_and(|ci| ci.configured());
     if checks.require_ci || ci_configured {
         // The workspace root's CI covers its members.
         let covered = layout.workspace.as_deref().is_some_and(ci_auditor::has_ci);
         if !covered {
-            record(
-                &mut *outcomes,
-                "CI workflow",
-                ci_auditor::check_ci_present(root),
-                &mut *violations,
-            );
+            rec.check("CI workflow", ci_auditor::check_ci_present(root));
         }
     }
-    record(
-        &mut *outcomes,
+    rec.check(
         "workflow structure",
         ci_auditor::check_workflow_structure(root),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
-        "ninja",
-        meson::check_ninja(root),
-        &mut *violations,
-    );
-    record(
-        &mut *outcomes,
-        "install step",
-        python_build::check_install_step(root),
-        &mut *violations,
-    );
+    rec.check("ninja", meson::check_ninja(root));
+    rec.check("install step", python_build::check_install_step(root));
     let mut ci = profile.ci.clone().unwrap_or_default();
     ci.forbid_pull_request_target |= checks.forbid_pull_request_target;
     ci.forbid_untrusted_expressions |= checks.forbid_untrusted_expressions;
     if !ci.required_workflow_triggers.is_empty() {
-        record(
-            &mut *outcomes,
+        rec.check(
             "workflow triggers",
             ci_auditor::check_triggers(root, &ci.required_workflow_triggers),
-            &mut *violations,
         );
     }
     if !ci.required_steps.is_empty() {
-        record(
-            &mut *outcomes,
+        rec.check(
             "workflow steps",
             ci_auditor::check_steps(root, &ci.required_steps),
-            &mut *violations,
         );
     }
-    record(
-        &mut *outcomes,
-        "branch filters",
-        ci_auditor::check_branch_filters(root),
-        &mut *violations,
-    );
+    rec.check("branch filters", ci_auditor::check_branch_filters(root));
     if ci.security_enabled() {
-        record(
-            &mut *outcomes,
-            "workflow security",
-            ci_auditor::check_security(root, &ci),
-            &mut *violations,
-        );
+        rec.check("workflow security", ci_auditor::check_security(root, &ci));
     }
-    record(
-        &mut *outcomes,
-        "scorecard",
-        governance::check_scorecard_ci(root, profile),
-        &mut *violations,
-    );
+    rec.check("scorecard", governance::check_scorecard_ci(root, profile));
 }
 /// Token and file checks over the project's configuration: required and
 /// forbidden tools and files, TOML sections and values, and the per-tool
@@ -426,8 +361,7 @@ fn run_tokens(
     profile: &Profile,
     files: &token_scanner::ConfigFiles,
     workspace_files: &Option<token_scanner::ConfigFiles>,
-    outcomes: &mut Vec<CheckOutcome>,
-    violations: &mut Vec<Violation>,
+    rec: &mut Recorder<'_>,
 ) {
     let checks = &profile.checks;
     for tool in &checks.required_tools {
@@ -449,12 +383,7 @@ fn run_tokens(
                 .with_hint(format!("add \"{tool}\" to a scanned configuration file (pyproject.toml, Cargo.toml, .pre-commit-config.yaml)")),
             ]
         };
-        record(
-            &mut *outcomes,
-            format!("required tool \"{tool}\""),
-            findings,
-            &mut *violations,
-        );
+        rec.check(format!("required tool \"{tool}\""), findings);
     }
 
     // Hits in the workspace root belong to the root project's report, so
@@ -476,12 +405,7 @@ fn run_tokens(
                 ))
             })
             .collect();
-        record(
-            &mut *outcomes,
-            format!("forbidden tool \"{tool}\""),
-            findings,
-            &mut *violations,
-        );
+        rec.check(format!("forbidden tool \"{tool}\""), findings);
     }
 
     for file in &checks.forbidden_files {
@@ -497,12 +421,7 @@ fn run_tokens(
         } else {
             Vec::new()
         };
-        record(
-            &mut *outcomes,
-            format!("forbidden file \"{file}\""),
-            findings,
-            &mut *violations,
-        );
+        rec.check(format!("forbidden file \"{file}\""), findings);
     }
 
     for file in &checks.required_files {
@@ -525,175 +444,92 @@ fn run_tokens(
                 .with_hint(format!("create {file}")),
             ]
         };
-        record(
-            &mut *outcomes,
-            format!("required file \"{file}\""),
-            findings,
-            &mut *violations,
-        );
+        rec.check(format!("required file \"{file}\""), findings);
     }
 
     for (file, sections) in &profile.toml_sections {
-        record(
-            &mut *outcomes,
+        rec.check(
             format!("TOML sections \"{file}\""),
             toml_sections::check(root, file, sections),
-            &mut *violations,
         );
     }
 
     for (file, values) in &profile.toml_values {
-        record(
-            &mut *outcomes,
+        rec.check(
             format!("TOML values \"{file}\""),
             toml_values::check(root, file, values),
-            &mut *violations,
         );
     }
 
-    record(
-        &mut *outcomes,
-        "build backend",
-        python_build::check_build_backend(root),
-        &mut *violations,
-    );
-    record(
-        &mut *outcomes,
+    rec.check("build backend", python_build::check_build_backend(root));
+    rec.check(
         "bandit configuration",
         security::check_bandit_config(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "gitleaks configuration",
         security::check_gitleaks_config(root, profile),
-        &mut *violations,
     );
     if golang::applies(root) {
-        record(
-            &mut *outcomes,
+        rec.check(
             "golangci configuration",
             golang::check_config(root, profile),
-            &mut *violations,
         );
     }
 }
 /// Dependency hygiene: Meson wraps, Go workspaces, JVM locking, the dependency
 /// audit, and the supply-chain scanners and manifests.
-fn run_deps(
-    root: &Path,
-    profile: &Profile,
-    outcomes: &mut Vec<CheckOutcome>,
-    violations: &mut Vec<Violation>,
-) {
-    record(
-        &mut *outcomes,
-        "Meson wraps",
-        meson::check_wraps(root),
-        &mut *violations,
-    );
+fn run_deps(root: &Path, profile: &Profile, rec: &mut Recorder<'_>) {
+    rec.check("Meson wraps", meson::check_wraps(root));
     if root.join("go.work").is_file() {
-        record(
-            &mut *outcomes,
-            "go workspace",
-            golang::check_workspace(root),
-            &mut *violations,
-        );
+        rec.check("go workspace", golang::check_workspace(root));
     }
     if jvm::applies(root) {
-        record(
-            &mut *outcomes,
-            "jvm locking",
-            jvm::check_locking(root),
-            &mut *violations,
-        );
+        rec.check("jvm locking", jvm::check_locking(root));
     }
     if deps::is_configured(profile) {
-        record(
-            &mut *outcomes,
-            "dependency hygiene",
-            deps::check(root, profile),
-            &mut *violations,
-        );
+        rec.check("dependency hygiene", deps::check(root, profile));
     }
-    record(
-        &mut *outcomes,
+    rec.check(
         "vulnerability scanner",
         supply_chain::check_vulnerability_scanner(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "SBOM generation",
         supply_chain::check_sbom_generation(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "dependabot",
         supply_chain::check_dependabot_config(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
-        "cargo deny",
-        supply_chain::check_cargo_deny(root, profile),
-        &mut *violations,
-    );
+    rec.check("cargo deny", supply_chain::check_cargo_deny(root, profile));
 }
 /// CI/hook parity, the required hook stages, toolchain consistency, the JVM
 /// wrapper, action pinning and the secret scanner.
-fn run_parity(
-    root: &Path,
-    profile: &Profile,
-    filter: &Filter,
-    outcomes: &mut Vec<CheckOutcome>,
-    violations: &mut Vec<Violation>,
-) {
+fn run_parity(root: &Path, profile: &Profile, filter: &Filter, rec: &mut Recorder<'_>) {
     let checks = &profile.checks;
     if checks.check_ci_hook_parity {
-        record(
-            &mut *outcomes,
-            "CI/hook parity",
-            parity::check_parity(root),
-            &mut *violations,
-        );
+        rec.check("CI/hook parity", parity::check_parity(root));
     }
     if !checks.required_hook_stages.is_empty() {
-        record(
-            &mut *outcomes,
+        rec.check(
             "hook stages",
             parity::check_stages(root, &checks.required_hook_stages),
-            &mut *violations,
         );
     }
     if checks.check_toolchain_consistency {
-        record(
-            &mut *outcomes,
-            "toolchain consistency",
-            toolchain::check(root),
-            &mut *violations,
-        );
+        rec.check("toolchain consistency", toolchain::check(root));
     }
     if jvm::applies(root) {
-        record(
-            &mut *outcomes,
-            "jvm wrapper",
-            jvm::check_wrapper(root),
-            &mut *violations,
-        );
+        rec.check("jvm wrapper", jvm::check_wrapper(root));
     }
-    record(
-        &mut *outcomes,
+    rec.check(
         "action pins",
         parity::check_actions(root, checks.require_sha_pins || filter.requires_sha_pins()),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "secret scanner",
         security::check_secret_scanner(root, profile),
-        &mut *violations,
     );
 }
 /// Repository hygiene: build output left behind, secrets, the governance
@@ -704,51 +540,33 @@ fn run_hygiene(
     layout: &Layout,
     profile: &Profile,
     settings: &Settings,
-    outcomes: &mut Vec<CheckOutcome>,
-    violations: &mut Vec<Violation>,
+    rec: &mut Recorder<'_>,
 ) {
     let checks = &profile.checks;
-    record(
-        &mut *outcomes,
-        "Meson build output",
-        meson::check_build(root),
-        &mut *violations,
-    );
-    record(
-        &mut *outcomes,
+    rec.check("Meson build output", meson::check_build(root));
+    rec.check(
         "secret hygiene",
         security::check_secret_hygiene(root, settings),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "license compliance",
         governance::check_license_compliance(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "README structure",
         governance::check_readme_structure(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "security policy",
         governance::check_security_policy(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "contributing guide",
         governance::check_contributing_guide(root, profile),
-        &mut *violations,
     );
-    record(
-        &mut *outcomes,
+    rec.check(
         "changelog format",
         governance::check_changelog_format(root, profile),
-        &mut *violations,
     );
 
     // `required_files` already reports a missing `.gitignore` with a
@@ -757,8 +575,7 @@ fn run_hygiene(
         .required_files
         .iter()
         .any(|file| file.trim() == ".gitignore");
-    record(
-        &mut *outcomes,
+    rec.check(
         "gitignore hygiene",
         hygiene::check(
             root,
@@ -767,27 +584,42 @@ fn run_hygiene(
             gitignore_required,
             layout.workspace.as_deref(),
         ),
-        &mut *violations,
     );
 }
 
-/// Record one check's findings, so the HTML report lists every check that
-/// ran rather than only the checks that failed.
-fn record(
-    outcomes: &mut Vec<CheckOutcome>,
-    check: impl Into<String>,
-    findings: Vec<Violation>,
-    violations: &mut Vec<Violation>,
-) {
-    outcomes.push(CheckOutcome {
-        check: check.into(),
-        findings: findings.len(),
-        severity: findings.iter().map(|violation| violation.severity).max(),
-        details: findings.iter().map(Violation::render).collect(),
-        profile: None,
-        level: None,
-    });
-    violations.extend(findings);
+/// Collects the outcomes and findings of one project, dropping the rules its
+/// profile opts out of.
+///
+/// A check whose findings all belong to skipped rules is not recorded at all,
+/// so it neither fails the project nor lowers the rating.
+struct Recorder<'a> {
+    skipped: &'a BTreeSet<String>,
+    outcomes: Vec<CheckOutcome>,
+    violations: Vec<Violation>,
+}
+
+impl Recorder<'_> {
+    /// Record one check's findings, so the HTML report lists every check that
+    /// ran rather than only the checks that failed.
+    fn check(&mut self, check: impl Into<String>, findings: Vec<Violation>) {
+        let total = findings.len();
+        let findings: Vec<Violation> = findings
+            .into_iter()
+            .filter(|violation| !self.skipped.contains(&violation.check))
+            .collect();
+        if total > 0 && findings.is_empty() {
+            return;
+        }
+        self.outcomes.push(CheckOutcome {
+            check: check.into(),
+            findings: findings.len(),
+            severity: findings.iter().map(|violation| violation.severity).max(),
+            details: findings.iter().map(Violation::render).collect(),
+            profile: None,
+            level: None,
+        });
+        self.violations.extend(findings);
+    }
 }
 
 fn sort(violations: &mut [Violation]) {

@@ -569,7 +569,10 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                 // check; the comparison uses the rating from before that cap,
                 // so a stale badge cannot lower the number it is judged
                 // against and keep finding itself stale.
-                if filter.allows(checks::Category::Hygiene) {
+                let badge_skipped = matched.iter().any(|(_, profile)| {
+                    profile.skip_rules.iter().any(|rule| rule == "readme_badge")
+                });
+                if filter.allows(checks::Category::Hygiene) && !badge_skipped {
                     if let Some(stars) = report.stars.clone() {
                         let levels = stars::check_levels(&profiles);
                         let level = stars::level_for(&levels, "README badge");

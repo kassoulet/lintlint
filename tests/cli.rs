@@ -28,6 +28,101 @@ required_steps = ["ruff check"]
 "#;
 
 #[test]
+fn skip_rules_drops_findings_and_keeps_the_rating() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    write(&dir.path().join("LICENSE"), "MIT\n");
+    write(
+        &dir.path().join(".gitignore"),
+        ".venv\n__pycache__\n*.pyc\n",
+    );
+
+    let config = |extra: &str| {
+        format!(
+            r#"
+[profiles.demo]
+level = 1
+detect_all = ["pyproject.toml"]
+{extra}
+[profiles.demo.checks]
+require_git = true
+required_tools = ["absent-tool"]
+"#
+        )
+    };
+
+    write(&dir.path().join(".lintlint.toml"), &config(""));
+    let output = run(
+        &["scan", ".", "--format", "json", "--profile", "demo"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert!(
+        project["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|violation| violation["check"] == "required_tools"),
+        "{report}"
+    );
+    let without = project["stars"]["achieved"].as_u64().unwrap();
+
+    write(
+        &dir.path().join(".lintlint.toml"),
+        &config("skip_rules = [\"required_tools\"]"),
+    );
+    let output = run(
+        &["scan", ".", "--format", "json", "--profile", "demo"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    let violations = project["violations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        !violations
+            .iter()
+            .any(|violation| violation["check"] == "required_tools"),
+        "{report}"
+    );
+    assert!(
+        !violations
+            .iter()
+            .any(|violation| violation["check"] == "check_levels"),
+        "{report}"
+    );
+    let with = project["stars"]["achieved"].as_u64().unwrap();
+    assert!(with > without, "{report}");
+}
+
+#[test]
+fn profile_validate_rejects_an_unknown_skipped_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join(".lintlint.toml"),
+        r#"
+[profiles.demo]
+skip_rules = ["no_such_rule"]
+"#,
+    );
+    let output = run(&["profile", "validate"], dir.path());
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("skip_rules names unknown rule \"no_such_rule\""),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
 fn profile_why_explains_each_detection_rule() {
     let dir = tempfile::tempdir().unwrap();
     write(
