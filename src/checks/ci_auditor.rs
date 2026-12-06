@@ -722,7 +722,14 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
             );
         }
 
-        if ci.require_concurrency_cancel && push_or_pull_request && !concurrency_cancels(document) {
+        // A deployment must finish; cancelling it halfway is worse than
+        // running the next one after it, so a deploy workflow is never asked
+        // to cancel superseded runs.
+        if ci.require_concurrency_cancel
+            && push_or_pull_request
+            && !concurrency_cancels(document)
+            && !deploys(document)
+        {
             violations.push(
                 Violation::new(
                     "ci_concurrency",
@@ -741,6 +748,68 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
 fn concurrency_cancels(document: &Value) -> bool {
     get(document, "concurrency")
         .is_some_and(|concurrency| is_true(get(concurrency, "cancel-in-progress")))
+}
+
+/// Actions that deploy or publish, which must queue rather than cancel.
+const DEPLOY_ACTIONS: &[&str] = &[
+    "actions/deploy-pages",
+    "peaceiris/actions-gh-pages",
+    "pypa/gh-action-pypi-publish",
+    "softprops/action-gh-release",
+    "docker/build-push-action",
+    "aws-actions/amazon-ecs-deploy-task-definition",
+    "azure/webapps-deploy",
+    "cloudflare/wrangler-action",
+];
+
+/// Commands that deploy or publish.
+const DEPLOY_COMMANDS: &[&str] = &[
+    "cargo publish",
+    "docker push",
+    "gh release create",
+    "gradle publish",
+    "mvn deploy",
+    "npm publish",
+    "twine upload",
+];
+
+/// Whether a workflow publishes or deploys. Cancelling an in-flight
+/// deployment can leave a half-published release, so these workflows queue.
+fn deploys(document: &Value) -> bool {
+    match document {
+        Value::Mapping(mapping) => mapping.iter().any(|(key, value)| {
+            let key = key.as_str().unwrap_or_default();
+            if key == "environment" && matches!(value, Value::String(_) | Value::Mapping(_)) {
+                return true;
+            }
+            if key == "permissions"
+                && get(value, "pages").is_some_and(|pages| pages.as_str() == Some("write"))
+            {
+                return true;
+            }
+            if key == "uses"
+                && value.as_str().is_some_and(|uses| {
+                    DEPLOY_ACTIONS
+                        .iter()
+                        .any(|action| uses.trim().starts_with(action))
+                })
+            {
+                return true;
+            }
+            if key == "run"
+                && value.as_str().is_some_and(|run| {
+                    DEPLOY_COMMANDS
+                        .iter()
+                        .any(|command| runs_command(run, command))
+                })
+            {
+                return true;
+            }
+            deploys(value)
+        }),
+        Value::Sequence(items) => items.iter().any(deploys),
+        _ => false,
+    }
 }
 
 /// A cache step or a setup action's `cache:` input is configured, in a
@@ -1275,6 +1344,46 @@ mod tests {
                 .contains("does not cancel superseded runs")),
             "the cancel check did not fire"
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deployment_workflows_queue_instead_of_cancelling() {
+        let dir = std::env::temp_dir().join(format!("lintlint-deploy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let workflows = dir.join(".github").join("workflows");
+        fs::create_dir_all(&workflows).unwrap();
+        fs::write(
+            workflows.join("pages.yml"),
+            "on:\n  push:\n    branches: [main]\npermissions:\n  contents: read\n  pages: write\n  id-token: write\nconcurrency:\n  group: pages\n  cancel-in-progress: false\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    environment:\n      name: github-pages\n    steps:\n      - uses: actions/deploy-pages@v4\n",
+        )
+        .unwrap();
+        fs::write(
+            workflows.join("ci.yml"),
+            "on:\n  push:\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n",
+        )
+        .unwrap();
+
+        let ci = CiChecks {
+            require_concurrency_cancel: true,
+            ..CiChecks::default()
+        };
+        let cancels: Vec<String> = check_security(&dir, &ci)
+            .into_iter()
+            .filter(|violation| {
+                violation
+                    .message
+                    .contains("does not cancel superseded runs")
+            })
+            .map(|violation| violation.file.unwrap_or_default())
+            .collect();
+        assert_eq!(
+            cancels.len(),
+            1,
+            "only the test workflow should be asked to cancel: {cancels:?}"
+        );
+        assert!(cancels[0].ends_with("ci.yml"), "{cancels:?}");
 
         let _ = fs::remove_dir_all(&dir);
     }

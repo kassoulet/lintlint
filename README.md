@@ -36,7 +36,7 @@ not repeat the repository's requirements. Aiming higher is only reporting, and
 | Level | Tier | Items the level adds | Rule |
 | --- | --- | --- | --- |
 | 1 | Base | a git repository, a declared license and `.gitignore` covering the detected stacks (`require_git`, `require_license`, `required_files`, `require_clean_gitignore`) | `LL-GIT-001`, `LL-DOC-001`, `LL-HYG-001` |
-| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
+| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs (deployments queue instead) and a pre-commit or prek hook configuration (`require_ci`, `require_job_timeouts`, `require_concurrency_cancel`, `require_pre_commit_config`) | `LL-CI-001`–`LL-CI-003`, `LL-HOOK-001` |
 | 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching (`require_sha_pins`, `require_ci_permissions`, `require_ci_caching`) | `LL-SEC-001`, `LL-SEC-002`, `LL-PERF-001` |
 | 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix (`required_files`, `require_license_audit`, `require_vulnerability_scan`, `require_osv_scanner`, `require_openssf_badge`, `require_matrix_dimensions`) | `LL-DOC-001`, `LL-SUP-001`, `LL-SUP-002`, `LL-CVE-002`, `LL-SSF-005`, `LL-CI-004` |
 | 5 | Sealed | build-provenance attestation, secret scanning and frozen installs (`require_slsa_provenance`, `require_secret_scanning`, `require_hermetic_builds`) | `LL-ENT-001`–`LL-ENT-003` |
@@ -585,7 +585,7 @@ check reports a missing key, a non-string value or a different string.
 | `ci_injection` | error | `run:` scripts do not interpolate attacker-controlled `github.event` data (`forbid_untrusted_expressions`) |
 | `ci_timeout` | warn | Jobs set `timeout-minutes` (`require_timeout_minutes`) |
 | `ci_matrix` | warn | At least one job matrix combines the configured dimensions (`require_matrix_dimensions`) |
-| `ci_concurrency` | warn | Push and pull request workflows cancel superseded runs (`require_concurrency`) |
+| `ci_concurrency` | warn | Push and pull request workflows have a `concurrency` group (`require_concurrency`) and cancel superseded runs (`require_concurrency_cancel`); deployment workflows are exempt from cancelling because an in-flight deploy must finish |
 | `ci_continue_on_error` | warn | Jobs and steps do not ignore failures (`forbid_continue_on_error`) |
 | `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |

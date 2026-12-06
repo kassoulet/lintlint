@@ -286,7 +286,8 @@ pub struct StarTier {
     pub require_job_timeouts: bool,
     /// Upper bound for a job's `timeout-minutes`.
     pub max_job_timeout_minutes: Option<u32>,
-    /// CI `concurrency` cancels superseded runs.
+    /// CI `concurrency` cancels superseded runs; deployment workflows are
+    /// exempt because cancelling an in-flight deploy is worse than queueing.
     pub require_concurrency_cancel: bool,
     /// A CI setup step caches dependencies and build output.
     pub require_ci_caching: bool,
@@ -385,7 +386,8 @@ pub struct CiChecks {
     pub require_timeout_minutes: bool,
     /// Upper bound for a job's `timeout-minutes`, checked with the flag above.
     pub max_job_timeout_minutes: Option<u32>,
-    /// Workflows triggered by pushes or pull requests cancel superseded runs.
+    /// Workflows triggered by pushes or pull requests cancel superseded runs;
+    /// deployment workflows are exempt because they must finish.
     pub require_concurrency_cancel: bool,
     /// Reject `continue-on-error` on jobs and steps.
     pub forbid_continue_on_error: bool,

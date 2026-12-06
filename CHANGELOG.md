@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A profile's `[profiles.<name>.check_levels]` entry can be `"none"` to clear
   a built-in level, for a check that does not apply to its stack; the cleared
   check then fails the scan with a `check_levels` finding.
+- `require_concurrency_cancel` no longer asks deployment workflows to cancel
+  in-flight runs: a Pages or release workflow that keeps its `concurrency`
+  group and sets `cancel-in-progress: false` queues the next run instead,
+  because cancelling a deploy is worse than waiting for it.
 - Human findings name the star level they block, like `[2★ Wired]`, the way the
   HTML findings table shows it.
 - A check is either ok or a finding, and every finding blocks the star level
