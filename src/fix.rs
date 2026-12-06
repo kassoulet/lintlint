@@ -86,6 +86,38 @@ pub struct FixAction {
 }
 
 impl FixAction {
+    /// The file this action writes and a line diff of the contents it would
+    /// leave, for `--fix --dry-run`. `None` for a manual action.
+    pub fn preview(&self) -> Option<(String, String)> {
+        let (path, contents) = match &self.change {
+            Change::Append { path, lines } => {
+                let mut contents = fs::read_to_string(path).unwrap_or_default();
+                if !contents.is_empty() && !contents.ends_with('\n') {
+                    contents.push('\n');
+                }
+                let existing: BTreeSet<String> = contents
+                    .lines()
+                    .map(|line| line.trim().to_string())
+                    .collect();
+                for line in lines {
+                    if existing.contains(line) {
+                        continue;
+                    }
+                    contents.push_str(line);
+                    contents.push('\n');
+                }
+                (path, contents)
+            }
+            Change::Create { path, contents } | Change::Rewrite { path, contents } => {
+                (path, contents.clone())
+            }
+            Change::Shim { path, contents } => (path, contents.clone()),
+            Change::Manual => return None,
+        };
+        let before = fs::read_to_string(path).unwrap_or_default();
+        Some((relative(&self.root, path), line_diff(&before, &contents)))
+    }
+
     /// Rewrite a README badge that advertises a rating the project no longer
     /// holds. `contents` is the whole refreshed README.
     pub fn badge(root: &Path, path: &Path, contents: String) -> Self {
@@ -290,6 +322,34 @@ fn apply(action: &mut FixAction) -> std::io::Result<()> {
         Change::Manual => {}
     }
     Ok(())
+}
+
+/// A compact line diff: the unchanged head and tail are trimmed, so only the
+/// lines an action changes are shown.
+fn line_diff(before: &str, after: &str) -> String {
+    let old: Vec<&str> = before.lines().collect();
+    let new: Vec<&str> = after.lines().collect();
+    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(new[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(old.len() - prefix)
+        .min(new.len() - prefix);
+    let mut diff = String::new();
+    for line in &old[prefix..old.len() - suffix] {
+        diff.push('-');
+        diff.push_str(line);
+        diff.push('\n');
+    }
+    for line in &new[prefix..new.len() - suffix] {
+        diff.push('+');
+        diff.push_str(line);
+        diff.push('\n');
+    }
+    diff
 }
 
 fn installed(path: &Path) -> bool {

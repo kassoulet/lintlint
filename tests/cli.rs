@@ -28,6 +28,40 @@ required_steps = ["ruff check"]
 "#;
 
 #[test]
+fn dry_run_shows_the_planned_fix_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join(".lintlint.toml"),
+        r#"
+[profiles.demo]
+detect_all = ["pyproject.toml"]
+
+[profiles.demo.remediation]
+allow_gitignore_append = true
+gitignore_entries = [".venv", "__pycache__"]
+"#,
+    );
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+
+    let output = run(&["scan", ".", "--fix", "--dry-run"], dir.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(".gitignore (append ignore entries"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("+.venv"), "{stderr}");
+    assert!(stderr.contains("+__pycache__"), "{stderr}");
+    assert!(
+        stderr.contains("dry run: 1 fix action(s) planned, no files were changed"),
+        "{stderr}"
+    );
+    assert!(!dir.path().join(".gitignore").exists());
+}
+
+#[test]
 fn markdown_report_has_a_table_and_the_findings() {
     let dir = tempfile::tempdir().unwrap();
     write(&dir.path().join(".lintlint.toml"), CONFIG);

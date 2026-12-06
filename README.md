@@ -190,7 +190,7 @@ and remembers the choice; `auto` clears it so the report follows
 | `--check-levels` | Print the resolved check-to-star-level map and exit |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) and refresh a stale README badge |
-| `--dry-run` | Preview the planned fixes and `--badge` markup without writing anything |
+| `--dry-run` | Preview the planned fixes with a line diff of every file they would write (and the `--badge` markup), without writing anything |
 | `--fix-only <ACTIONS>` | Only plan these fix actions |
 | `--skip-fix <ACTIONS>` | Never plan these fix actions |
 | `--html <PATH>` | Write a self-contained HTML report: its generation date, a short synthesis and the star rating per project, with every check and its result, and the findings, in expandable details |
@@ -790,8 +790,9 @@ selected — the quickest way to fix a project that falls back to
 
 `--fix` only does what a profile explicitly opts into through
 `[profiles.x.remediation]`. Every action carries a risk label (`safe`,
-`interactive`, `destructive`) and is printed before it runs; `--dry-run` writes
-nothing and `--fix-only` / `--skip-fix` restrict the action set.
+`interactive`, `destructive`) and is printed before it runs; `--dry-run` prints
+each action with a line diff of the file it would write, writes nothing, and
+`--fix-only` / `--skip-fix` restrict the action set.
 
 - `hooks`: writes a small POSIX shim for a missing hook that calls the
   `hook-impl` entry point of `prek` or `pre-commit`, so a `commit-msg` or

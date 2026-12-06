@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--fix --dry-run` prints each planned action with a line diff of the file
+  it would write, so remediation can be reviewed before it lands.
 - `--format markdown` writes a report meant for a sticky pull-request comment:
   a project table with profile, stars, status and finding count, then each
   failing project's findings with their rule IDs and star levels.

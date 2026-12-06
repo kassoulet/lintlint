@@ -99,11 +99,31 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
                 .iter()
                 .any(|project| project.fixes.iter().any(|action| action.applied));
         if !applying {
-            let planned: usize = report
-                .projects
-                .iter()
-                .map(|project| project.fixes.len())
-                .sum();
+            let mut planned = 0;
+            for project in &report.projects {
+                for action in &project.fixes {
+                    planned += 1;
+                    match action.preview() {
+                        Some((target, diff)) => {
+                            eprintln!(
+                                "# {}/{} ({}, {})",
+                                project.root,
+                                target,
+                                action.description,
+                                action.risk.label()
+                            );
+                            for line in diff.lines() {
+                                eprintln!("{line}");
+                            }
+                            eprintln!();
+                        }
+                        None => eprintln!(
+                            "# {}/{}: {}",
+                            project.root, action.target, action.description
+                        ),
+                    }
+                }
+            }
             if planned > 0 {
                 eprintln!("dry run: {planned} fix action(s) planned, no files were changed");
             }
