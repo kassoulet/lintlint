@@ -382,6 +382,22 @@ fn go_fixture_reports_hook_stage_and_hook_ci_parity() {
 }
 
 #[test]
+fn pages_fixture_queues_deployments_instead_of_cancelling() {
+    let dir = fixture("pages_site");
+
+    let output = run(
+        &["scan", ".", "--only", "ci", "--format", "json"],
+        dir.path(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    let report = json(&output);
+    assert_eq!(report["projects"][0]["profile"], "site", "{report}");
+    assert_eq!(report["projects"][0]["status"], "pass", "{report}");
+}
+
+#[test]
 fn ruby_fixture_requires_ci_steps_and_reports_the_missing_stage() {
     let dir = fixture("ruby_service");
 

@@ -1,0 +1,23 @@
+on:
+  push:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# A Pages deployment must finish; the next push waits in the queue instead of
+# cancelling a half-published site.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/deploy-pages@v4

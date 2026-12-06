@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `require_concurrency_cancel` no longer asks deployment workflows to cancel
   in-flight runs: a Pages or release workflow that keeps its `concurrency`
   group and sets `cancel-in-progress: false` queues the next run instead,
-  because cancelling a deploy is worse than waiting for it.
+  because cancelling a deploy is worse than waiting for it. A deployment
+  workflow that does set `cancel-in-progress: true` is warned about, and
+  `deploy_actions`/`deploy_commands` in `[profiles.<name>.ci]` add
+  stack-specific deploy steps to the exemption.
 - Human findings name the star level they block, like `[2★ Wired]`, the way the
   HTML findings table shows it.
 - A check is either ok or a finding, and every finding blocks the star level

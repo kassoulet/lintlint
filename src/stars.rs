@@ -233,7 +233,7 @@ fn evaluate_named(
             let Some(tier) = tiers.get(&level) else {
                 continue;
             };
-            let mut level_blockers = tier_blockers(root, level, tier);
+            let mut level_blockers = tier_blockers(root, level, tier, profiles[index].1);
             // A check is either ok or a finding, so any finding blocks the
             // level it is attached to.
             if !level_blockers.is_empty() {
@@ -419,7 +419,7 @@ pub fn gate_violation(report: &StarReport) -> Violation {
     violation
 }
 
-fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
+fn tier_blockers(root: &Path, level: u8, tier: &StarTier, profile: &Profile) -> Vec<StarBlocker> {
     let files = ConfigFiles::load(root);
     let mut blockers = Vec::new();
 
@@ -559,6 +559,16 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier) -> Vec<StarBlocker> {
             .filter(|dimension| dimension.as_str() != "os")
             .cloned()
             .collect(),
+        deploy_actions: profile
+            .ci
+            .as_ref()
+            .map(|ci| ci.deploy_actions.clone())
+            .unwrap_or_default(),
+        deploy_commands: profile
+            .ci
+            .as_ref()
+            .map(|ci| ci.deploy_commands.clone())
+            .unwrap_or_default(),
         ..CiChecks::default()
     };
     if ci.security_enabled() {

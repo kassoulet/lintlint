@@ -492,6 +492,8 @@ require_permissions = true               # least-privilege `permissions` block
 require_timeout_minutes = true           # every job sets a timeout
 require_concurrency = true               # superseded runs are cancelled
 require_matrix_dimensions = ["os"]       # at least one job combines these matrix keys
+deploy_actions = ["acme/deploy-widget"]  # extra actions treated as deployments
+deploy_commands = ["just ship"]          # extra commands treated as deployments
 forbid_pull_request_target = true        # never read the PR head under pull_request_target
 forbid_untrusted_expressions = true      # github.event data must go through env
 forbid_continue_on_error = true          # failures cannot be ignored
@@ -585,7 +587,7 @@ check reports a missing key, a non-string value or a different string.
 | `ci_injection` | error | `run:` scripts do not interpolate attacker-controlled `github.event` data (`forbid_untrusted_expressions`) |
 | `ci_timeout` | warn | Jobs set `timeout-minutes` (`require_timeout_minutes`) |
 | `ci_matrix` | warn | At least one job matrix combines the configured dimensions (`require_matrix_dimensions`) |
-| `ci_concurrency` | warn | Push and pull request workflows have a `concurrency` group (`require_concurrency`) and cancel superseded runs (`require_concurrency_cancel`); deployment workflows are exempt from cancelling because an in-flight deploy must finish |
+| `ci_concurrency` | warn | Push and pull request workflows have a `concurrency` group (`require_concurrency`) and cancel superseded runs (`require_concurrency_cancel`); deployment workflows are exempt from cancelling because an in-flight deploy must finish, and a deployment that sets `cancel-in-progress: true` is warned about instead; `deploy_actions` and `deploy_commands` in `[profiles.<name>.ci]` extend the built-in deployment detection |
 | `ci_continue_on_error` | warn | Jobs and steps do not ignore failures (`forbid_continue_on_error`) |
 | `prek_config` | error / warn | prek configuration is unique, complete and pins remote hook repositories |
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |

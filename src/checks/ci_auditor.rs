@@ -725,19 +725,27 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
         // A deployment must finish; cancelling it halfway is worse than
         // running the next one after it, so a deploy workflow is never asked
         // to cancel superseded runs.
-        if ci.require_concurrency_cancel
-            && push_or_pull_request
-            && !concurrency_cancels(document)
-            && !deploys(document)
-        {
-            violations.push(
-                Violation::new(
-                    "ci_concurrency",
-                    Severity::Warn,
-                    "Workflow does not cancel superseded runs: add `concurrency` with `cancel-in-progress: true`",
-                )
-                .with_file(rel.clone()),
-            );
+        if ci.require_concurrency_cancel {
+            if push_or_pull_request && !concurrency_cancels(document) && !deploys(document, ci) {
+                violations.push(
+                    Violation::new(
+                        "ci_concurrency",
+                        Severity::Warn,
+                        "Workflow does not cancel superseded runs: add `concurrency` with `cancel-in-progress: true`",
+                    )
+                    .with_file(rel.clone()),
+                );
+            }
+            if push_or_pull_request && concurrency_cancels(document) && deploys(document, ci) {
+                violations.push(
+                    Violation::new(
+                        "ci_concurrency",
+                        Severity::Warn,
+                        "Deployment workflow cancels in-flight runs: set `cancel-in-progress: false` so a deploy finishes before the next one starts",
+                    )
+                    .with_file(rel.clone()),
+                );
+            }
         }
     }
 
@@ -775,7 +783,20 @@ const DEPLOY_COMMANDS: &[&str] = &[
 
 /// Whether a workflow publishes or deploys. Cancelling an in-flight
 /// deployment can leave a half-published release, so these workflows queue.
-fn deploys(document: &Value) -> bool {
+/// `[profiles.<name>.ci]` can extend both lists for stack-specific steps.
+fn deploys(document: &Value, ci: &CiChecks) -> bool {
+    let actions = || {
+        DEPLOY_ACTIONS
+            .iter()
+            .copied()
+            .chain(ci.deploy_actions.iter().map(String::as_str))
+    };
+    let commands = || {
+        DEPLOY_COMMANDS
+            .iter()
+            .copied()
+            .chain(ci.deploy_commands.iter().map(String::as_str))
+    };
     match document {
         Value::Mapping(mapping) => mapping.iter().any(|(key, value)| {
             let key = key.as_str().unwrap_or_default();
@@ -789,25 +810,22 @@ fn deploys(document: &Value) -> bool {
             }
             if key == "uses"
                 && value.as_str().is_some_and(|uses| {
-                    DEPLOY_ACTIONS
-                        .iter()
-                        .any(|action| uses.trim().starts_with(action))
+                    let uses = uses.trim();
+                    actions().any(|action| uses.starts_with(action))
                 })
             {
                 return true;
             }
             if key == "run"
-                && value.as_str().is_some_and(|run| {
-                    DEPLOY_COMMANDS
-                        .iter()
-                        .any(|command| runs_command(run, command))
-                })
+                && value
+                    .as_str()
+                    .is_some_and(|run| commands().any(|command| runs_command(run, command)))
             {
                 return true;
             }
-            deploys(value)
+            deploys(value, ci)
         }),
-        Value::Sequence(items) => items.iter().any(deploys),
+        Value::Sequence(items) => items.iter().any(|item| deploys(item, ci)),
         _ => false,
     }
 }
@@ -1364,9 +1382,16 @@ mod tests {
             "on:\n  push:\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n",
         )
         .unwrap();
+        fs::write(
+            workflows.join("custom.yml"),
+            "on:\n  push:\nconcurrency:\n  group: custom\n  cancel-in-progress: false\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: acme/deploy-widget@v1\n",
+        )
+        .unwrap();
 
         let ci = CiChecks {
             require_concurrency_cancel: true,
+            deploy_actions: vec!["acme/deploy-widget".to_string()],
+            deploy_commands: vec!["just ship".to_string()],
             ..CiChecks::default()
         };
         let cancels: Vec<String> = check_security(&dir, &ci)
@@ -1384,6 +1409,43 @@ mod tests {
             "only the test workflow should be asked to cancel: {cancels:?}"
         );
         assert!(cancels[0].ends_with("ci.yml"), "{cancels:?}");
+
+        // The configured action is what exempts the custom workflow.
+        let without = CiChecks {
+            require_concurrency_cancel: true,
+            ..CiChecks::default()
+        };
+        let custom: Vec<String> = check_security(&dir, &without)
+            .into_iter()
+            .filter(|violation| {
+                violation
+                    .message
+                    .contains("does not cancel superseded runs")
+            })
+            .map(|violation| violation.file.unwrap_or_default())
+            .collect();
+        assert!(
+            custom.iter().any(|file| file.ends_with("custom.yml")),
+            "{custom:?}"
+        );
+
+        // A deploy that cancels in-flight runs is the opposite problem: the
+        // release may be left half-published.
+        fs::write(
+            workflows.join("release.yml"),
+            "on:\n  push:\nconcurrency:\n  group: release\n  cancel-in-progress: true\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    environment: pypi\n    steps:\n      - run: cargo publish\n",
+        )
+        .unwrap();
+        let deploying: Vec<String> = check_security(&dir, &ci)
+            .into_iter()
+            .filter(|violation| {
+                violation
+                    .message
+                    .contains("Deployment workflow cancels in-flight runs")
+            })
+            .map(|violation| violation.file.unwrap_or_default())
+            .collect();
+        assert_eq!(deploying, vec![".github/workflows/release.yml".to_string()]);
 
         let _ = fs::remove_dir_all(&dir);
     }

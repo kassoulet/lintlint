@@ -1,0 +1,8 @@
+[profiles.site]
+detect_all = ["index.html"]
+
+[profiles.site.checks]
+require_ci = true
+
+[profiles.site.ci]
+require_concurrency_cancel = true

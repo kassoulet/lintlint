@@ -397,6 +397,12 @@ pub struct CiChecks {
     pub forbid_untrusted_expressions: bool,
     /// Workflows triggered by pushes or pull requests must set `concurrency`.
     pub require_concurrency: bool,
+    /// Additional action prefixes treated as deployments for the concurrency
+    /// check, beyond the built-in list (Pages, releases, publishing actions).
+    pub deploy_actions: Vec<String>,
+    /// Additional commands treated as deployments for the concurrency check,
+    /// matched as whole words in a `run:` step.
+    pub deploy_commands: Vec<String>,
 }
 
 impl CiChecks {
