@@ -325,7 +325,11 @@ mod tests {
             fs::create_dir_all(path.parent().expect("docs directory")).unwrap();
             fs::write(&path, &rendered).unwrap();
         }
-        let committed = fs::read_to_string(&path).expect("docs/requirements.md");
+        // A Windows checkout materialises the page with CRLF; the generated
+        // text is LF.
+        let committed = fs::read_to_string(&path)
+            .expect("docs/requirements.md")
+            .replace("\r\n", "\n");
         assert_eq!(
             committed, rendered,
             "refresh docs/requirements.md with `UPDATE_REQUIREMENTS=1 cargo test requirements_page_is_current`"
