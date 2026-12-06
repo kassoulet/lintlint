@@ -3580,6 +3580,8 @@ fn a_project_matching_several_profiles_lists_each_finding_once() {
         .count();
     assert_eq!(star_blockers, 1, "{stdout}");
     assert!(stdout.contains("(repo)"), "{stdout}");
+    // The human finding names the level it blocks, like the HTML table.
+    assert!(stdout.contains("[1★ Base]"), "{stdout}");
 
     run(&["scan", ".", "--html", "report.html"], dir.path());
     let page = std::fs::read_to_string(dir.path().join("report.html")).unwrap();
@@ -3595,6 +3597,29 @@ fn a_project_matching_several_profiles_lists_each_finding_once() {
         .expect("license finding row");
     let row = row.split("</tr>").next().unwrap();
     assert!(row.contains("<span class=\"tag\">repo"), "{row}");
+}
+
+#[test]
+fn check_levels_lists_every_check_with_its_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = run(&["scan", ".", "--check-levels"], dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let levels: Vec<&str> = stdout.lines().skip(1).collect();
+    for (level, tier, check) in [
+        (1, "Base", "git repository"),
+        (2, "Wired", "pre-commit"),
+        (3, "Hardened", "toolchain"),
+        (4, "Audited", "security policy"),
+        (5, "Sealed", "hermetic"),
+    ] {
+        assert!(
+            levels.iter().any(|line| {
+                line.starts_with(&format!("{level}  {tier}")) && line.ends_with(check)
+            }),
+            "missing {level} {tier} {check} in {stdout}"
+        );
+    }
 }
 
 #[test]

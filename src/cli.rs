@@ -101,6 +101,10 @@ pub struct ScanArgs {
     #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(u8).range(1..=5))]
     pub enforce_stars: Option<u8>,
 
+    /// Print the resolved check-to-star-level map and exit
+    #[arg(long)]
+    pub check_levels: bool,
+
     /// Treat warnings as errors
     #[arg(long)]
     pub strict: bool,
@@ -204,6 +208,7 @@ impl BaselineArgs {
             ci: false,
             require_sha_pins: false,
             enforce_stars: None,
+            check_levels: false,
             strict: false,
             fix: false,
             dry_run: false,
@@ -268,6 +273,7 @@ impl WorkspaceArgs {
             ci: false,
             require_sha_pins: false,
             enforce_stars: None,
+            check_levels: false,
             strict: false,
             fix: false,
             dry_run: false,

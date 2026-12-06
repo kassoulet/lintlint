@@ -170,6 +170,7 @@ and remembers the choice; `auto` clears it so the report follows
 | `--ci` | Skip machine-local checks, currently installed git hooks, that cannot pass in a CI checkout |
 | `--require-sha-pins` | Require actions to use a full commit SHA for this scan, overriding `require_sha_pins = false` in the profile |
 | `--enforce-stars <LEVEL>` | Fail unless the project reaches this star level (1-5); without it, stars are reported but do not fail the scan |
+| `--check-levels` | Print the resolved check-to-star-level map and exit |
 | `--strict` | Treat warnings as errors |
 | `--fix` | Apply the remediation actions the profile opts into (`hooks`, `gitignore`, `templates`) |
 | `--dry-run` | Preview the planned fixes without writing anything |
@@ -264,8 +265,12 @@ A profile attaches each check to its star level in a
 `[profiles.<name>.check_levels]` block, keyed by a check-name prefix:
 `"required tool" = 2` attaches a missing tool to Wired, so its finding caps
 the rating at that level. The built-in mapping lives in the `star-ladder`
-profile, and a stack profile can add or override its own checks. The HTML
-findings table shows the level in a `Star` column.
+profile, and a stack profile can add or override its own checks. Every
+executed check needs a level: one that no profile maps would neither block a
+level nor lower the rating, so the scan fails with a `check_levels` finding
+instead. `--check-levels` prints the resolved map and exits. The HTML findings
+table shows the level in a `Star` column, and human findings name it in
+brackets, like `[2★ Wired]`.
 
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own
@@ -572,6 +577,7 @@ check reports a missing key, a non-string value or a different string.
 | `prek_runner` | error / warn | prek and pre-commit are not mixed; a prek-only configuration is never run with `pre-commit` |
 | `toolchain` | error / warn | `.python-version`, `rust-toolchain`, `rust-version`, `requires-python` and `engines.node` agree with the versions CI installs |
 | `star_gate` | error | With `--enforce-stars <LEVEL>`, a profile with star tiers reaches that level; human output groups blockers by the tier they unlock |
+| `check_levels` | error | Every executed check is attached to a star level by a profile; a check no profile maps fails the scan instead of being ignored |
 | `devcontainer_config` | error | `.devcontainer/devcontainer.json` or `.devcontainer.json` exists and parses as JSONC |
 | `ci_os_matrix` | warn | A single CI matrix covers Ubuntu, macOS and Windows `os` values |
 | inline suppressions | warn / error | `# lintlint-ignore: <rule> -- <reason>` hides a violation on the same line (including as a trailing comment) or the line below it; a missing reason is reported (error when `require_suppression_reason` is set) |

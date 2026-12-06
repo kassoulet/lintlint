@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Every executed check must be attached to a star level: a check no profile
+  maps would neither block a level nor lower the rating, so it now fails the
+  scan with a `check_levels` finding. The built-in ladder maps every check it
+  runs, including the CI workflow, hook installation and Meson ones.
+- Human findings name the star level they block, like `[2★ Wired]`, the way the
+  HTML findings table shows it.
 - A check is either ok or a finding, and every finding blocks the star level
   it is attached to; a check outside the ladder (a missing `shellcheck`, for
   example) caps the rating as well, so five stars can no longer sit next to a
@@ -19,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--check-levels` prints the resolved check-to-star-level map, one line per
+  check, and exits without scanning.
 - The `repo` profile treats a folder with `.git` as the repository root and
   checks its license, `.gitignore`, CI workflow and `README.md`; crates and
   packages inside it keep their own stack profile without the repository-level

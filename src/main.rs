@@ -58,6 +58,11 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         return Ok(0);
     }
 
+    if args.check_levels {
+        print_check_levels(&args)?;
+        return Ok(0);
+    }
+
     let mut report = audit(&args)?;
     apply_baseline(&mut report, args.baseline.as_deref(), &args.path)?;
     let mut fix_failed = false;
@@ -151,6 +156,34 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
         .any(|violation| violation.severity >= threshold);
 
     Ok(if exceeded || fix_failed { 1 } else { 0 })
+}
+
+/// Print the configured check-to-star-level map, one line per check, and exit.
+///
+/// The listing merges the built-in ladder with every configured profile, so it
+/// shows what the scan resolves before any project is inspected.
+fn print_check_levels(args: &ScanArgs) -> Result<()> {
+    let loaded = config::resolve(
+        args.config.as_deref(),
+        args.path
+            .first()
+            .map(PathBuf::as_path)
+            .unwrap_or(Path::new(".")),
+    )?;
+    let profiles: Vec<(&str, &Profile)> = loaded
+        .config
+        .profiles
+        .iter()
+        .map(|(name, profile)| (name.as_str(), profile))
+        .collect();
+    let stdout = std::io::stdout();
+    let mut handle = stdout.lock();
+    writeln!(handle, "Check levels from {}", loaded.source_label())?;
+    for (check, level) in stars::check_levels(&profiles) {
+        writeln!(handle, "{level}  {:<10}  {check}", stars::tier_name(level))?;
+    }
+    handle.flush()?;
+    Ok(())
 }
 
 /// Apply the baseline file to `report`, recording the comparison for output.
