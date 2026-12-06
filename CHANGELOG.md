@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   maps would neither block a level nor lower the rating, so it now fails the
   scan with a `check_levels` finding. The built-in ladder maps every check it
   runs, including the CI workflow, hook installation and Meson ones.
+- A profile's `[profiles.<name>.check_levels]` entry can be `"none"` to clear
+  a built-in level, for a check that does not apply to its stack; the cleared
+  check then fails the scan with a `check_levels` finding.
 - Human findings name the star level they block, like `[2★ Wired]`, the way the
   HTML findings table shows it.
 - A check is either ok or a finding, and every finding blocks the star level

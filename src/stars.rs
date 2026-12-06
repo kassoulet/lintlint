@@ -16,7 +16,9 @@ use crate::checks::prek;
 use crate::checks::security;
 use crate::checks::token_scanner::ConfigFiles;
 use crate::checks::toolchain;
-use crate::config::{Checks, CiChecks, Dependencies, Profile, StarTier, builtin_ladder};
+use crate::config::{
+    CheckLevel, Checks, CiChecks, Dependencies, Profile, StarTier, builtin_ladder,
+};
 use crate::report::{Severity, StarBlocker, StarReport, Violation};
 
 pub const TIER_NAMES: [&str; 5] = ["Base", "Wired", "Hardened", "Audited", "Sealed"];
@@ -33,13 +35,35 @@ pub fn rates(name: &str, profile: &Profile) -> bool {
 /// built-in ladder's mapping as the fallback and a profile's own entry
 /// overriding it.
 pub fn check_levels(profiles: &[(&str, &Profile)]) -> BTreeMap<String, u8> {
-    let mut levels = builtin_ladder().check_levels.clone();
+    // The built-in entries are plain levels; `none` only appears in a
+    // profile that opts out of one.
+    let mut levels: BTreeMap<String, u8> = builtin_ladder()
+        .check_levels
+        .iter()
+        .filter_map(|(check, level)| match level {
+            CheckLevel::Level(level) => Some((check.clone(), *level)),
+            CheckLevel::None => None,
+        })
+        .collect();
     for (_, profile) in profiles {
         for (check, level) in &profile.check_levels {
-            levels.insert(check.clone(), *level);
+            match level {
+                CheckLevel::Level(level) => {
+                    levels.insert(check.clone(), *level);
+                }
+                CheckLevel::None => clear(&mut levels, check),
+            }
         }
     }
     levels
+}
+
+/// Drop the built-in entries a profile opts out of. A key names a prefix, so
+/// `"required tool" = "none"` clears the tools and their more specific
+/// entries with it.
+fn clear(levels: &mut BTreeMap<String, u8>, check: &str) {
+    let cleared = normalized(check);
+    levels.retain(|key, _| !normalized(key).starts_with(&cleared));
 }
 
 /// The level a check is attached to: the longest matching prefix wins, so
@@ -697,8 +721,10 @@ fn blocker_for(star: u8, violation: Violation) -> StarBlocker {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_devcontainer, evaluate, glyph, text_glyph, unmapped};
-    use crate::config::{Profile, StarTier};
+    use super::{
+        check_devcontainer, check_levels, evaluate, glyph, level_for, text_glyph, unmapped,
+    };
+    use crate::config::{CheckLevel, Profile, StarTier};
     use crate::report::Severity;
     use std::fs;
 
@@ -708,6 +734,19 @@ mod tests {
         assert_eq!(glyph(4), "★★★★☆");
         assert_eq!(glyph(5), "★★★★★");
         assert_eq!(text_glyph(4), glyph(4));
+    }
+
+    #[test]
+    fn a_profile_can_clear_a_builtin_level() {
+        let mut profile = Profile::default();
+        profile
+            .check_levels
+            .insert("git repository".to_string(), CheckLevel::None);
+
+        let levels = check_levels(&[("repo", &profile)]);
+        assert_eq!(level_for(&levels, "git repository"), None);
+        // Clearing one entry leaves the rest of the built-in ladder in place.
+        assert_eq!(level_for(&levels, "ci workflow"), Some(2));
     }
 
     #[test]

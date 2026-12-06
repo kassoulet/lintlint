@@ -264,13 +264,15 @@ the project status follows: any finding fails it.
 A profile attaches each check to its star level in a
 `[profiles.<name>.check_levels]` block, keyed by a check-name prefix:
 `"required tool" = 2` attaches a missing tool to Wired, so its finding caps
-the rating at that level. The built-in mapping lives in the `star-ladder`
-profile, and a stack profile can add or override its own checks. Every
-executed check needs a level: one that no profile maps would neither block a
-level nor lower the rating, so the scan fails with a `check_levels` finding
-instead. `--check-levels` prints the resolved map and exits. The HTML findings
-table shows the level in a `Star` column, and human findings name it in
-brackets, like `[2★ Wired]`.
+the rating at that level. A profile can clear a built-in entry with
+`"required tool" = "none"`, for a check that does not apply to its stack.
+The built-in mapping lives in the `star-ladder` profile, and a stack profile
+can add, override or clear its own checks. Every executed check needs a
+level: one that no profile maps would neither block a level nor lower the
+rating, so the scan fails with a `check_levels` finding instead, including
+a check a profile cleared. `--check-levels` prints the resolved map and
+exits. The HTML findings table shows the level in a `Star` column, and
+human findings name it in brackets, like `[2★ Wired]`.
 
 A profile that declares no tiers is rated against the built-in `star-ladder`
 profile, so every project carries a rating; a profile that declares its own

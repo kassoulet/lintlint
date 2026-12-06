@@ -148,9 +148,10 @@ pub struct Profile {
     pub checks: Checks,
     /// Star level each check's findings block, keyed by a check-name prefix:
     /// `"required tool" = 2` attaches a missing tool to the Wired level.
+    /// `"required tool" = "none"` clears the built-in entry instead.
     /// Omitted checks do not lower the rating.
     #[serde(default)]
-    pub check_levels: BTreeMap<String, u8>,
+    pub check_levels: BTreeMap<String, CheckLevel>,
     /// Required sections inside structured config files, e.g. `"pyproject.toml" = ["tool.ruff"]`.
     /// A section may list alternatives separated by `|`.
     pub toml_sections: BTreeMap<String, Vec<String>>,
@@ -167,6 +168,65 @@ pub struct Profile {
     pub default_star_target: Option<u8>,
     /// Progressive star criteria keyed by level (`"1"` to `"5"`).
     pub stars: BTreeMap<String, StarTier>,
+}
+
+/// A check's star level, or `none` to clear a built-in entry, so a check that
+/// does not apply to a stack can leave the ladder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckLevel {
+    Level(u8),
+    None,
+}
+
+impl<'de> Deserialize<'de> for CheckLevel {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct LevelVisitor;
+
+        impl serde::de::Visitor<'_> for LevelVisitor {
+            type Value = CheckLevel;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a star level from 1 to 5, or `none`")
+            }
+
+            fn visit_u64<E: serde::de::Error>(
+                self,
+                value: u64,
+            ) -> std::result::Result<Self::Value, E> {
+                u8::try_from(value)
+                    .map(CheckLevel::Level)
+                    .map_err(|_| E::custom(format!("star level {value} is out of range")))
+            }
+
+            fn visit_i64<E: serde::de::Error>(
+                self,
+                value: i64,
+            ) -> std::result::Result<Self::Value, E> {
+                u8::try_from(value)
+                    .map(CheckLevel::Level)
+                    .map_err(|_| E::custom(format!("star level {value} is out of range")))
+            }
+
+            fn visit_str<E: serde::de::Error>(
+                self,
+                value: &str,
+            ) -> std::result::Result<Self::Value, E> {
+                if value.eq_ignore_ascii_case("none") {
+                    return Ok(CheckLevel::None);
+                }
+                value.parse::<u8>().map(CheckLevel::Level).map_err(|_| {
+                    E::custom(format!(
+                        "expected a star level from 1 to 5 or `none`, got \"{value}\""
+                    ))
+                })
+            }
+        }
+
+        deserializer.deserialize_any(LevelVisitor)
+    }
 }
 
 /// Criteria that must all pass to unlock one star tier.

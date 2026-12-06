@@ -2299,3 +2299,39 @@ required_tools = ["shellcheck"]
     );
     assert_eq!(blockers[0]["star"], 2, "{blockers:?}");
 }
+
+#[test]
+fn a_profile_can_clear_a_builtin_check_level() {
+    // `none` removes the built-in entry, so the check is no longer attached
+    // to a level and the scan fails instead of silently ignoring it.
+    const CONFIG: &str = r#"
+[profiles.repo]
+detect_all = [".git"]
+
+[profiles.repo.checks]
+require_git = true
+
+[profiles.repo.check_levels]
+"git repository" = "none"
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join(".lintlint.toml"), CONFIG);
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+
+    let report = json(&run(&["scan", ".", "--format", "json"], dir.path()));
+    let project = &report["projects"][0];
+    assert_eq!(project["status"], "fail", "{report}");
+    let violation = project["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|violation| violation["check"] == "check_levels")
+        .unwrap_or_else(|| panic!("no check_levels finding: {report}"));
+    assert!(
+        violation["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("git repository"),
+        "{violation}"
+    );
+}
