@@ -116,6 +116,11 @@ detect_all = ["pyproject.toml"]
 [profiles.demo.checks]
 require_git = true
 required_tools = ["absent-tool"]
+
+# The ladder attaches tools to Wired; this profile holds them to Base so a
+# skipped rule visibly raises the rating it caps.
+[profiles.demo.check_levels]
+"required tool" = 1
 "#
         )
     };
@@ -2514,6 +2519,45 @@ fn maven_build_files_feed_ci_parity() {
 }
 
 #[test]
+fn helper_scripts_do_not_make_a_language_project_a_shell_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let crate_dir = dir.path().join("tool");
+    write(
+        &crate_dir.join("Cargo.toml"),
+        "[package]\nname = \"tool\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        &crate_dir.join("scripts/release.sh"),
+        "#!/bin/sh\necho release\n",
+    );
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let profile_of = |suffix: &str| {
+        report["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|project| project["root"].as_str().unwrap().ends_with(suffix))
+            .and_then(|project| project["profile"].as_str())
+            .map(str::to_string)
+    };
+    assert_eq!(profile_of("/tool").as_deref(), Some("rust"), "{report}");
+
+    // A tree of scripts and nothing else is still a shell project.
+    let scripts = tempfile::tempdir().unwrap();
+    write(
+        &scripts.path().join("deploy.sh"),
+        "#!/bin/bash\necho deploy\n",
+    );
+    let output = run(
+        &["scan", ".", "--max-depth", "0", "--format", "json"],
+        scripts.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["profile"], "shell", "{report}");
+}
+
+#[test]
 fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
     for (profile, tool) in [("python-classic", "black"), ("python-mypy", "mypy")] {
         let dir = tempfile::tempdir().unwrap();
@@ -2565,6 +2609,8 @@ fn builtin_python_profile_is_selected_from_pyproject_tools() {
         ("python-fast", vec!["ruff", "ty"]),
         ("python-classic", vec!["black", "pylint"]),
         ("python-mypy", vec!["mypy"]),
+        // python-fast names more of these tools but forbids mypy.
+        ("python-mypy", vec!["ruff", "mypy"]),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let dependencies: Vec<String> = ["uv"]

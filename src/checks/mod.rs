@@ -451,7 +451,7 @@ fn run_tokens(
         if file.trim() == ".gitignore" && !git_hook::is_repository_root(root) {
             continue;
         }
-        let findings = if root.join(file).exists() {
+        let findings = if required_file_exists(root, file) {
             Vec::new()
         } else {
             vec![
@@ -751,5 +751,40 @@ mod tests {
         let levels = crate::stars::check_levels(&[]);
         let unmapped = crate::stars::unmapped(&levels, names);
         assert!(unmapped.is_empty(), "no built-in level for {unmapped:?}");
+    }
+}
+
+/// Whether a required file exists. A README is a README whatever its case or
+/// markup: `Readme.md` (express), `README.rst` and a bare `README` all
+/// satisfy `README.md`.
+pub fn required_file_exists(root: &Path, file: &str) -> bool {
+    if root.join(file).exists() {
+        return true;
+    }
+    if !file.trim().eq_ignore_ascii_case("README.md") {
+        return false;
+    }
+    std::fs::read_dir(root).is_ok_and(|entries| {
+        entries.filter_map(Result::ok).any(|entry| {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            (name == "readme" || name.starts_with("readme.")) && entry.path().is_file()
+        })
+    })
+}
+
+#[cfg(test)]
+mod readme_tests {
+    use super::required_file_exists;
+
+    #[test]
+    fn any_readme_satisfies_readme_md() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!required_file_exists(dir.path(), "README.md"));
+        std::fs::write(dir.path().join("Readme.md"), "# x\n").unwrap();
+        assert!(required_file_exists(dir.path(), "README.md"));
+
+        let rst = tempfile::tempdir().unwrap();
+        std::fs::write(rst.path().join("README.rst"), "x\n").unwrap();
+        assert!(required_file_exists(rst.path(), "README.md"));
     }
 }

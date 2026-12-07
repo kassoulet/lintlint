@@ -36,9 +36,14 @@ pub fn ignore_violations(
     // so `/target`, `*.py[cod]` and `**/node_modules` all satisfy the check.
     let mut expected: Vec<(&str, &str, &str)> = Vec::new();
     if root.join("pyproject.toml").is_file() {
-        expected.push((".venv/x", ".venv", "python virtualenv"));
+        // Python 3 writes bytecode only under `__pycache__`, so that entry
+        // covers `*.pyc` too. A virtualenv only needs an entry when one exists
+        // and does not ignore itself: uv, virtualenv and Python 3.13's `venv`
+        // write a `.gitignore` holding `*` inside the environment.
+        if venv_needs_entry(root) {
+            expected.push((".venv/x", ".venv", "python virtualenv"));
+        }
         expected.push(("__pycache__/x.pyc", "__pycache__", "python bytecode cache"));
-        expected.push(("x.pyc", "*.pyc", "compiled python modules"));
     }
     if root.join("Cargo.toml").is_file() {
         expected.push(("target/debug/x", "target", "rust build output"));
@@ -104,6 +109,13 @@ pub fn ignore_violations(
     }
 
     violations
+}
+
+/// Whether the project's `.venv` exists without ignoring itself, so the
+/// repository's `.gitignore` has to keep it out of commits.
+fn venv_needs_entry(root: &Path) -> bool {
+    let venv = root.join(".venv");
+    venv.is_dir() && !venv.join(".gitignore").is_file()
 }
 
 /// Repository hygiene: missing ignore entries and stray temporary files.

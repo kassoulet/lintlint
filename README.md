@@ -40,8 +40,8 @@ not repeat the repository's requirements. Aiming higher is only reporting, and
 | Level | Tier | Intent | Items the `oss` ladder asks for |
 | --- | --- | --- | --- |
 | 1 | Base | a real, licensed project | a git repository, a declared license, a `README.md` and a `.gitignore` covering the detected stacks |
-| 2 | Wired | CI and hooks run, installs are locked | a CI workflow, a `timeout-minutes` value on every job, a pre-commit or prek hook configuration and the lockfile the manifests imply |
-| 3 | Hardened | CI cannot be hijacked or resolve unpinned code | SHA-pinned actions, least-privilege CI `permissions`, no `pull_request_target`, no untrusted expressions in `run:` and frozen installs |
+| 2 | Wired | CI runs the declared toolchain, installs are locked | a CI workflow, the lockfile the manifests imply, and the tools the matched profiles require (and none they forbid) |
+| 3 | Hardened | CI cannot be hijacked or resolve unpinned code | SHA-pinned actions, least-privilege CI `permissions`, a `timeout-minutes` value on every job, no pull request head read under `pull_request_target`, no untrusted expressions in `run:` and frozen installs |
 | 4 | Audited | dependencies, secrets and licences are watched, and it shows | the governance documents, a licence audit, vulnerability and OSV scanning, secret scanning, an OpenSSF badge and an OS matrix |
 | 5 | Sealed | releases are attested and the posture is reviewed | build-provenance attestation, an OpenSSF Scorecard workflow, a `SECURITY.md` with a private reporting channel and a reason for every ignored advisory |
 
@@ -49,7 +49,14 @@ not repeat the repository's requirements. Aiming higher is only reporting, and
 `check_levels` map attaches each profile check to the level of the same
 intent, so a level means the same thing whichever ladder rates a project.
 Cost optimisations such as dependency caching and cancelled superseded runs
-are not part of the ladder; a profile can still require them as checks.
+are not part of the ladder; a profile can still require them as checks. A
+hook configuration is not required either, since many well-run projects rely
+on CI alone: when one exists, CI/hook parity holds it to what CI runs, and
+`sealed` requires one at Wired.
+
+The ladder is calibrated on real projects with `scripts/corpus.sh`, which
+clones mainstream, template and supply-chain reference repositories and
+rates them.
 
 ## Install
 
@@ -278,7 +285,7 @@ Resolution order, first match wins:
 | `jvm` | JVM projects built with Gradle or Maven |
 | `go` | Go modules and workspaces (`go.work`) using `golangci-lint`, with a `go.sum` lockfile |
 | `cmake-cpp` | C / C++ projects built and tested with CMake and CTest |
-| `shell` | shell scripts checked with `shellcheck`, detected by the shell scripts in the tree |
+| `shell` | shell scripts checked with `shellcheck`, for a tree whose stack is its shell scripts: helper scripts in a project another profile matches do not select it |
 | `kotlin` | Kotlin projects using `ktlint`, detected from the Kotlin DSL, a Kotlin lint config or the Kotlin plugin in `build.gradle` |
 | `generic` | fallback for repositories without a specialised profile |
 
@@ -358,10 +365,15 @@ files, the local composite actions their `uses` reference, and every pipeline
 lintlint can read (GitHub, GitLab, CircleCI). A remote action's internals are
 out of reach.
 
-The security checks map onto levels 3–5. The built-in ladder asks for the
-stack-native scanner, the OSV scan and an OpenSSF badge at Sealed; the
-remaining criteria are opt-in tier fields, so a profile enables exactly what
-its CI provides. This repository turns them on in its own
+Go builds count as frozen: Go verifies every module against `go.sum` and
+refuses to update it during a build, so `go build` or `go test` in CI needs
+no flag.
+
+The security checks map onto levels 3–5. The built-in `oss` ladder asks for
+least-privilege token permissions at Hardened, the stack-native scanner, the
+OSV scan and an OpenSSF badge at Audited, and the Scorecard workflow, the
+security policy and justified advisory ignores at Sealed; the remaining
+criteria are opt-in tier fields. This repository turns them on in its own
 `[profiles.rust.stars.4]` and `.stars.5` blocks:
 
 | Criterion | Rule | What it checks |
@@ -632,9 +644,9 @@ with the built-in configuration.
 | `require_ci` | error | At least one GitHub Actions workflow, `.gitlab-ci.yml` or `.circleci/config.yml` exists and parses; workspace members are covered by the workspace or repository root's CI, without checking that a workflow job actually targets the member |
 | `required_tools` | error | Token appears in a scanned configuration file; a workspace member also counts tools referenced at the workspace root |
 | `forbidden_tools` | error | Token does not appear in any scanned configuration file |
-| `required_files` | warn | File exists relative to the project root; `.gitignore` is only required at the repository root, since nested projects and workspace members share the root's file |
+| `required_files` | warn | File exists relative to the project root; `.gitignore` is only required at the repository root, since nested projects and workspace members share the root's file, and any README (`Readme.md`, `README.rst`, `README`) satisfies `README.md` |
 | `forbidden_files` | error | File does not exist relative to the project root; the Python profiles use this to ban `setup.py` in favour of `pyproject.toml` |
-| `hygiene` | warn / info | `.gitignore` covers `.venv`, `__pycache__`, `*.pyc`, `target`, `node_modules` for the detected stack, and Meson build output (`builddir`, `_build`, `.meson-subprojects`, `subprojects/packagecache`, plus `*.wheel`, `dist`, `build` and `*.egg-info` for a Meson Python package); entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count, and a workspace member also accepts entries from the workspace root's `.gitignore`; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
+| `hygiene` | warn / info | `.gitignore` covers `__pycache__` (which holds Python 3's bytecode), a `.venv` that exists without ignoring itself (uv, virtualenv and Python 3.13 `venv` write their own `.gitignore`), `target`, `node_modules` for the detected stack, and Meson build output (`builddir`, `_build`, `.meson-subprojects`, `subprojects/packagecache`, plus `*.wheel`, `dist`, `build` and `*.egg-info` for a Meson Python package); entries are matched with gitignore semantics, so `/target`, `*.py[cod]` and `**/node_modules` all count, and a workspace member also accepts entries from the workspace root's `.gitignore`; reports stray `.DS_Store`, `*.pyc`, `*.orig`, `*.swp` files, but not the `Cargo.toml.orig` files `cargo vendor` writes |
 | `toml_sections` | error / warn | Required TOML sections exist; missing config file is a warning |
 | `toml_values` | error / warn | Required dotted TOML keys exist and hold the expected string; a missing file is a warning |
 | `meson_build` | error | `meson.build` has balanced strings and delimiters and declares `project(...)` on line 1 |
@@ -671,10 +683,10 @@ with the built-in configuration.
 | `dependencies.advisory_tools` | error | Commands such as `cargo audit` appear in CI or a hook configuration |
 | `check_ci_hook_parity` | warn | The same lint/format/type tools run in hooks and in CI (GitHub Actions, GitLab CI or CircleCI; Maven/Gradle plugins count when CI runs the build tool); a tool named only on a comment line (for example `# shellcheck disable=SC2086`) is not configured |
 | `required_hook_stages` | warn | Each stage is declared in the hook configuration or installed in the hooks directory; `pre-commit` counts as declared when `default_install_hook_types` is absent, because that is the stage both managers install by default |
-| action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged. `dtolnay/rust-toolchain` is exempt for its documented channel refs (`@stable`, `@beta`, `@nightly`, numeric versions), which select a toolchain rather than an action revision. With `require_sha_pins`, only a full 40-character commit SHA is accepted, so even that documented channel exception is rejected |
+| action & runner hygiene | warn | GitHub Actions and reusable workflow `jobs.<id>.uses` references are pinned to a version tag or commit SHA; deprecated runners and no-longer-maintained action majors are flagged. `dtolnay/rust-toolchain` is exempt for its documented channel refs (`@stable`, `@beta`, `@nightly`, numeric versions), which select a toolchain rather than an action revision. With `require_sha_pins`, only a full 40-character commit SHA is accepted, so even that documented channel exception is rejected; the SLSA generator's reusable workflows (`slsa-framework/slsa-github-generator`) stay exempt at a `vX.Y.Z` release tag, which their provenance verification requires |
 | `ci_workflow` | error | GitHub Actions workflows have an `on:` trigger and every job defines `runs-on` and steps |
 | `ci_permissions` | warn | Workflows declare a least-privilege `permissions` block at workflow or job level (`require_permissions`) |
-| `ci_pull_request_target` | error | `pull_request_target` workflows never read the pull request head (`forbid_pull_request_target`) |
+| `ci_pull_request_target` | error | `pull_request_target` workflows never read the pull request head (`forbid_pull_request_target`): checking out `github.event.pull_request.head.sha` or `github.head_ref`, or interpolating pull request text outside an `env:` mapping, is reported; binding it in `env:` is the safe pattern and passes |
 | `ci_injection` | error | `run:` scripts do not interpolate attacker-controlled `github.event` data (`forbid_untrusted_expressions`) |
 | `ci_timeout` | warn | Jobs set `timeout-minutes` (`require_timeout_minutes`) |
 | `ci_matrix` | warn | At least one job matrix combines the configured dimensions (`require_matrix_dimensions`) |
@@ -718,10 +730,12 @@ the profiles that ask for it (`(repo, rust, shell)`), not one copy each.
 
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins. When marker scores tie, the profile
-whose tools fit `pyproject.toml` best wins: each of its `required_tools` the
-file names counts for it and each of its `forbidden_tools` counts against it,
-so a project configuring black + pylint selects `python-classic` and one
-configuring mypy does not select a profile that forbids mypy. Next the higher
+whose tools fit `pyproject.toml` best wins: first the fewest of its
+`forbidden_tools` the file names, then the most of its `required_tools`, so
+a project configuring black + pylint selects `python-classic` and one
+configuring ruff + mypy selects `python-mypy` rather than the ruff profile
+that forbids mypy. The package metadata (`keywords`, `description`,
+`classifiers`) is prose and never counts, here or in the tool checks. Next the higher
 `detect_priority` wins (`python-fast` sets 1, so a bare `pyproject.toml`
 selects it), and remaining ties are resolved by name. A profile without detection rules acts as
 a fallback.

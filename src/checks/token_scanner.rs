@@ -83,6 +83,11 @@ impl ConfigFiles {
                 continue;
             };
             let display = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
+            let contents = if is_package_manifest(&display) {
+                mask_package_metadata(&contents)
+            } else {
+                contents
+            };
             files.push(ConfigFile {
                 path: display,
                 contents,
@@ -131,6 +136,61 @@ impl ConfigFiles {
             .iter()
             .map(|file| (file.path.as_str(), file.contents.as_str()))
     }
+}
+
+/// Manifests whose package metadata describes the project in prose.
+fn is_package_manifest(path: &str) -> bool {
+    matches!(path, "pyproject.toml" | "Cargo.toml" | "package.json")
+}
+
+/// Metadata keys whose values describe or categorise the package rather than
+/// configure a tool: ruff lists `flake8` and `pylint` among its keywords
+/// without running either.
+const METADATA_KEYS: &[&str] = &["keywords", "description", "classifiers", "categories"];
+
+/// Blank the values of the package metadata keys, keeping every line so the
+/// line numbers of the remaining hits do not move. A value that opens a list
+/// or a multi-line string is blanked up to the line that closes it.
+pub fn mask_package_metadata(contents: &str) -> String {
+    let mut masked: Vec<&str> = Vec::new();
+    let mut closing: Option<&str> = None;
+    for line in contents.lines() {
+        if let Some(close) = closing {
+            if line.contains(close) {
+                closing = None;
+            }
+            masked.push("");
+            continue;
+        }
+        let Some(value) = metadata_value(line) else {
+            masked.push(line);
+            continue;
+        };
+        let value = value.trim();
+        closing = ["\"\"\"", "'''"]
+            .into_iter()
+            .find(|quote| value.starts_with(quote) && !value[quote.len()..].contains(quote))
+            .or_else(|| (value.starts_with('[') && !value.contains(']')).then_some("]"));
+        masked.push("");
+    }
+    let mut result = masked.join("\n");
+    if contents.ends_with('\n') {
+        result.push('\n');
+    }
+    result
+}
+
+/// The value after `key =` (TOML) or `"key":` (JSON) when the line assigns
+/// one of the metadata keys.
+fn metadata_value(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    METADATA_KEYS.iter().find_map(|key| {
+        let rest = trimmed
+            .strip_prefix(&format!("\"{key}\""))
+            .or_else(|| trimmed.strip_prefix(key))?;
+        let rest = rest.trim_start();
+        rest.strip_prefix('=').or_else(|| rest.strip_prefix(':'))
+    })
 }
 
 /// Case-insensitive whole-word match. `-`, `_` and alphanumerics count as word
@@ -239,6 +299,35 @@ mod config_tests {
         assert!(files.find_code("ruff").is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::mask_package_metadata;
+
+    #[test]
+    fn package_metadata_is_not_a_tool_reference() {
+        let pyproject = "[project]\nname = \"ruff\"\nkeywords = [\n    \"flake8\",\n    \"pylint\",\n]\ndescription = \"faster than black\"\nclassifiers = [\"Topic :: mypy\"]\n\n[tool.black]\n";
+        let masked = mask_package_metadata(pyproject);
+        assert_eq!(masked.lines().count(), pyproject.lines().count());
+        for tool in ["flake8", "pylint", "mypy"] {
+            assert!(!masked.contains(tool), "{tool} in {masked}");
+        }
+        // A tool section still names its tool, on its own line.
+        assert_eq!(masked.lines().nth(9), Some("[tool.black]"));
+
+        let package = "{\n  \"keywords\": [\"eslint\", \"prettier\"],\n  \"devDependencies\": {\"eslint\": \"9\"}\n}\n";
+        let masked = mask_package_metadata(package);
+        assert!(masked.contains("devDependencies"));
+        assert_eq!(masked.matches("eslint").count(), 1, "{masked}");
+
+        let doc = "description = \"\"\"\nUses pylint.\n\"\"\"\nname = \"x\"\n";
+        let masked = mask_package_metadata(doc);
+        assert!(
+            !masked.contains("pylint") && masked.contains("name = \"x\""),
+            "{masked}"
+        );
     }
 }
 

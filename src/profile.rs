@@ -171,33 +171,38 @@ pub fn score(profile: &Profile) -> usize {
         + usize::from(profile.detect_shell_scripts)
 }
 
-/// How well a profile's tools fit `pyproject.toml`: each required tool it
-/// configures counts for the profile, and each forbidden tool it configures
-/// counts against it.
+/// How well a profile's tools fit `pyproject.toml`: how many of its forbidden
+/// tools the file configures (fewer is better) and how many of its required
+/// tools it configures (more is better). The package metadata (`keywords`,
+/// `description`, `classifiers`) is prose and does not count.
 ///
 /// Several Python profiles share the same marker, so tool fit is a better
 /// tie-breaker than the profile name: a pyproject that configures black and
 /// pylint should select `python-classic`, not whichever name sorts first, and
-/// one that configures mypy should not select a profile that forbids it.
-fn configured_tools(root: &Path, profile: &Profile) -> i64 {
+/// one that configures ruff and mypy should not select a profile that forbids
+/// mypy, however many of its other tools it names.
+fn tool_fit(root: &Path, profile: &Profile) -> (usize, usize) {
     let Ok(contents) = std::fs::read_to_string(root.join("pyproject.toml")) else {
-        return 0;
+        return (0, 0);
     };
+    let contents = crate::checks::token_scanner::mask_package_metadata(&contents);
     let code: Vec<&str> = contents
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
         .collect();
-    let configured = |tools: &[String]| -> i64 {
-        let count = tools
+    let configured = |tools: &[String]| {
+        tools
             .iter()
             .filter(|tool| {
                 code.iter()
                     .any(|line| crate::checks::token_scanner::line_matches(line, tool))
             })
-            .count();
-        i64::try_from(count).unwrap_or(i64::MAX)
+            .count()
     };
-    configured(&profile.checks.required_tools) - configured(&profile.checks.forbidden_tools)
+    (
+        configured(&profile.checks.forbidden_tools),
+        configured(&profile.checks.required_tools),
+    )
 }
 
 /// Every profile that applies to `root`, most specific first.
@@ -214,7 +219,7 @@ pub fn detect_matches<'a>(
     root: &Path,
     profiles: &'a BTreeMap<String, Profile>,
 ) -> Vec<(&'a str, &'a Profile)> {
-    let mut candidates: Vec<(usize, i64, &str, &Profile)> = profiles
+    let mut candidates: Vec<(usize, (usize, usize), &str, &Profile)> = profiles
         .iter()
         .filter(|(_, profile)| {
             !profile.detect_all.is_empty()
@@ -226,7 +231,7 @@ pub fn detect_matches<'a>(
         .map(|(name, profile)| {
             (
                 score(profile),
-                configured_tools(root, profile),
+                tool_fit(root, profile),
                 name.as_str(),
                 profile,
             )
@@ -236,7 +241,8 @@ pub fn detect_matches<'a>(
         right
             .0
             .cmp(&left.0)
-            .then(right.1.cmp(&left.1))
+            .then(left.1.0.cmp(&right.1.0))
+            .then(right.1.1.cmp(&left.1.1))
             .then(right.3.detect_priority.cmp(&left.3.detect_priority))
             .then(left.2.cmp(right.2))
     });
@@ -248,7 +254,25 @@ pub fn detect_matches<'a>(
         }
         selected.push((name, profile));
     }
+    // Shell scripts are the project's stack only when nothing else is: the
+    // release and packaging scripts of a Rust or Python project do not make
+    // it a shell project. The repository profile, which detects `.git`
+    // alone, names no stack and does not count.
+    if selected
+        .iter()
+        .any(|(_, profile)| names_a_stack(profile) && !profile.detect_shell_scripts)
+    {
+        selected.retain(|(_, profile)| !profile.detect_shell_scripts);
+    }
     selected
+}
+
+/// Whether a profile is detected by a language or build marker rather than
+/// by the repository itself (`.git`) or by its shell scripts.
+fn names_a_stack(profile: &Profile) -> bool {
+    !profile.detect_any.is_empty()
+        || !profile.detect_content.is_empty()
+        || profile.detect_all.iter().any(|marker| marker != ".git")
 }
 
 /// One profile's detection verdict and the reasons behind it.

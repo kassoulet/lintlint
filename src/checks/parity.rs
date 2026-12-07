@@ -258,7 +258,7 @@ pub fn check_actions(root: &Path, require_sha_pins: bool) -> Vec<Violation> {
         // Reusable workflows (`jobs.<id>.uses`) are pinned the same way.
         for uses in reusable_workflow_refs(document) {
             let line = occurrences.line(&workflow.raw, &uses);
-            if action_is_unpinned(&uses, require_sha_pins) {
+            if action_is_unpinned(&uses, require_sha_pins) && !is_slsa_generator_release(&uses) {
                 violations.push(unpinned_violation(
                     &workflow.rel,
                     &uses,
@@ -642,6 +642,19 @@ fn action_major(uses: &str) -> Option<(&str, u64)> {
     Some((action, digits.parse().ok()?))
 }
 
+/// The SLSA generator's reusable workflows must be called by their release
+/// tag: the provenance they sign names the builder by tag, and verification
+/// rejects a SHA reference. OpenSSF Scorecard exempts them for that reason.
+fn is_slsa_generator_release(uses: &str) -> bool {
+    let Some((path, reference)) = uses.trim().split_once('@') else {
+        return false;
+    };
+    path.starts_with("slsa-framework/slsa-github-generator/")
+        && reference
+            .strip_prefix('v')
+            .is_some_and(|version| version.split('.').all(|part| part.parse::<u32>().is_ok()))
+}
+
 fn action_is_unpinned(uses: &str, require_sha: bool) -> bool {
     let uses = uses.trim();
     if uses.starts_with("./") || uses.starts_with("docker://") {
@@ -710,6 +723,24 @@ fn runner_labels(document: &Value) -> Vec<String> {
         }
     }
     labels
+}
+
+#[cfg(test)]
+mod slsa_tests {
+    use super::is_slsa_generator_release;
+
+    #[test]
+    fn the_slsa_generator_is_pinned_by_its_release_tag() {
+        assert!(is_slsa_generator_release(
+            "slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0"
+        ));
+        assert!(!is_slsa_generator_release(
+            "slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@main"
+        ));
+        assert!(!is_slsa_generator_release(
+            "someone/slsa-github-generator/.github/workflows/x.yml@v2.1.0"
+        ));
+    }
 }
 
 #[cfg(test)]

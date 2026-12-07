@@ -1675,14 +1675,13 @@ fn enterprise_gap_reports_each_new_criterion() {
     assert_eq!(output.status.code(), Some(1));
     let report = json(&output);
     let stars = &report["projects"][0]["stars"];
-    // The 45-minute job is a warning now, so the gap starts at the missing
-    // hook configuration in Wired.
-    assert_eq!(stars["achieved"], 1, "report: {report}");
+    // The ladder asks for no hook configuration, so the fixture holds Wired
+    // and the gap starts at Hardened.
+    assert_eq!(stars["achieved"], 2, "report: {report}");
     assert_eq!(stars["target"], 5);
 
     let checks = blocker_checks(&report);
     for check in [
-        "pre_commit_config",
         "license_audit",
         "advisory",
         "osv_scanner",

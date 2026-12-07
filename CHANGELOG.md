@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The ladder is calibrated on a corpus of real projects (`scripts/corpus.sh`,
+  now with requests, express, curl, cosign, scorecard and harden-runner): the
+  average rating went from 0.3 to 1.4 stars, and no mature project is denied
+  Base by a tooling preference any more.
+- Required and forbidden tools are attached to Wired instead of Base, as the
+  level intents say: Base is a real, licensed project, and Wired is CI
+  running the declared toolchain.
+- The `oss` ladder no longer requires a hook configuration; CI/hook parity
+  still applies when one exists, and `sealed` requires one. `timeout-minutes`
+  on every job moves from Wired to Hardened, in both ladders.
+- The `shell` profile applies only when no language profile matches, so the
+  release scripts of a Rust or Python project no longer require shellcheck.
+- Python profile selection ranks forbidden tools first: a ruff + mypy
+  project selects `python-mypy`, not the ruff profile that forbids mypy.
+- Package metadata (`keywords`, `description`, `classifiers`, `categories`)
+  is no longer read as a tool reference, so ruff's keywords do not make it
+  "use" flake8 and pylint.
+- A `.gitignore` no longer needs `*.pyc` next to `__pycache__`, nor `.venv`
+  unless one exists without its own `.gitignore`.
+- A short notice such as ripgrep's `COPYING`, next to recognised license
+  texts, is not reported as an unrecognised license.
+- Any README (`Readme.md`, `README.rst`, `README`) satisfies `README.md`.
+- `pull_request_target` workflows may bind pull request data in `env:`, the
+  documented safe pattern, and checking out `github.event.pull_request.head.sha`
+  or `github.head_ref` is now reported.
+- The SLSA generator's reusable workflows may stay pinned to their release
+  tag, which their provenance verification requires, and a Go build counts as
+  a frozen install, since `go.sum` verifies it.
 - lintlint scores open-source projects, and the default ladder says so: the
   built-in `star-ladder` profile is now `oss`. `star-ladder` stays an alias,
   in `--profile`, `extends` and a user config's `[profiles.star-ladder]`.

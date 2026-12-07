@@ -509,7 +509,7 @@ fn tier_blockers(root: &Path, level: u8, tier: &StarTier, profile: &Profile) -> 
         }
         if is_devcontainer(file) {
             blockers.extend(convert(level, check_devcontainer(root, file)));
-        } else if !root.join(file).exists() {
+        } else if !crate::checks::required_file_exists(root, file) {
             blockers.push(blocker(
                 level,
                 Violation::new(

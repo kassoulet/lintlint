@@ -594,11 +594,19 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
     // a recognised license text. A custom or proprietary license is reported
     // as a warning, since only the SPDX header can identify it.
     let mut violations = Vec::new();
-    for (name, path) in license_files(root) {
-        let Ok(contents) = fs::read_to_string(&path) else {
-            continue;
-        };
-        if has_recognized_license_text(&contents) {
+    let texts: Vec<(String, String)> = license_files(root)
+        .into_iter()
+        .filter_map(|(name, path)| Some((name, fs::read_to_string(path).ok()?)))
+        .collect();
+    // A short file next to recognised license texts is a notice that points
+    // at them, such as ripgrep's `COPYING` ("dual-licensed under the
+    // Unlicense and MIT licenses"), not a license of its own.
+    let any_recognized = texts
+        .iter()
+        .any(|(_, contents)| has_recognized_license_text(contents));
+    for (name, contents) in &texts {
+        if has_recognized_license_text(contents) || (any_recognized && is_license_notice(contents))
+        {
             continue;
         }
         violations.push(
@@ -635,6 +643,19 @@ pub fn check_license_compliance(root: &Path, profile: &Profile) -> Vec<Violation
         .with_hint("add SPDX headers to source files or a REUSE dep5 file"),
     );
     violations
+}
+
+/// Longest text, in non-blank lines, still read as a notice rather than as a
+/// license: a full license text runs to dozens of lines.
+const LICENSE_NOTICE_MAX_LINES: usize = 12;
+
+/// Whether a license file is a short notice about the project's licenses.
+fn is_license_notice(contents: &str) -> bool {
+    let lines = contents
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count();
+    lines <= LICENSE_NOTICE_MAX_LINES && contents.to_ascii_lowercase().contains("licen")
 }
 
 /// README contains installation, usage and licensing or contribution sections.
@@ -1239,6 +1260,33 @@ mod tests {
         let violations = check_license_compliance(dir.path(), &profile);
         assert_eq!(violations.len(), 1, "{violations:?}");
         assert!(violations[0].message.contains("Missing license"));
+    }
+
+    #[test]
+    fn a_notice_next_to_recognized_licenses_is_not_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = Profile::default();
+        profile.checks.required_files = vec!["CONTRIBUTING.md".to_string()];
+        fs::create_dir_all(dir.path().join(".reuse")).unwrap();
+        fs::write(dir.path().join(".reuse/dep5"), "Format: dep5\n").unwrap();
+        fs::write(
+            dir.path().join("COPYING"),
+            "This project is dual-licensed under the Unlicense and MIT licenses.\n\nYou may use this code under the terms of either license.\n",
+        )
+        .unwrap();
+
+        // Alone, the notice declares no license text.
+        let violations = check_license_compliance(dir.path(), &profile);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].message.contains("not recognised"));
+
+        // Next to the texts it points at, it is a notice, as in ripgrep.
+        fs::write(
+            dir.path().join("LICENSE-MIT"),
+            "MIT License\n\nPermission is hereby granted, free of\ncharge, to any person obtaining a copy of this software.\n",
+        )
+        .unwrap();
+        assert!(check_license_compliance(dir.path(), &profile).is_empty());
     }
 
     #[test]

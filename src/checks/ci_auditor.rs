@@ -550,7 +550,7 @@ pub fn check_security(root: &Path, ci: &CiChecks) -> Vec<Violation> {
         {
             // Each untrusted context is its own finding, so annotating one
             // line does not hide the others.
-            for line in untrusted_contexts(&workflow.raw) {
+            for line in pull_request_target_risks(&workflow.raw) {
                 violations.push(
                     Violation::new(
                         "ci_pull_request_target",
@@ -922,12 +922,16 @@ pub fn check_hermetic_builds(root: &Path) -> Vec<Violation> {
         "--no-update",
         "npm ci",
     ];
+    // Go verifies every module against `go.sum` and, since Go 1.16, refuses
+    // to update it during a build (`-mod=readonly`), so a Go build is frozen
+    // without a flag.
+    let go_module = root.join("go.sum").is_file();
     for command in ci_commands(root) {
         for line in command.lines() {
             if is_comment_line(line) {
                 continue;
             }
-            if FLAGS.iter().any(|flag| line.contains(flag)) {
+            if FLAGS.iter().any(|flag| line.contains(flag)) || (go_module && runs_go_build(line)) {
                 return Vec::new();
             }
         }
@@ -940,6 +944,13 @@ pub fn check_hermetic_builds(root: &Path) -> Vec<Violation> {
         )
         .with_hint("freeze installs so a build cannot resolve new dependencies"),
     ]
+}
+
+/// Whether a CI line builds or tests Go modules.
+fn runs_go_build(line: &str) -> bool {
+    ["go build", "go test", "go install", "go vet", "goreleaser"]
+        .iter()
+        .any(|command| line_matches(line, command))
 }
 
 /// A single CI job runs on Ubuntu, macOS and Windows.
@@ -1122,11 +1133,38 @@ fn permissions_are_broad(value: &Value) -> bool {
     }
 }
 
-fn untrusted_contexts(raw: &str) -> impl Iterator<Item = usize> + '_ {
-    raw.lines().enumerate().filter_map(|(index, line)| {
+/// Contexts that name the pull request head: checking it out or reading it
+/// outside an `env:` mapping runs or interpolates untrusted code with the
+/// base repository's secrets. A SHA is safe to echo, so it is only listed
+/// here, not among the injection contexts.
+const PULL_REQUEST_HEAD_CONTEXTS: &[&str] =
+    &["github.event.pull_request.head.sha", "github.head_ref"];
+
+/// Lines of a `pull_request_target` workflow that bring pull request data
+/// into the job. A value bound in an `env:` mapping is the documented safe
+/// pattern: the shell receives it as data, never as workflow syntax, so
+/// scorecard's PR title check is not reported, while `ref: ${{
+/// github.event.pull_request.head.sha }}` on a checkout is.
+fn pull_request_target_risks(raw: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut env_indent: Option<usize> = None;
+    raw.lines().enumerate().filter_map(move |(index, line)| {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if let Some(block) = env_indent {
+            if trimmed.is_empty() || indent > block {
+                return None;
+            }
+            env_indent = None;
+        }
+        let key = trimmed.trim_start_matches("- ");
+        if key == "env:" || key.starts_with("env: #") {
+            env_indent = Some(indent + (trimmed.len() - key.len()));
+            return None;
+        }
         (!is_comment_line(line)
             && UNTRUSTED_CONTEXTS
                 .iter()
+                .chain(PULL_REQUEST_HEAD_CONTEXTS)
                 .any(|context| line.contains(context)))
         .then_some(index + 1)
     })
@@ -1309,7 +1347,7 @@ fn match_glob(pattern: &[u8], text: &[u8]) -> bool {
 mod tests {
     use super::{
         check_caching, check_hermetic_builds, check_os_matrix, check_provenance, check_security,
-        glob_match, runs_command, untrusted_contexts,
+        glob_match, pull_request_target_risks, runs_command,
     };
     use crate::config::CiChecks;
     use std::fs;
@@ -1469,7 +1507,28 @@ mod tests {
     #[test]
     fn commented_untrusted_contexts_are_inert() {
         let raw = "run: |\n  # echo ${{ github.event.pull_request.title }}\n  echo hi\n";
-        assert_eq!(untrusted_contexts(raw).count(), 0);
+        assert_eq!(pull_request_target_risks(raw).count(), 0);
+    }
+
+    #[test]
+    fn pull_request_target_reads_head_data_only_outside_env() {
+        // Scorecard's PR verifier: base checkout, title bound in `env:`.
+        let safe = "steps:\n  - uses: actions/checkout@abc\n    with:\n      ref: ${{ github.base_ref }}\n  - name: Verify\n    env:\n      PR_TITLE: ${{ github.event.pull_request.title }}\n    run: ./verify.sh \"$PR_TITLE\"\n";
+        assert_eq!(pull_request_target_risks(safe).count(), 0);
+
+        // Checking out the head runs the pull request's code with secrets.
+        let checkout = "steps:\n  - uses: actions/checkout@abc\n    with:\n      ref: ${{ github.event.pull_request.head.sha }}\n";
+        assert_eq!(
+            pull_request_target_risks(checkout).collect::<Vec<_>>(),
+            vec![4]
+        );
+
+        // Interpolated into a script, the title is still reported.
+        let inline = "steps:\n  - env:\n      A: b\n    run: echo \"${{ github.event.pull_request.title }}\"\n";
+        assert_eq!(
+            pull_request_target_risks(inline).collect::<Vec<_>>(),
+            vec![4]
+        );
     }
 
     #[test]

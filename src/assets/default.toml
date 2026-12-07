@@ -257,7 +257,6 @@ require_clean_gitignore = true
 
 [profiles.sealed.stars.2]
 require_ci = true
-require_job_timeouts = true
 require_pre_commit_config = true
 require_lockfile = true
 require_prek = true
@@ -267,6 +266,7 @@ require_suppression_reason = true
 
 [profiles.sealed.stars.3]
 require_sha_pins = true
+require_job_timeouts = true
 require_ci_permissions = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
@@ -479,7 +479,7 @@ check_toolchain_consistency = true
 # Each level has one intent, and every ladder (this one, `sealed`, and the
 # `check_levels` map below) places a criterion by that intent:
 #   1 Base      it is a real, licensed project
-#   2 Wired     CI and hooks run, and installs are locked
+#   2 Wired     CI runs the declared toolchain, and installs are locked
 #   3 Hardened  CI cannot be hijacked or resolve unpinned code
 #   4 Audited   dependencies, secrets and licences are watched, the
 #               governance documents exist, and the public signals show it
@@ -495,14 +495,18 @@ require_license = true
 required_files = ["README.md", ".gitignore"]
 require_clean_gitignore = true
 
+# A hook configuration is not required: many well-run projects rely on CI
+# alone. When one exists, CI/hook parity still holds it to what CI runs, and
+# `sealed` requires it.
 [profiles.oss.stars.2]
 require_ci = true
-require_job_timeouts = true
-require_pre_commit_config = true
 require_lockfile = true
 
+# A job without `timeout-minutes` can run for six hours on a hung step, so
+# the bound is part of keeping CI from being abused.
 [profiles.oss.stars.3]
 require_sha_pins = true
+require_job_timeouts = true
 require_ci_permissions = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
@@ -548,15 +552,16 @@ required_files = [".gitignore"]
 # `required tool "shellcheck"`. A profile can override an entry in its own
 # `[profiles.<name>.check_levels]` block.
 [profiles.oss.check_levels]
-# Base: the repository, its license, its .gitignore and the files and tools
-# it declares.
+# Base: the repository, its license, its .gitignore and the files it
+# declares.
 "git repository" = 1
 "license" = 1
 "gitignore" = 1
 "required file" = 1
-"required tool" = 1
-"forbidden" = 1
-# Wired: hooks and CI are wired up.
+# Wired: CI and hooks are wired up and run the toolchain the profile
+# declares, so a project on another stack's tools is not denied Base.
+"required tool" = 2
+"forbidden" = 2
 "ci " = 2
 "ci configuration" = 2
 "ci step" = 2

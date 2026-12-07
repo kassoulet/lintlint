@@ -457,7 +457,10 @@ fn selection(name: &str, profile: &toml::Value) -> String {
         .and_then(toml::Value::as_bool)
         .unwrap_or(false)
     {
-        rules.push("the tree holds a shell script (a `#!` line naming a shell)".to_string());
+        rules.push(
+            "the tree holds a shell script (a `#!` line naming a shell) and no language profile matches"
+                .to_string(),
+        );
     }
 
     if rules.is_empty() {
