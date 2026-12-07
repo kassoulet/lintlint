@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `cargo clippy`, bandit and gitleaks attach to Hardened instead of Wired,
+  as required tools, as required CI steps and through their configuration
+  checks, so a project reaches Wired with its formatter and linter and
+  Hardened once it adds the stricter linter and the scanners. The Python
+  profiles no longer list `[tool.bandit]` among their required TOML
+  sections: `bandit configuration` checks it, and accepts `.bandit` or
+  `bandit.yaml` too. Required CI steps are reported one per step, like
+  required tools, as `workflow step "<tool>"`.
 - The ladders no longer ask for `timeout-minutes` on every job: on the
   corpus it was the one criterion holding cosign, scorecard and gh-cli at
   Wired, and OpenSSF Scorecard does not check it. `require_job_timeouts`

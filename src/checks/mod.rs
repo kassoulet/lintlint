@@ -360,10 +360,13 @@ fn run_ci(root: &Path, layout: &Layout, profile: &Profile, rec: &mut Recorder<'_
             ci_auditor::check_triggers(root, &ci.required_workflow_triggers),
         );
     }
-    if !ci.required_steps.is_empty() {
+    // One outcome per step, like required tools, so a step can sit at the
+    // level of the tool it runs: a linter at Wired, a security scanner at
+    // Hardened.
+    for step in &ci.required_steps {
         rec.check(
-            "workflow steps",
-            ci_auditor::check_steps(root, &ci.required_steps),
+            format!("workflow step \"{step}\""),
+            ci_auditor::check_steps(root, std::slice::from_ref(step)),
         );
     }
     rec.check("branch filters", ci_auditor::check_branch_filters(root));

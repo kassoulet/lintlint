@@ -4442,6 +4442,12 @@ fn check_levels_lists_every_check_with_its_level() {
         (2, "Wired", "pre-commit"),
         (3, "Hardened", "toolchain"),
         (3, "Hardened", "hermetic"),
+        (2, "Wired", "required tool"),
+        (3, "Hardened", "required tool \"cargo clippy\""),
+        (3, "Hardened", "required tool \"bandit\""),
+        (3, "Hardened", "required tool \"gitleaks\""),
+        (3, "Hardened", "workflow step \"bandit\""),
+        (3, "Hardened", "gitleaks"),
         (4, "Audited", "secret scanner"),
         (5, "Sealed", "security policy"),
     ] {
