@@ -235,9 +235,10 @@ Resolution order, first match wins:
    `rust`, `node`, `ruby`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
    require a `pyproject.toml` and forbid `setup.py`; `python-fast` is the uv +
-   ruff + ty variant for projects that configure ruff, `python-classic` is
-   black + pylint and the default for every other Python project, and
-   `python-mypy` is mypy with any formatter. Only `python-fast`
+   ruff + ty variant and the default Python match, ruff configured or not,
+   since lintlint rates projects against the modern toolchain;
+   `python-classic` is black + pylint and `python-mypy` is mypy with any
+   formatter, for projects that configure those tools. Only `python-fast`
    asks for uv: `python-classic` and `python-mypy` accept any package
    manager's lockfile (`uv.lock`, `poetry.lock`, `pdm.lock` or PEP 751
    `pylock.toml`), so a project keeps its tools. `python-legacy` finds `setup.py`-only
@@ -274,8 +275,8 @@ Resolution order, first match wins:
 | `repo` | a folder with `.git` and its repository-level files: a license, `.gitignore`, a CI workflow and `README.md` |
 | `oss` | the default open-source ladder, which rates every profile that declares no tiers of its own; `star-ladder` is an alias |
 | `sealed` | supply chain plus repo governance and a stricter, stack-neutral ladder, for the Sealed level; `gold-oss` is an alias |
-| `python-fast` | uv + ruff + ty, for a project that configures ruff (in its manifests, hooks or CI, or its repository root's) |
-| `python-classic` | black + pylint, with any package manager, and the default for a Python project outside the ruff toolchain; `python-slow` is an alias |
+| `python-fast` | uv + ruff + ty, the default Python match |
+| `python-classic` | black + pylint, with any package manager; `python-slow` is an alias |
 | `python-mypy` | mypy with any formatter and package manager |
 | `python-legacy` | `setup.py`-only projects, pointed at `pyproject.toml` |
 | `python-rs` | Python and Rust hybrid projects |
@@ -735,11 +736,11 @@ the profiles that ask for it (`(repo, rust, shell)`), not one copy each.
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins. A profile with `detect_tools` only
 matches a project that configures one of those tools, outside comments, in a
-manifest, hook configuration or CI file of its own or of its repository root:
-`python-fast`, `python-rs` and `python-meson` name ruff, so a Python project
-outside the ruff toolchain is rated by `python-classic` or `python-mypy`, and
-a workspace member that shares its root's ruff setup (uv's `crates/uv`)
-stays on the ruff profile.
+manifest, hook configuration or CI file of its own or of its repository root.
+No built-in profile uses it, since the modern toolchain is the default, but a
+configuration can: `detect_tools = ["ruff"]` on a copy of `python-fast` and
+`detect_priority = 1` on `python-classic` rate every project outside the
+ruff toolchain with the classic profile, as a corpus survey might.
 
 When marker scores tie, the profile whose tools fit the project best wins:
 first the fewest of its `forbidden_tools` the project's own files name, then
@@ -748,7 +749,7 @@ so a project configuring black + pylint selects `python-classic` and one
 configuring ruff + mypy selects `python-mypy` rather than the ruff profile
 that forbids mypy. The package metadata (`keywords`, `description`,
 `classifiers`) is prose and never counts, here or in the tool checks. Next
-the higher `detect_priority` wins (`python-classic` sets 1, so a bare
+the higher `detect_priority` wins (`python-fast` sets 1, so a bare
 `pyproject.toml` selects it), and remaining ties are resolved by name. A profile without detection rules acts as
 a fallback.
 

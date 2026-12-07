@@ -32,10 +32,11 @@ gitignore_entries = [".gitleaks.toml-baseline", ".trufflehogignore"]
 extends = ["security-base"]
 description = "Python project using the Astral stack: uv + ruff + ty"
 detect_all = ["pyproject.toml"]
-# The ruff toolchain only: a Python project that configures ruff nowhere (in
-# `pyproject.toml`, `ruff.toml`, its hooks or its CI) is rated by
-# `python-classic` or `python-mypy` instead.
-detect_tools = ["ruff"]
+# The default Python profile, ruff or not: lintlint rates projects against
+# the modern toolchain so a project still on black or flake8 sees what moving
+# to uv + ruff + ty asks of it. A project that configures another profile's
+# tools (black + pylint, mypy) selects that profile instead.
+detect_priority = 1
 
 [profiles.python-fast.checks]
 required_tools = ["uv", "ruff", "ty", "bandit"]
@@ -68,9 +69,6 @@ lockfiles = ["uv.lock"]
 extends = ["security-base"]
 description = "Python project using black + pylint, with any package manager"
 detect_all = ["pyproject.toml"]
-# The default for a Python project outside the ruff toolchain: one that
-# configures neither ruff nor mypy selects this profile.
-detect_priority = 1
 
 [profiles.python-classic.checks]
 required_tools = ["black", "pylint", "bandit"]
@@ -128,9 +126,6 @@ forbidden_files = ["setup.py"]
 extends = ["security-base"]
 description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]
-# The ruff toolchain only, like `python-fast`: a hybrid project without ruff
-# is rated by `python-classic` (or `python-mypy`) and `rust`.
-detect_tools = ["ruff"]
 
 [profiles.python-rs.checks]
 required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
@@ -345,8 +340,6 @@ forbidden_tools = ["cmake"]
 extends = ["python-fast"]
 description = "Python package with C/C++/Rust extensions built via meson-python"
 detect_all = ["pyproject.toml", "meson.build"]
-# Inherited from `python-fast`, stated so the requirements page shows it.
-detect_tools = ["ruff"]
 
 [profiles.python-meson.checks]
 required_tools = ["uv", "ruff", "ty", "meson", "ninja", "bandit", "gitleaks"]

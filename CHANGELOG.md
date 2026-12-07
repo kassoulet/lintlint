@@ -7,15 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- `python-fast`, `python-rs` and `python-meson` rate only projects on the
-  ruff toolchain, through a new `detect_tools = ["ruff"]` detection rule: a
-  Python project that configures ruff nowhere is rated by `python-classic`
-  (now the default, through `detect_priority`) or `python-mypy`, and a
-  Python + Rust project without ruff by `python-classic` and `rust`. Tools
-  are read from every manifest, hook configuration and CI file, not only
-  `pyproject.toml`, so ruff configured in `.pre-commit-config.yaml` (as in
-  requests) counts, and a workspace member inherits the tools its repository
-  root configures, while only its own files can rule a profile out.
+- Python profile selection reads tools from every manifest, hook
+  configuration and CI file, not only `pyproject.toml`, so ruff configured
+  in `.pre-commit-config.yaml` (as in requests) counts, and a workspace
+  member inherits the tools its repository root configures, while only its
+  own files can rule a profile out. `python-fast` stays the default Python
+  profile, ruff configured or not: lintlint rates projects against the
+  modern toolchain.
+- A new `detect_tools` detection rule limits a profile to projects that
+  configure one of the listed tools. No built-in profile uses it; a
+  configuration can, for example to rate projects outside the ruff toolchain
+  with `python-classic` in a corpus survey.
 - `cargo clippy`, bandit and gitleaks attach to Hardened instead of Wired,
   as required tools, as required CI steps and through their configuration
   checks, so a project reaches Wired with its formatter and linter and

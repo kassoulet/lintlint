@@ -2518,88 +2518,80 @@ fn maven_build_files_feed_ci_parity() {
     );
 }
 
-#[test]
-fn ruff_configured_outside_pyproject_selects_the_ruff_profile() {
-    // requests configures ruff only in its hook configuration.
-    let dir = tempfile::tempdir().unwrap();
-    write(
-        &dir.path().join("pyproject.toml"),
-        "[project]\nname = \"demo\"\n",
-    );
-    write(
-        &dir.path().join(".pre-commit-config.yaml"),
-        "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.6.0\n    hooks:\n      - id: ruff\n",
-    );
-    let output = run(
-        &["scan", ".", "--only", "tokens", "--format", "json"],
-        dir.path(),
-    );
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["projects"][0]["profile"], "python-fast", "{report}");
+const DETECT_TOOLS_CONFIG: &str = r#"
+[profiles.modern]
+detect_all = ["pyproject.toml"]
+detect_tools = ["ruff"]
 
-    // A comment naming ruff is not a ruff toolchain.
-    write(
-        &dir.path().join(".pre-commit-config.yaml"),
-        "# TODO: ruff\nrepos: []\n",
-    );
-    let output = run(
-        &["scan", ".", "--only", "tokens", "--format", "json"],
-        dir.path(),
-    );
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        report["projects"][0]["profile"], "python-classic",
-        "{report}"
-    );
-}
+[profiles.modern.checks]
+required_tools = ["ruff"]
+
+[profiles.classic]
+detect_all = ["pyproject.toml"]
+detect_priority = 1
+
+[profiles.classic.checks]
+required_tools = ["black"]
+"#;
 
 #[test]
-fn a_member_inherits_ruff_from_its_repository_root() {
-    // uv configures ruff once, at its root, for every Python package in it.
-    let dir = tempfile::tempdir().unwrap();
+fn detect_tools_limits_a_profile_to_projects_that_configure_a_tool() {
+    // The configuration a corpus run can use to rate projects outside the
+    // ruff toolchain with the classic profile.
+    let dir = workspace_with(DETECT_TOOLS_CONFIG);
     write(&dir.path().join(".git/config"), "");
     write(
+        &dir.path().join("bare/pyproject.toml"),
+        "[project]\nname = \"bare\"\n",
+    );
+    // requests configures ruff only in its hook configuration.
+    write(
+        &dir.path().join("hooked/pyproject.toml"),
+        "[project]\nname = \"hooked\"\n",
+    );
+    write(
+        &dir.path().join("hooked/.pre-commit-config.yaml"),
+        "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.6.0\n    hooks:\n      - id: ruff\n",
+    );
+    // A comment naming ruff is not a ruff toolchain.
+    write(
+        &dir.path().join("commented/pyproject.toml"),
+        "[project]\nname = \"commented\"\n# TODO: ruff\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let profile_of = |suffix: &str| {
+        report["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|project| project["root"].as_str().unwrap().ends_with(suffix))
+            .and_then(|project| project["profile"].as_str())
+            .map(str::to_string)
+    };
+    assert_eq!(profile_of("/bare").as_deref(), Some("classic"), "{report}");
+    assert_eq!(profile_of("/hooked").as_deref(), Some("modern"), "{report}");
+    assert_eq!(
+        profile_of("/commented").as_deref(),
+        Some("classic"),
+        "{report}"
+    );
+
+    // A member inherits the tools its repository root configures.
+    write(
         &dir.path().join(".pre-commit-config.yaml"),
         "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.6.0\n    hooks:\n      - id: ruff\n",
     );
-    write(
-        &dir.path().join("packages/app/pyproject.toml"),
-        "[project]\nname = \"app\"\n",
-    );
-    let output = run(
-        &["scan", ".", "--only", "tokens", "--format", "json"],
-        dir.path(),
-    );
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let member = report["projects"]
+    let bare = report["projects"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|project| project["root"].as_str().unwrap().ends_with("/app"))
-        .expect("member project");
-    assert_eq!(member["profile"], "python-fast", "{report}");
-}
-
-#[test]
-fn a_hybrid_without_ruff_is_rated_by_the_classic_and_rust_profiles() {
-    let dir = tempfile::tempdir().unwrap();
-    write(
-        &dir.path().join("pyproject.toml"),
-        "[project]\nname = \"demo\"\n\n[tool.black]\n",
-    );
-    write(
-        &dir.path().join("Cargo.toml"),
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
-    );
-    let output = run(
-        &["scan", ".", "--only", "tokens", "--format", "json"],
-        dir.path(),
-    );
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        report["projects"][0]["profile"], "python-classic, rust",
-        "{report}"
-    );
+        .find(|project| project["root"].as_str().unwrap().ends_with("/bare"))
+        .expect("bare project");
+    assert_eq!(bare["profile"], "modern", "{report}");
 }
 
 #[test]
@@ -2695,8 +2687,8 @@ fn builtin_python_profile_is_selected_from_pyproject_tools() {
         ("python-mypy", vec!["mypy"]),
         // python-fast names more of these tools but forbids mypy.
         ("python-mypy", vec!["ruff", "mypy"]),
-        // Without ruff, uv alone does not make a project python-fast.
-        ("python-classic", vec![]),
+        // The modern toolchain is the default, ruff configured or not.
+        ("python-fast", vec![]),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let dependencies: Vec<String> = ["uv"]
@@ -3224,8 +3216,8 @@ fn builtin_profiles_split_hybrid_and_single_stack_projects() {
             .map(str::to_string)
     };
     assert_eq!(profile_of("/hybrid").as_deref(), Some("python-rs"));
-    // A pyproject that configures no ruff is outside the ruff toolchain.
-    assert_eq!(profile_of("/py").as_deref(), Some("python-classic"));
+    // The modern toolchain is the default Python profile.
+    assert_eq!(profile_of("/py").as_deref(), Some("python-fast"));
     assert_eq!(profile_of("/rust").as_deref(), Some("rust"));
     assert!(
         report["projects"][0]["checks_run"].as_u64().unwrap() > 0,

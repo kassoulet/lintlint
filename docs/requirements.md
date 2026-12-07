@@ -156,7 +156,7 @@ Auto-selected when `pyproject.toml` exists.
 
 Python project using the Astral stack: uv + ruff + ty
 
-Auto-selected when `pyproject.toml` exists, provided a manifest, hook configuration or CI file names `ruff`.
+Auto-selected when `pyproject.toml` exists.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -181,7 +181,7 @@ Auto-selected when `setup.py` exists.
 
 Python package with C/C++/Rust extensions built via meson-python
 
-Auto-selected when `pyproject.toml` and `meson.build` exist, provided a manifest, hook configuration or CI file names `ruff`.
+Auto-selected when `pyproject.toml` and `meson.build` exist.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
@@ -210,7 +210,7 @@ Auto-selected when `pyproject.toml` exists.
 
 Modern Python & Rust hybrid project profile
 
-Auto-selected when `pyproject.toml` and `Cargo.toml` exist, provided a manifest, hook configuration or CI file names `ruff`.
+Auto-selected when `pyproject.toml` and `Cargo.toml` exist.
 
 | Star | Name | What it checks |
 | --- | --- | --- |
