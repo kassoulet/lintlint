@@ -190,7 +190,9 @@ pub fn analyze(
         outcome.level = crate::stars::level_for(&levels, &outcome.check);
     }
     for violation in &mut violations {
-        violation.level = crate::stars::level_for(&levels, &violation.check);
+        if violation.level.is_none() {
+            violation.level = crate::stars::level_for(&levels, &violation.check);
+        }
     }
     // A check that no profile attaches to a star level would neither block a
     // tier nor lower the rating, so it fails the scan instead of silently
@@ -639,9 +641,19 @@ impl Recorder<'_> {
             return;
         }
         let total = findings.len();
+        // A finding blocks the level of the check that raised it, which is
+        // the level the rating is capped at, so it is labelled with that one
+        // before its own rule id: a missing gitleaks is a `required_tools`
+        // finding, but `required tool "gitleaks"` sits at Hardened.
+        let level = crate::stars::level_for(self.levels, &check);
         let findings: Vec<Violation> = findings
             .into_iter()
             .filter(|violation| !self.skipped.contains(&violation.check))
+            .map(|mut violation| {
+                violation.level =
+                    level.or_else(|| crate::stars::level_for(self.levels, &violation.check));
+                violation
+            })
             .collect();
         if total > 0 && findings.is_empty() {
             return;

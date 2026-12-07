@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A finding is labelled with the star level of the check that raised it,
+  the level the rating is capped at, before the level of its rule id: a
+  missing gitleaks showed `[2★ Wired]` though it blocks Hardened, and a
+  missing lockfile showed no level at all.
 - A profile can point to a modern counterpart with
   `[profiles.<name>.modernize]` (`to`, plus a `replace` table from tool to
   replacement). A project rated by it also lists the tools to replace, the
