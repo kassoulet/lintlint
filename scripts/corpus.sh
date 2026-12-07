@@ -11,6 +11,10 @@
 # is skipped, so a re-run only clones what is missing, and `--scan-only` skips
 # the cloning altogether.
 #
+# The audit uses `scripts/corpus.toml`, the built-in configuration with one
+# survey rule: a Python project that configures no ruff is rated by
+# `python-classic` instead of being held to the modern toolchain.
+#
 # The audit writes `DEST_DIR/lintlint-report.html` and tolerates findings:
 # `lintlint` exits 1 once violations reach the threshold, which is the point
 # of a corpus run, while 2 or more is a usage or configuration error and is
@@ -25,6 +29,8 @@ if [ "${1:-}" = "--scan-only" ]; then
 fi
 
 DEST_DIR="${1:-${LINTLINT_CORPUS:-$HOME/lintlint-corpus}}"
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+CONFIG="$SCRIPT_DIR/corpus.toml"
 REPORT="$DEST_DIR/lintlint-report.html"
 
 if [ "$scan_only" -eq 0 ]; then
@@ -82,6 +88,16 @@ cpp|CProjectTemplate|https://github.com/franneck94/CProjectTemplate.git
 
 # Kotlin / JVM
 kotlin|spotless-kotlin|https://github.com/iikirilov/spotless-kotlin.git
+
+# Mainstream projects, so the ladder is calibrated on more than templates
+python|requests|https://github.com/psf/requests.git
+web|express|https://github.com/expressjs/express.git
+c|curl|https://github.com/curl/curl.git
+
+# Supply-chain references, so the top levels are shown to be reachable
+security|cosign|https://github.com/sigstore/cosign.git
+security|scorecard|https://github.com/ossf/scorecard.git
+security|harden-runner|https://github.com/step-security/harden-runner.git
 REPOS
 
     echo ""
@@ -106,7 +122,7 @@ fi
 echo ""
 echo "corpus: auditing $DEST_DIR"
 status=0
-lint scan "$DEST_DIR" --html "$REPORT" || status=$?
+lint scan "$DEST_DIR" --config "$CONFIG" --html "$REPORT" || status=$?
 
 if [ "$status" -gt 1 ]; then
     echo "corpus: lintlint exited with $status" >&2
