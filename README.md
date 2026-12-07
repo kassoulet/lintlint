@@ -41,7 +41,7 @@ not repeat the repository's requirements. Aiming higher is only reporting, and
 | --- | --- | --- | --- |
 | 1 | Base | a real, licensed project | a git repository, a declared license, a `README.md` and a `.gitignore` covering the detected stacks |
 | 2 | Wired | CI runs the declared toolchain, installs are locked | a CI workflow, the lockfile the manifests imply, and the tools the matched profiles require (and none they forbid) |
-| 3 | Hardened | CI cannot be hijacked or resolve unpinned code | SHA-pinned actions, least-privilege CI `permissions`, a `timeout-minutes` value on every job, no pull request head read under `pull_request_target`, no untrusted expressions in `run:` and frozen installs |
+| 3 | Hardened | CI cannot be hijacked or resolve unpinned code | SHA-pinned actions, least-privilege CI `permissions`, no pull request head read under `pull_request_target`, no untrusted expressions in `run:` and frozen installs |
 | 4 | Audited | dependencies, secrets and licences are watched, and it shows | the governance documents, a licence audit, vulnerability and OSV scanning, secret scanning, an OpenSSF badge and an OS matrix |
 | 5 | Sealed | releases are attested and the posture is reviewed | build-provenance attestation, an OpenSSF Scorecard workflow, a `SECURITY.md` with a private reporting channel and a reason for every ignored advisory |
 
@@ -49,7 +49,9 @@ not repeat the repository's requirements. Aiming higher is only reporting, and
 `check_levels` map attaches each profile check to the level of the same
 intent, so a level means the same thing whichever ladder rates a project.
 Cost optimisations such as dependency caching and cancelled superseded runs
-are not part of the ladder; a profile can still require them as checks. A
+are not part of the ladder, nor is a `timeout-minutes` bound on every job,
+which almost no project sets and OpenSSF Scorecard does not ask for; a
+profile can still require each of them. A
 hook configuration is not required either, since many well-run projects rely
 on CI alone: when one exists, CI/hook parity holds it to what CI runs, and
 `sealed` requires one at Wired.

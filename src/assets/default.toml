@@ -266,7 +266,6 @@ require_suppression_reason = true
 
 [profiles.sealed.stars.3]
 require_sha_pins = true
-require_job_timeouts = true
 require_ci_permissions = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
@@ -502,11 +501,11 @@ require_clean_gitignore = true
 require_ci = true
 require_lockfile = true
 
-# A job without `timeout-minutes` can run for six hours on a hung step, so
-# the bound is part of keeping CI from being abused.
+# A `timeout-minutes` bound on every job is not part of the ladder: almost
+# no project sets one, OpenSSF Scorecard does not ask for it, and a profile
+# can still require it with `require_job_timeouts`.
 [profiles.oss.stars.3]
 require_sha_pins = true
-require_job_timeouts = true
 require_ci_permissions = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true

@@ -125,7 +125,6 @@ Not auto-selected: every profile that declares no tiers of its own is rated agai
 | 3 | `forbid_untrusted_expressions` | No `run:` script in `.github/workflows/*.yml` interpolates `${{ github.event.pull_request.* }}` or `${{ github.event.issue.* }}`; pass them through `env`. |
 | 3 | `require_ci_permissions` | Every workflow declares `permissions`, workflow-wide or per job, without broad write scopes (`.github/workflows/*.yml`). |
 | 3 | `require_hermetic_builds` | A CI command installs from the lockfile with `--frozen`, `--locked`, `--frozen-lockfile`, `--no-update` or `npm ci`, in a workflow or a local action. |
-| 3 | `require_job_timeouts` | Every GitHub job that is not a reusable-workflow call sets `timeout-minutes` in `.github/workflows/*.yml`. |
 | 3 | `require_sha_pins` | Every `uses:` action and reusable workflow in `.github/workflows/*.yml` points at a full 40-character commit SHA; local `./` actions are exempt. |
 | 4 | `require_license_audit` | A licence audit command (`cargo deny`, `cargo-about`, `pip-licenses`, `license-checker`, `liccheck` or `scancode`) appears in CI or hooks. |
 | 4 | `require_matrix_dimensions` | One job's `strategy.matrix` defines every listed dimension, such as `os` covering ubuntu, macOS and Windows: `os` |
@@ -302,7 +301,6 @@ Not auto-selected: it is used through another profile's `extends` list or when a
 | 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
 | 3 | `require_ci_permissions` | Every workflow declares `permissions`, workflow-wide or per job, without broad write scopes (`.github/workflows/*.yml`). |
 | 3 | `require_hermetic_builds` | A CI command installs from the lockfile with `--frozen`, `--locked`, `--frozen-lockfile`, `--no-update` or `npm ci`, in a workflow or a local action. |
-| 3 | `require_job_timeouts` | Every GitHub job that is not a reusable-workflow call sets `timeout-minutes` in `.github/workflows/*.yml`. |
 | 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Cargo.lock`, `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` |
 | 3 | `require_sha_pins` | Every `uses:` action and reusable workflow in `.github/workflows/*.yml` points at a full 40-character commit SHA; local `./` actions are exempt. |
 | 4 | `require_license_audit` | A licence audit command (`cargo deny`, `cargo-about`, `pip-licenses`, `license-checker`, `liccheck` or `scancode`) appears in CI or hooks. |

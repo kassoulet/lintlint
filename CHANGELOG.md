@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The ladders no longer ask for `timeout-minutes` on every job: on the
+  corpus it was the one criterion holding cosign, scorecard and gh-cli at
+  Wired, and OpenSSF Scorecard does not check it. `require_job_timeouts`
+  stays available to a profile that wants it.
 - The ladder is calibrated on a corpus of real projects (`scripts/corpus.sh`,
   now with requests, express, curl, cosign, scorecard and harden-runner): the
   average rating went from 0.3 to 1.4 stars, and no mature project is denied
@@ -15,8 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   level intents say: Base is a real, licensed project, and Wired is CI
   running the declared toolchain.
 - The `oss` ladder no longer requires a hook configuration; CI/hook parity
-  still applies when one exists, and `sealed` requires one. `timeout-minutes`
-  on every job moves from Wired to Hardened, in both ladders.
+  still applies when one exists, and `sealed` requires one.
 - The `shell` profile applies only when no language profile matches, so the
   release scripts of a Rust or Python project no longer require shellcheck.
 - Python profile selection ranks forbidden tools first: a ruff + mypy
