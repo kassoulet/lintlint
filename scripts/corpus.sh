@@ -147,7 +147,13 @@ if ! find "$DEST_DIR" -mindepth 1 -maxdepth 3 -name .git -print -quit | grep -q 
 fi
 
 # The scan prints absolute paths, which the ratings list relative to here.
+# On Windows the shell spells the root `/c/Users/...` while lintlint prints
+# `C:/Users/...`, so `cygpath` gives the second spelling when it exists.
 DEST_DIR=$(CDPATH='' cd -- "$DEST_DIR" && pwd -P)
+NATIVE_DIR="$DEST_DIR"
+if command -v cygpath >/dev/null 2>&1; then
+    NATIVE_DIR=$(cygpath -m "$DEST_DIR")
+fi
 REPORT="$DEST_DIR/lintlint-report.html"
 OUTPUT="$DEST_DIR/lintlint-report.txt"
 STARS="$DEST_DIR/corpus-stars.txt"
@@ -178,13 +184,14 @@ echo "HTML report: $REPORT"
 
 # A rated project's line reads `[FAIL] ★★☆☆☆ /path (Profile: a, b)`; the
 # sub-projects of a repository carry no rating of their own.
-awk -v root="$DEST_DIR/" '
+awk -v root="$DEST_DIR/" -v native="$NATIVE_DIR/" '
     $1 ~ /^\[[A-Z]+\]$/ && $2 ~ /^(★|☆)+$/ {
         rest = substr($0, length($1) + length($2) + 3)
         at = index(rest, " (Profile: ")
         if (at == 0) next
         path = substr(rest, 1, at - 1)
         if (index(path, root) == 1) path = substr(path, length(root) + 1)
+        else if (index(path, native) == 1) path = substr(path, length(native) + 1)
         profiles = substr(rest, at + 11)
         sub(/\)$/, "", profiles)
         print $2, path, "(" profiles ")"

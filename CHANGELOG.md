@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650.
+- `scripts/corpus.sh` lists the ratings relative to the corpus folder on
+  Windows too, where the shell and lintlint spell that folder differently.
 - The README shows sample reports: a screenshot of the HTML report and the
   Markdown, GitHub and JSON output of the same scan.
 - A missing lockfile is its own `lockfile` check, attached to Wired like the
