@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+- Each check declares the star level it is attached to in the profile
+  config (`[profiles.<name>.check_levels]`, keyed by a check-name prefix);
+  the built-in mapping moves from code into the `oss` profile, so a
+  finding caps the rating at its declared level. The HTML findings table
+  gains a `Star` column naming the level each finding blocks.
 - `scripts/corpus.toml` is the configuration corpus surveys run with: the
   built-in one, generated from `src/assets/default.toml` and kept in step by
   a test, except that a Python project that configures no ruff is rated by
@@ -529,10 +536,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeated findings with the same rule, message and file keep one entry per
   line, so an inline suppression covers only the line it annotates.
 
-[Unreleased]: https://github.com/kassoulet/lintlint/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/kassoulet/lintlint/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kassoulet/lintlint/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/kassoulet/lintlint/compare/v0.1.4...v0.2.0
+[0.1.4]: https://github.com/kassoulet/lintlint/compare/v0.1.3...v0.1.4
+[0.1.3]: https://github.com/kassoulet/lintlint/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/kassoulet/lintlint/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/kassoulet/lintlint/releases/tag/v0.1.1
-- Each check declares the star level it is attached to in the profile
-  config (`[profiles.<name>.check_levels]`, keyed by a check-name prefix);
-  the built-in mapping moves from code into the `star-ladder` profile, so a
-  finding caps the rating at its declared level. The HTML findings table
-  gains a `Star` column naming the level each finding blocks.
