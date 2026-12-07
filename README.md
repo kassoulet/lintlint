@@ -63,6 +63,9 @@ from `src/assets/default.toml`, except that a Python project that configures
 no ruff is rated by `python-classic`, since the survey measures the
 ecosystem as it is. Refresh it with
 `UPDATE_CORPUS_CONFIG=1 cargo test --test scripts corpus_config_is_current`.
+`scripts/corpus-stars.txt` records the rating and profiles of each corpus
+project: `scripts/corpus.sh --check` fails when a change re-rates one, and
+`--update` records the new ratings once the change is intended.
 
 ## Install
 

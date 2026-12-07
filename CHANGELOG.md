@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `scripts/corpus-stars.txt` records the rating and profiles of each corpus
+  project. `scripts/corpus.sh` writes the ratings of a survey to
+  `corpus-stars.txt` next to its report; `--check` compares them with the
+  record and exits 1 when a project was re-rated, and `--update` records
+  them, so a calibration change shows which real projects it moves.
+
 ## [0.3.0] - 2026-12-07
 
 - Each check declares the star level it is attached to in the profile

@@ -47,6 +47,8 @@ fn shell() -> Option<&'static str> {
 }
 
 fn corpus(shell: &str, args: &[&str], cwd: &Path) -> Output {
+    // Every test records ratings in its own directory, never in `scripts/`.
+    let record = cwd.join("recorded-stars.txt");
     Command::new(shell)
         .arg(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -55,6 +57,7 @@ fn corpus(shell: &str, args: &[&str], cwd: &Path) -> Output {
         )
         .args(args)
         .env("LINTLINT", env!("CARGO_BIN_EXE_lintlint"))
+        .env("LINTLINT_CORPUS_STARS", record)
         .current_dir(cwd)
         .output()
         .expect("failed to run corpus.sh")
@@ -112,6 +115,55 @@ fn corpus_script_audits_an_existing_tree_without_cloning() {
     assert!(stdout.contains("Findings exit code:"), "stdout: {stdout}");
     assert!(
         dir.path().join("lintlint-report.html").is_file(),
+        "stdout: {stdout}"
+    );
+    let ratings = fs::read_to_string(dir.path().join("corpus-stars.txt")).unwrap();
+    assert!(
+        ratings.contains(" rust/demo (repo, rust)"),
+        "ratings: {ratings}"
+    );
+}
+
+#[test]
+fn corpus_script_checks_the_ratings_against_the_record() {
+    let Some(shell) = shell() else {
+        eprintln!("no POSIX shell is available; skipping the corpus check");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("rust").join("demo");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::write(project.join(".git/config"), "").unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let root = dir.path().to_str().unwrap();
+    let record = dir.path().join("recorded-stars.txt");
+
+    // Nothing is recorded yet, so there is nothing to check against.
+    let output = corpus(shell, &["--scan-only", "--check", root], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+
+    let output = corpus(shell, &["--scan-only", "--update", root], dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let recorded = fs::read_to_string(&record).unwrap();
+    assert!(
+        recorded.contains(" rust/demo (repo, rust)"),
+        "recorded: {recorded}"
+    );
+
+    let output = corpus(shell, &["--scan-only", "--check", root], dir.path());
+    assert!(output.status.success(), "{output:?}");
+
+    // A project the record rates differently is a drift.
+    fs::write(&record, recorded.replacen(" rust/demo", " rust/other", 1)).unwrap();
+    let output = corpus(shell, &["--scan-only", "--check", root], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("+") && stdout.contains("rust/demo"),
         "stdout: {stdout}"
     );
 }

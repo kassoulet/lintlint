@@ -2,7 +2,7 @@
 # Clones a corpus of real repositories and audits them with lintlint.
 #
 # Usage:
-#   scripts/corpus.sh [--scan-only] [DEST_DIR]
+#   scripts/corpus.sh [--scan-only] [--check | --update] [DEST_DIR]
 #
 # `DEST_DIR` defaults to `$HOME/lintlint-corpus`, outside this checkout on
 # purpose: a scan walks up for a `.lintlint.toml`, and this repository's own
@@ -15,6 +15,15 @@
 # survey rule: a Python project that configures no ruff is rated by
 # `python-classic` instead of being held to the modern toolchain.
 #
+# The ratings, one `stars project (profiles)` line per repository, go to
+# `DEST_DIR/corpus-stars.txt`. `--check` compares them with the recorded
+# ones in `scripts/corpus-stars.txt` and exits 1 when any moved, so a change
+# to a check or a ladder shows which real projects it re-rates; `--update`
+# records the new ratings instead. The corpus is cloned at each upstream's
+# HEAD, so a drift can also come from a project that changed: re-run the
+# survey on a fresh clone before reading a drift as a lintlint change.
+# `LINTLINT_CORPUS_STARS` names another record file.
+#
 # The audit writes `DEST_DIR/lintlint-report.html` and tolerates findings:
 # `lintlint` exits 1 once violations reach the threshold, which is the point
 # of a corpus run, while 2 or more is a usage or configuration error and is
@@ -23,15 +32,25 @@
 set -eu
 
 scan_only=0
-if [ "${1:-}" = "--scan-only" ]; then
-    scan_only=1
+ratings=report
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --scan-only) scan_only=1 ;;
+        --check) ratings=check ;;
+        --update) ratings=update ;;
+        -*)
+            echo "corpus: unknown option $1" >&2
+            exit 2
+            ;;
+        *) break ;;
+    esac
     shift
-fi
+done
 
 DEST_DIR="${1:-${LINTLINT_CORPUS:-$HOME/lintlint-corpus}}"
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 CONFIG="$SCRIPT_DIR/corpus.toml"
-REPORT="$DEST_DIR/lintlint-report.html"
+RECORD="${LINTLINT_CORPUS_STARS:-$SCRIPT_DIR/corpus-stars.txt}"
 
 if [ "$scan_only" -eq 0 ]; then
     mkdir -p "$DEST_DIR"
@@ -109,6 +128,12 @@ if ! find "$DEST_DIR" -mindepth 1 -maxdepth 3 -name .git -print -quit | grep -q 
     exit 0
 fi
 
+# The scan prints absolute paths, which the ratings list relative to here.
+DEST_DIR=$(CDPATH='' cd -- "$DEST_DIR" && pwd -P)
+REPORT="$DEST_DIR/lintlint-report.html"
+OUTPUT="$DEST_DIR/lintlint-report.txt"
+STARS="$DEST_DIR/corpus-stars.txt"
+
 LINTLINT="${LINTLINT:-lintlint}"
 if command -v "$LINTLINT" >/dev/null 2>&1; then
     lint() { "$LINTLINT" "$@"; }
@@ -122,7 +147,8 @@ fi
 echo ""
 echo "corpus: auditing $DEST_DIR"
 status=0
-lint scan "$DEST_DIR" --config "$CONFIG" --html "$REPORT" || status=$?
+lint scan "$DEST_DIR" --config "$CONFIG" --html "$REPORT" >"$OUTPUT" || status=$?
+cat "$OUTPUT"
 
 if [ "$status" -gt 1 ]; then
     echo "corpus: lintlint exited with $status" >&2
@@ -131,3 +157,39 @@ fi
 
 echo "Findings exit code: $status (1 means the threshold was exceeded)"
 echo "HTML report: $REPORT"
+
+# A rated project's line reads `[FAIL] ★★☆☆☆ /path (Profile: a, b)`; the
+# sub-projects of a repository carry no rating of their own.
+awk -v root="$DEST_DIR/" '
+    $1 ~ /^\[[A-Z]+\]$/ && $2 ~ /^(★|☆)+$/ {
+        rest = substr($0, length($1) + length($2) + 3)
+        at = index(rest, " (Profile: ")
+        if (at == 0) next
+        path = substr(rest, 1, at - 1)
+        if (index(path, root) == 1) path = substr(path, length(root) + 1)
+        profiles = substr(rest, at + 11)
+        sub(/\)$/, "", profiles)
+        print $2, path, "(" profiles ")"
+    }' "$OUTPUT" | LC_ALL=C sort -k2,2 >"$STARS"
+
+echo ""
+echo "Ratings: $STARS"
+cat "$STARS"
+
+case "$ratings" in
+    update)
+        cp "$STARS" "$RECORD"
+        echo "corpus: recorded the ratings in $RECORD"
+        ;;
+    check)
+        if [ ! -f "$RECORD" ]; then
+            echo "corpus: no recorded ratings in $RECORD, run with --update" >&2
+            exit 2
+        fi
+        if ! diff -u "$RECORD" "$STARS"; then
+            echo "corpus: the ratings moved from $RECORD; run with --update once the change is intended" >&2
+            exit 1
+        fi
+        echo "corpus: the ratings match $RECORD"
+        ;;
+esac
