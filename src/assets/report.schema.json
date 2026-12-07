@@ -129,6 +129,43 @@
               }
             }
           },
+          "modernize": {
+            "type": "object",
+            "description": "What moving to the modern profile the project's profile points to would take; it does not count towards the rating.",
+            "required": ["profile"],
+            "properties": {
+              "profile": { "type": "string", "description": "The modern profile." },
+              "stars": { "type": "integer", "minimum": 0, "maximum": 5, "description": "The rating the modern profile gives the project today; absent for a sub-project, which is rated with its repository." },
+              "replace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["tool", "with"],
+                  "properties": {
+                    "tool": { "type": "string", "description": "A configured tool." },
+                    "with": { "type": "string", "description": "The modern tool that replaces it." }
+                  }
+                }
+              },
+              "steps": {
+                "type": "array",
+                "description": "Findings the modern profile raises on top of the current ones.",
+                "items": {
+                  "type": "object",
+                  "required": ["check", "severity", "message"],
+                  "properties": {
+                    "check": { "type": "string" },
+                    "severity": { "enum": ["info", "warn", "error"] },
+                    "message": { "type": "string" },
+                    "file": { "type": "string" },
+                    "line": { "type": "integer", "minimum": 1 },
+                    "hint": { "type": "string" },
+                    "level": { "type": "integer", "minimum": 1, "maximum": 5 }
+                  }
+                }
+              }
+            }
+          },
           "fixes": {
             "type": "array",
             "items": {

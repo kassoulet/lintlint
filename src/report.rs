@@ -208,6 +208,34 @@ pub struct ProjectReport {
     /// Remediation actions produced by `--fix` / `--dry-run`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<FixAction>,
+    /// What moving to the profile's modern counterpart would take.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modernize: Option<Modernization>,
+}
+
+/// The gap between a project's toolchain and the modern profile its profile
+/// points to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Modernization {
+    /// The modern profile.
+    pub profile: String,
+    /// The rating the modern profile gives the project today; a sub-project
+    /// is rated with its repository, so it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stars: Option<u8>,
+    /// Each configured tool with its modern replacement.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replace: Vec<Replacement>,
+    /// Findings the modern profile raises on top of the current ones.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Violation>,
+}
+
+/// A configured tool and the modern tool that replaces it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Replacement {
+    pub tool: String,
+    pub with: String,
 }
 
 fn is_zero(value: &usize) -> bool {
@@ -231,6 +259,7 @@ impl ProjectReport {
             stars: None,
             violations: Vec::new(),
             fixes: Vec::new(),
+            modernize: None,
         }
     }
 

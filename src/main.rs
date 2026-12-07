@@ -16,6 +16,7 @@ mod scanner;
 mod stars;
 mod workspace;
 
+use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -665,6 +666,14 @@ fn audit_with(args: &ScanArgs, loaded: Option<config::LoadedConfig>) -> Result<W
                         report.refresh_status();
                     }
                 }
+                report.modernize = modernization(
+                    &project.root,
+                    layout,
+                    &matched,
+                    config,
+                    &filter,
+                    &report.violations,
+                );
                 report
             })
             .collect()
@@ -940,6 +949,60 @@ fn forced_profiles<'a>(config: &'a Config, names: &str) -> Vec<(String, &'a Prof
         .filter_map(|name| config.profile(name))
         .map(|(canonical, profile)| (canonical.to_string(), profile))
         .collect()
+}
+
+/// What a matched profile's modern counterpart would ask of the project on
+/// top of its current findings, when a matched profile names one and the
+/// project is not already rated by it.
+fn modernization(
+    root: &Path,
+    layout: &checks::Layout,
+    matched: &[(String, &Profile)],
+    config: &Config,
+    filter: &checks::Filter,
+    current: &[Violation],
+) -> Option<report::Modernization> {
+    let modernize = matched
+        .iter()
+        .find_map(|(_, profile)| profile.modernize.as_ref())?;
+    let (name, modern) = config.profile(&modernize.to)?;
+    if matched.iter().any(|(matched, _)| matched == name) {
+        return None;
+    }
+    let rated = checks::analyze(root, layout, name, modern, &config.settings, filter, false);
+    // A finding is new when the current profiles do not already raise it,
+    // whichever profile they name it under.
+    let key = |violation: &Violation| {
+        (
+            violation.check.clone(),
+            violation.message.clone(),
+            violation.file.clone(),
+            violation.line,
+        )
+    };
+    let known: HashSet<_> = current.iter().map(key).collect();
+    let steps = rated
+        .violations
+        .into_iter()
+        .filter(|violation| violation.check != "star_gate" && !known.contains(&key(violation)))
+        .map(|mut violation| {
+            violation.profile = None;
+            violation
+        })
+        .collect();
+    let replace = profile::configured(root, modernize.replace.keys())
+        .into_iter()
+        .map(|tool| report::Replacement {
+            tool: tool.clone(),
+            with: modernize.replace[tool].clone(),
+        })
+        .collect();
+    Some(report::Modernization {
+        profile: name.to_string(),
+        stars: rated.stars.map(|stars| stars.achieved),
+        replace,
+        steps,
+    })
 }
 
 fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> ProjectReport {

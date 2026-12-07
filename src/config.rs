@@ -194,6 +194,20 @@ pub struct Profile {
     pub star_target: Option<u8>,
     /// Progressive star criteria keyed by level (`"1"` to `"5"`).
     pub stars: BTreeMap<String, StarTier>,
+    /// The modern profile this one's projects are shown the way to: a scan
+    /// rates them by this profile and lists what the other one would add.
+    pub modernize: Option<Modernize>,
+}
+
+/// The way from a profile's toolchain to a modern one.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Modernize {
+    /// Profile whose requirements the project is compared against.
+    pub to: String,
+    /// Replacement for each tool the project configures, e.g.
+    /// `black = "ruff format"`; only the tools a project names are listed.
+    pub replace: BTreeMap<String, String>,
 }
 
 /// A check's star level, or `none` to clear a built-in entry, so a check that
@@ -669,6 +683,25 @@ fn parse_str(contents: &str, origin: &str) -> Result<Config> {
     config.settings.default_profile = normalize_profile_name(&config.settings.default_profile);
     if config.profiles.is_empty() {
         return Err(format!("configuration in {origin} defines no profiles").into());
+    }
+    let names: Vec<String> = config.profiles.keys().cloned().collect();
+    for name in names {
+        let Some(modernize) = config
+            .profiles
+            .get_mut(&name)
+            .and_then(|profile| profile.modernize.as_mut())
+        else {
+            continue;
+        };
+        modernize.to = normalize_profile_name(&modernize.to);
+        let target = modernize.to.clone();
+        if target == name || config.profile(&target).is_none() {
+            return Err(format!(
+                "invalid configuration in {origin}: profile \"{name}\" modernizes to {}profile \"{target}\"",
+                if target == name { "itself, " } else { "unknown " }
+            )
+            .into());
+        }
     }
     Ok(config)
 }

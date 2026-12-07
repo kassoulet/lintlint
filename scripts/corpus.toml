@@ -95,6 +95,22 @@ forbidden_tools_mode = "extend"
 [profiles.python-classic.toml_sections]
 "pyproject.toml" = ["tool.black"]
 
+# A project rated by the classic toolchain is also shown the way to the
+# modern one: the tools to replace, then what python-fast adds.
+[profiles.python-classic.modernize]
+to = "python-fast"
+
+[profiles.python-classic.modernize.replace]
+black = "ruff format"
+pylint = "ruff check"
+flake8 = "ruff check"
+isort = "ruff check (the I rules)"
+pyupgrade = "ruff check (the UP rules)"
+mypy = "ty"
+poetry = "uv"
+pdm = "uv"
+pip-tools = "uv lock"
+
 # ------------------------------------------------------------------------------
 # PROFILE: Python with mypy
 # ------------------------------------------------------------------------------
@@ -118,6 +134,20 @@ forbidden_tools_mode = "extend"
 
 [profiles.python-mypy.toml_sections]
 "pyproject.toml" = ["tool.mypy"]
+
+[profiles.python-mypy.modernize]
+to = "python-fast"
+
+[profiles.python-mypy.modernize.replace]
+black = "ruff format"
+pylint = "ruff check"
+flake8 = "ruff check"
+isort = "ruff check (the I rules)"
+pyupgrade = "ruff check (the UP rules)"
+mypy = "ty"
+poetry = "uv"
+pdm = "uv"
+pip-tools = "uv lock"
 
 # ------------------------------------------------------------------------------
 # PROFILE: legacy Python project

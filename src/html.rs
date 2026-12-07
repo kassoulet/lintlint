@@ -512,6 +512,7 @@ fn render_project(project: &ProjectReport, html: &mut String) {
     render_checks(project, html);
     render_violations(project, html);
     render_fixes(project, html);
+    render_modernization(project, html);
 
     html.push_str("</div>\n</details>\n");
 }
@@ -661,6 +662,43 @@ fn render_fixes(project: &ProjectReport, html: &mut String) {
         ));
     }
     html.push_str("</ul>\n");
+}
+
+/// The way to the modern profile, after the findings it does not count in.
+fn render_modernization(project: &ProjectReport, html: &mut String) {
+    let Some(modernize) = &project.modernize else {
+        return;
+    };
+    let rating = modernize
+        .stars
+        .map(|stars| {
+            format!(
+                " <span class=\"muted\">(it rates the project {} today)</span>",
+                crate::stars::glyph(stars)
+            )
+        })
+        .unwrap_or_default();
+    html.push_str(&format!(
+        "<div class=\"blockers\">\n<h4>Modernize to {}{rating}</h4>\n<ul>\n",
+        escape(&modernize.profile),
+    ));
+    for replacement in &modernize.replace {
+        html.push_str(&format!(
+            "<li><span class=\"tag\">replace</span> {} → {}</li>\n",
+            escape(&replacement.tool),
+            escape(&replacement.with)
+        ));
+    }
+    let mut steps: Vec<&Violation> = modernize.steps.iter().collect();
+    steps.sort_by_key(|step| step.level.unwrap_or(u8::MAX));
+    for step in steps {
+        html.push_str(&format!(
+            "<li>{} {}</li>\n",
+            star_tag(step.level),
+            escape(&step.render())
+        ));
+    }
+    html.push_str("</ul>\n</div>\n");
 }
 
 fn hint(violation: &Violation) -> String {
@@ -926,6 +964,7 @@ mod tests {
             stars: None,
             violations: Vec::new(),
             fixes: Vec::new(),
+            modernize: None,
         }
     }
 

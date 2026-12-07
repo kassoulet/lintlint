@@ -2721,6 +2721,102 @@ fn builtin_python_profile_is_selected_from_pyproject_tools() {
 }
 
 #[test]
+fn a_classic_python_project_is_shown_the_way_to_the_modern_toolchain() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\ndependencies = [\"black\", \"pylint\"]\n\n[tool.black]\n\n[tool.pylint]\n",
+    );
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["profile"], "python-classic", "{report}");
+    let modernize = &project["modernize"];
+    assert_eq!(modernize["profile"], "python-fast", "{report}");
+    let replace: Vec<(String, String)> = modernize["replace"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["tool"].as_str().unwrap().to_string(),
+                entry["with"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        replace,
+        [
+            ("black".to_string(), "ruff format".to_string()),
+            ("pylint".to_string(), "ruff check".to_string()),
+        ],
+        "{report}"
+    );
+    let steps: Vec<&str> = modernize["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["message"].as_str().unwrap())
+        .collect();
+    assert!(
+        steps.contains(&"Missing required tool: \"ruff\" not referenced in configuration"),
+        "{steps:?}"
+    );
+    assert!(
+        steps.contains(&"Forbidden tool detected: \"black\""),
+        "{steps:?}"
+    );
+    // A finding the classic profile raises too is no step of the way.
+    let current: Vec<&str> = project["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|violation| violation["message"].as_str().unwrap())
+        .collect();
+    assert!(
+        steps.iter().all(|step| !current.contains(step)),
+        "{steps:?} {current:?}"
+    );
+
+    let output = run(&["scan", "."], dir.path());
+    let human = String::from_utf8_lossy(&output.stdout);
+    assert!(human.contains("Modernize to python-fast"), "{human}");
+    assert!(human.contains("black → ruff format"), "{human}");
+
+    // A project already on the modern toolchain has nowhere to move to.
+    let modern = tempfile::tempdir().unwrap();
+    write(
+        &modern.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n\n[tool.ruff]\n",
+    );
+    let output = run(&["scan", ".", "--format", "json"], modern.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["profile"], "python-fast", "{report}");
+    assert!(report["projects"][0]["modernize"].is_null(), "{report}");
+}
+
+#[test]
+fn a_profile_must_modernize_to_a_defined_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join(".lintlint.toml"),
+        "[profiles.demo]\ndetect_all = [\"pyproject.toml\"]\n\n[profiles.demo.modernize]\nto = \"missing\"\n",
+    );
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    let output = run(&["scan", "."], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("profile \"demo\" modernizes to unknown profile \"missing\""),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn legacy_setup_py_only_projects_are_discovered_and_flagged() {
     let dir = tempfile::tempdir().unwrap();
     write(

@@ -760,6 +760,34 @@ the higher `detect_priority` wins (`python-fast` sets 1, so a bare
 `pyproject.toml` selects it), and remaining ties are resolved by name. A profile without detection rules acts as
 a fallback.
 
+A profile can point to a modern counterpart with `[profiles.<name>.modernize]`.
+A project rated by it then also lists the way there: each tool it configures
+next to its replacement, and the findings the modern profile raises on top of
+the current ones, with the rating it would get. The list does not change the
+rating. `python-classic` and `python-mypy` point to `python-fast`:
+
+```toml
+[profiles.python-classic.modernize]
+to = "python-fast"
+
+[profiles.python-classic.modernize.replace]
+black = "ruff format"
+pylint = "ruff check"
+mypy = "ty"
+poetry = "uv"
+```
+
+```text
+  Modernize to python-fast (it rates the project ★☆☆☆☆ today):
+  ↻ black → ruff format
+  ↻ pylint → ruff check
+  → [2★ Wired] Missing required tool: "ruff" not referenced in configuration
+  → Missing lockfile: none of uv.lock exists (listed in the profile); ...
+```
+
+The JSON report carries it as `modernize`, and the HTML report under the
+findings.
+
 ## Baselines, suppressions and change scoping
 
 A baseline freezes the findings a project already has, so a strict profile can

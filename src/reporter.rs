@@ -7,7 +7,9 @@ use std::path::Path;
 use clap::ValueEnum;
 use colored::Colorize;
 
-use crate::report::{ProjectReport, Severity, StarReport, Status, Violation, WorkspaceReport};
+use crate::report::{
+    Modernization, ProjectReport, Severity, StarReport, Status, Violation, WorkspaceReport,
+};
 use crate::stars::{glyph, tier_name};
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +174,9 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         if project.status == Status::Pass {
             writeln!(out, "  {} {}", "✓".green(), project.passed_line())?;
         }
+        if let Some(modernize) = &project.modernize {
+            modernization(modernize, out)?;
+        }
         writeln!(out)?;
     }
 
@@ -251,6 +256,80 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
 
 /// The closing rating line, shared by the human report, the GitHub summary
 /// and the other formats that show a single rating sentence.
+/// The way to the modern profile: the tools to replace, then what the
+/// modern profile asks for on top of the current findings. It does not count
+/// towards the rating.
+fn modernization(modernize: &Modernization, out: &mut impl Write) -> io::Result<()> {
+    let rating = modernize
+        .stars
+        .map(|stars| format!(" (it rates the project {} today)", glyph(stars)))
+        .unwrap_or_default();
+    writeln!(
+        out,
+        "  {} {}{rating}:",
+        "Modernize to".bold(),
+        modernize.profile.bold(),
+    )?;
+    for replacement in &modernize.replace {
+        writeln!(
+            out,
+            "  {} {} → {}",
+            "↻".cyan(),
+            replacement.tool,
+            replacement.with
+        )?;
+    }
+    for (step, lines) in grouped_steps(&modernize.steps) {
+        let mut rendered = step.render();
+        if lines.len() > 1 {
+            let more: Vec<String> = lines.iter().skip(1).map(usize::to_string).collect();
+            let noun = if more.len() == 1 { "line" } else { "lines" };
+            rendered.push_str(&format!(
+                " (+{} more on {noun} {})",
+                more.len(),
+                more.join(", ")
+            ));
+        }
+        let level = match step.level {
+            Some(level) => format!("{} ", format!("[{level}★ {}]", tier_name(level)).dimmed()),
+            None => String::new(),
+        };
+        writeln!(out, "  {} {level}{}", "→".cyan(), rendered.dimmed())?;
+    }
+    Ok(())
+}
+
+/// The modernization steps by star level, one entry per finding and file
+/// with every line it was found on, like the findings themselves.
+fn grouped_steps(steps: &[Violation]) -> Vec<(&Violation, Vec<usize>)> {
+    let mut sorted: Vec<&Violation> = steps.iter().collect();
+    sorted.sort_by(|left, right| {
+        (
+            left.level.unwrap_or(u8::MAX),
+            &left.message,
+            &left.file,
+            left.line,
+        )
+            .cmp(&(
+                right.level.unwrap_or(u8::MAX),
+                &right.message,
+                &right.file,
+                right.line,
+            ))
+    });
+    let mut grouped: Vec<(&Violation, Vec<usize>)> = Vec::new();
+    for step in sorted {
+        if let Some((first, lines)) = grouped.last_mut() {
+            if first.message == step.message && first.file == step.file && step.line.is_some() {
+                lines.extend(step.line);
+                continue;
+            }
+        }
+        grouped.push((step, step.line.into_iter().collect()));
+    }
+    grouped
+}
+
 pub(crate) fn rating_line(report: &WorkspaceReport) -> Option<String> {
     stars_line(&rated_projects(report))
 }
@@ -808,6 +887,7 @@ mod tests {
             )),
             violations: Vec::new(),
             fixes: Vec::new(),
+            modernize: None,
         }
     }
 

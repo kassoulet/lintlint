@@ -306,6 +306,7 @@ pub fn analyze(
         stars,
         violations,
         fixes,
+        modernize: None,
     }
 }
 

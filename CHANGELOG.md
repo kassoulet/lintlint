@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A profile can point to a modern counterpart with
+  `[profiles.<name>.modernize]` (`to`, plus a `replace` table from tool to
+  replacement). A project rated by it also lists the tools to replace, the
+  findings the modern profile adds and the rating it would get, in the
+  human, JSON (`modernize`) and HTML reports, without changing its rating.
+  `python-classic` and `python-mypy` point to `python-fast`, so a project on
+  black, pylint, mypy or Poetry sees the way to uv + ruff + ty. A
+  `modernize.to` naming no profile, or the profile itself, is a configuration
+  error.
 - `scripts/corpus-stars.txt` records the rating and profiles of each corpus
   project. `scripts/corpus.sh` writes the ratings of a survey to
   `corpus-stars.txt` next to its report; `--check` compares them with the

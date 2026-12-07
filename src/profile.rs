@@ -76,6 +76,16 @@ fn configures_a_detect_tool(root: &Path, profile: &Profile) -> bool {
         .any(|tool| configuration.names(tool))
 }
 
+/// The tools among `tools` that the project, or its repository root,
+/// configures outside comments.
+pub fn configured<'a>(root: &Path, tools: impl IntoIterator<Item = &'a String>) -> Vec<&'a String> {
+    let configuration = ToolConfiguration::load(root);
+    tools
+        .into_iter()
+        .filter(|tool| configuration.names(tool))
+        .collect()
+}
+
 /// The configuration a project's tools are read from: its own manifests,
 /// hooks and CI, and those of the enclosing repository root, which a
 /// workspace member shares (uv configures ruff once, at its root, for the
