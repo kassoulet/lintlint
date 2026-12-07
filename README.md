@@ -58,7 +58,7 @@ Prebuilt Linux binaries (x86_64 and aarch64) are attached to every
 SHA-256 checksum:
 
 ```bash
-TAG=v0.3.0 TARGET=x86_64-unknown-linux-gnu
+TAG=v0.3.1 TARGET=x86_64-unknown-linux-gnu
 gh release download "$TAG" --repo kassoulet/lintlint --pattern "lintlint-$TAG-$TARGET.tar.gz*"
 sha256sum -c "lintlint-$TAG-$TARGET.tar.gz.sha256"
 tar -xzf "lintlint-$TAG-$TARGET.tar.gz"
@@ -99,7 +99,7 @@ The same scan in the other formats:
 <details>
 <summary><code>--format markdown</code>: a pull request comment</summary>
 
-> ## lintlint v0.3.0
+> ## lintlint v0.3.1
 >
 > **Target:** `~/src` — 3 project(s) scanned
 > **Config:** `<builtin defaults>`
