@@ -347,8 +347,8 @@ const CORPUS_CONFIG_HEADER: &str = "\
 # The corpus surveys the ecosystem as it is, so a Python project that
 # configures no ruff is rated by `python-classic` rather than held to the
 # modern toolchain the built-in configuration makes the default:
-# `python-fast` and `python-rs` (and `python-meson`, which extends
-# `python-fast`) gain `detect_tools = [\"ruff\"]`, and `python-classic` gains
+# `python-fast` (and `python-meson`, which extends it) gains
+# `detect_tools = [\"ruff\"]`, and `python-classic` gains
 # `detect_priority = 1`. Likewise a JavaScript project that configures
 # none of biome, oxlint or Vite+ is rated by `node-classic`: `node` gains
 # `detect_tools = [\"biome\", \"oxlint\", \"vite-plus\"]` and `node-classic` gains
@@ -399,7 +399,6 @@ fn corpus_config(builtin: &str) -> String {
 
     // The default moves from the modern toolchain to the classic one.
     classic_by_default(&mut lines, "python-fast", "[\"ruff\"]", "python-classic");
-    add_after_detect_all(&mut lines, "python-rs", "detect_tools = [\"ruff\"]");
     classic_by_default(
         &mut lines,
         "node",

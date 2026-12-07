@@ -142,6 +142,28 @@ impl ConfigFiles {
         None
     }
 
+    /// Whether the project holds settings of its own for `token`: a
+    /// configuration file named after the tool (`ruff.toml`, `.eslintrc.json`,
+    /// `biome.json`) or a `[tool.<token>]` table. That is stronger evidence
+    /// than a mention, which may be a dependency pin or a CI step that runs
+    /// the tool on something else. Alternatives (`a | b`) count when any does.
+    pub fn configures(&self, token: &str) -> bool {
+        token
+            .split('|')
+            .map(|alternative| alternative.trim().to_ascii_lowercase())
+            .filter(|alternative| !alternative.is_empty() && !alternative.contains(' '))
+            .any(|alternative| {
+                self.files.iter().any(|file| {
+                    names_settings_file(&file.path, &alternative)
+                        || (file.path.ends_with(".toml")
+                            && file
+                                .contents
+                                .lines()
+                                .any(|line| opens_tool_table(line, &alternative)))
+                })
+            })
+    }
+
     /// Every occurrence outside comment lines. Used for forbidden tools: a
     /// comment that names a tool ("generates code for eslint") runs nothing.
     pub fn hits(&self, token: &str) -> Vec<Hit> {
@@ -165,6 +187,25 @@ impl ConfigFiles {
             .iter()
             .map(|file| (file.path.as_str(), file.contents.as_str()))
     }
+}
+
+/// Whether `path` is a settings file of `tool`: its name, without a leading
+/// dot, is the tool's name followed by an extension or `rc` (`ruff.toml`,
+/// `.ruff.toml`, `.eslintrc.json`, `eslint.config.js`).
+fn names_settings_file(path: &str, tool: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = name.strip_prefix('.').unwrap_or(name).to_ascii_lowercase();
+    name.strip_prefix(tool)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.') || rest.starts_with("rc"))
+}
+
+/// Whether a TOML line opens the `[tool.<tool>]` table or one of its
+/// subtables.
+fn opens_tool_table(line: &str, tool: &str) -> bool {
+    line.trim_start()
+        .strip_prefix("[tool.")
+        .and_then(|rest| rest.strip_prefix(tool))
+        .is_some_and(|rest| rest.starts_with(']') || rest.starts_with('.'))
 }
 
 /// Manifests whose package metadata describes the project in prose.

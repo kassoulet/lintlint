@@ -4,8 +4,8 @@
 # The corpus surveys the ecosystem as it is, so a Python project that
 # configures no ruff is rated by `python-classic` rather than held to the
 # modern toolchain the built-in configuration makes the default:
-# `python-fast` and `python-rs` (and `python-meson`, which extends
-# `python-fast`) gain `detect_tools = ["ruff"]`, and `python-classic` gains
+# `python-fast` (and `python-meson`, which extends it) gains
+# `detect_tools = ["ruff"]`, and `python-classic` gains
 # `detect_priority = 1`. Likewise a JavaScript project that configures
 # none of biome, oxlint or Vite+ is rated by `node-classic`: `node` gains
 # `detect_tools = ["biome", "oxlint", "vite-plus"]` and `node-classic` gains
@@ -162,41 +162,6 @@ detect_all = ["setup.py"]
 [profiles.python-legacy.checks]
 required_files = ["pyproject.toml"]
 forbidden_files = ["setup.py"]
-
-# ------------------------------------------------------------------------------
-# PROFILE: Python + Rust hybrid (PyO3 / Maturin / WebAssembly)
-# ------------------------------------------------------------------------------
-[profiles.python-rs]
-extends = ["security-base"]
-description = "Modern Python & Rust hybrid project profile"
-detect_all = ["pyproject.toml", "Cargo.toml"]
-detect_tools = ["ruff"]
-
-[profiles.python-rs.checks]
-required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt | rustfmt", "bandit"]
-forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
-forbidden_files = ["setup.py"]
-require_lockfile = true
-forbid_wildcard_deps = true
-check_workspace_deps = true
-
-[profiles.python-rs.ci]
-# The tools this profile enforces in configuration must actually run in CI:
-# the Python side through uv, ruff and ty, the Rust side through cargo, and
-# bandit as the security scanner. `required_tools` only proves they are
-# configured somewhere, not that a workflow runs them.
-required_steps = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
-
-[profiles.python-rs.inheritance]
-required_tools_mode = "extend"
-forbidden_tools_mode = "extend"
-
-[profiles.python-rs.dependencies]
-lockfiles = ["uv.lock", "Cargo.lock"]
-
-[profiles.python-rs.toml_sections]
-"pyproject.toml" = ["tool.ruff", "tool.ty"]
-"Cargo.toml" = ["workspace | package"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: strict supply chain security and SBOM generation

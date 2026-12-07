@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The built-in `python-rs` profile is removed. A project with both
+  `pyproject.toml` and `Cargo.toml` is now rated by a Python profile and by
+  `rust`, whose ladders combine, so a PyO3 project on black + pylint or on
+  mypy gets the classic profile and its path to the modern toolchain
+  instead of being held to uv + ruff + ty. The CI steps `python-rs` required
+  are no longer required by default. Force the old combination with
+  `--profile python-fast,rust`, or define a hybrid profile in
+  `.lintlint.toml` (docs/configuration.md has one).
+- Profiles that share a marker are ranked by a weighted tool fit: a tool
+  whose settings the project holds (`[tool.ruff]`, `ruff.toml`) counts two,
+  a tool it only names counts one, and the best score of required minus
+  forbidden tools wins. ruff and uv, which pin black for docs or vendored
+  code and run mypy-primer in CI, keep `python-fast` instead of falling to
+  `python-classic`, and pydantic, which configures uv and ruff and only
+  tests its mypy plugin, moves from `python-mypy` to `python-fast`.
+  `lintlint profile why` prints each matched profile's tool fit.
+- CodeQL scans the Rust sources and the workflows on every push, pull
+  request and week.
+
 ## [0.3.1] - 2026-12-07
 
 - serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and

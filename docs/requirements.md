@@ -222,21 +222,6 @@ Auto-selected when `pyproject.toml` exists.
 | 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
 | 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `Cargo.lock`, `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` |
 
-## python-rs
-
-Modern Python & Rust hybrid project profile
-
-Auto-selected when `pyproject.toml` and `Cargo.toml` exist.
-
-| Star | Name | What it checks |
-| --- | --- | --- |
-| 1 | `forbidden_files` | None of these paths exists under the project root: `setup.py` |
-| 1 | `forbidden_tools` | None of these tools is named, outside comments, in a scanned manifest, hook configuration or CI file: `black`, `pylint`, `flake8`, `mypy`, `autopep8` |
-| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...); an entry such as `biome | oxlint` is met by any of its tools: `uv`, `ruff`, `ty`, `cargo clippy`, `cargo fmt | rustfmt`, `bandit` |
-| 3 | `check_workspace_deps` | Every member's `Cargo.toml` uses the version from `[workspace.dependencies]`, or inherits it with `workspace = true`. |
-| 3 | `forbid_wildcard_deps` | `Cargo.toml` dependency tables (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.*`, `workspace.dependencies`) and `pyproject.toml` requirements (`project.dependencies`, optional groups, dependency groups, `tool.poetry.dependencies`) use a bounded version. |
-| 3 | `require_lockfile` | A committed lockfile exists at the root or the enclosing workspace root, is not in `.gitignore`, and is named: `uv.lock`, `Cargo.lock` |
-
 ## repo
 
 Git repository root: licence, README, .gitignore and CI

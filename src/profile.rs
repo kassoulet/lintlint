@@ -123,6 +123,28 @@ impl ToolConfiguration {
                 .as_ref()
                 .is_some_and(|files| files.find_code(tool).is_some())
     }
+    /// How strongly the project's own files show `tool` in use: 2 when they
+    /// hold its settings (`[tool.ruff]`, `ruff.toml`), 1 when they only name
+    /// it, 0 when they do not.
+    fn weight_own(&self, tool: &str) -> usize {
+        if self.own.configures(tool) {
+            2
+        } else {
+            usize::from(self.names_own(tool))
+        }
+    }
+
+    /// [`Self::weight_own`], counting the repository's files too.
+    fn weight(&self, tool: &str) -> usize {
+        let repository = self.repository.as_ref().map_or(0, |files| {
+            if files.configures(tool) {
+                2
+            } else {
+                usize::from(files.find_code(tool).is_some())
+            }
+        });
+        self.weight_own(tool).max(repository)
+    }
 }
 
 /// The file `path` names one of `needles` on a line that is not a comment.
@@ -235,33 +257,39 @@ pub fn score(profile: &Profile) -> usize {
         + usize::from(profile.detect_shell_scripts)
 }
 
-/// How well a profile's tools fit the project: how many of its forbidden
-/// tools the project's own configuration names (fewer is better) and how
-/// many of its required tools the project or its repository root names
-/// (more is better). Every scanned manifest, hook configuration and CI file
-/// counts, outside comments, so ruff configured only in
-/// `.pre-commit-config.yaml` (as in requests) still counts; package metadata
-/// (`keywords`, `description`, `classifiers`) is prose and does not.
+/// How well a project's tools fit a profile, as `(net, forbidden)`: `net`
+/// weighs the required tools the project shows against the forbidden ones
+/// (more is better), `forbidden` breaks a tie (fewer is better). A tool
+/// whose settings the project holds (`[tool.ruff]`, `ruff.toml`) weighs 2, a
+/// tool it only names weighs 1: a dependency pin or a CI step that runs a
+/// tool on something else is weaker evidence than its configuration. Every
+/// scanned manifest, hook configuration and CI file counts, outside comments,
+/// so ruff configured only in `.pre-commit-config.yaml` (as in requests)
+/// still counts; package metadata (`keywords`, `description`,
+/// `classifiers`) is prose and does not. Required tools also count when the
+/// enclosing repository shows them; forbidden tools only from the project's
+/// own files.
 ///
 /// Several Python profiles share the same marker, so tool fit is a better
 /// tie-breaker than the profile name: a project that configures black and
-/// pylint should select `python-classic`, not whichever name sorts first, and
-/// one that configures ruff and mypy should not select a profile that forbids
-/// mypy, however many of its other tools it names.
-fn tool_fit(configuration: &ToolConfiguration, profile: &Profile) -> (usize, usize) {
-    let forbidden = profile
+/// pylint selects `python-classic`, one that configures ruff and mypy selects
+/// `python-mypy`, and ruff itself, which formats a vendored tree with black
+/// and runs mypy-primer in CI, still selects `python-fast` for its
+/// `[tool.ruff]`, `[tool.ty]` and `[tool.uv]`.
+fn tool_fit(configuration: &ToolConfiguration, profile: &Profile) -> (isize, usize) {
+    let forbidden: usize = profile
         .checks
         .forbidden_tools
         .iter()
-        .filter(|tool| configuration.names_own(tool))
-        .count();
-    let required = profile
+        .map(|tool| configuration.weight_own(tool))
+        .sum();
+    let required: usize = profile
         .checks
         .required_tools
         .iter()
-        .filter(|tool| configuration.names(tool))
-        .count();
-    (forbidden, required)
+        .map(|tool| configuration.weight(tool))
+        .sum();
+    (required as isize - forbidden as isize, forbidden)
 }
 
 /// Every profile that applies to `root`, most specific first.
@@ -269,8 +297,9 @@ fn tool_fit(configuration: &ToolConfiguration, profile: &Profile) -> (usize, usi
 /// A project can hold several stacks, so profiles that look at different
 /// markers all apply. A profile whose `detect_all` markers are already
 /// covered by a more specific match describes the same stack, so only that
-/// one applies: `pyproject.toml` + `Cargo.toml` is audited once by
-/// `python-rs`, not again by `rust`.
+/// one applies: `pyproject.toml` + `meson.build` is audited once by
+/// `python-meson`, not again by `python-fast`, while `pyproject.toml` +
+/// `Cargo.toml` is audited by a Python profile and by `rust`.
 ///
 /// Equal marker sets prefer the profile whose tools are configured, then the
 /// higher `detect_priority`, then the name, for deterministic output.
@@ -279,7 +308,7 @@ pub fn detect_matches<'a>(
     profiles: &'a BTreeMap<String, Profile>,
 ) -> Vec<(&'a str, &'a Profile)> {
     let configuration = ToolConfiguration::load(root);
-    let mut candidates: Vec<(usize, (usize, usize), &str, &Profile)> = profiles
+    let mut candidates: Vec<(usize, (isize, usize), &str, &Profile)> = profiles
         .iter()
         .filter(|(_, profile)| {
             !profile.detect_all.is_empty()
@@ -301,8 +330,8 @@ pub fn detect_matches<'a>(
         right
             .0
             .cmp(&left.0)
-            .then(left.1.0.cmp(&right.1.0))
-            .then(right.1.1.cmp(&left.1.1))
+            .then(right.1.0.cmp(&left.1.0))
+            .then(left.1.1.cmp(&right.1.1))
             .then(right.3.detect_priority.cmp(&left.3.detect_priority))
             .then(left.2.cmp(right.2))
     });
@@ -420,7 +449,42 @@ fn reasons(root: &Path, profile: &Profile) -> Vec<String> {
             format!("detect_tools [{list}]: none configured")
         });
     }
+    let has_tools =
+        !profile.checks.required_tools.is_empty() || !profile.checks.forbidden_tools.is_empty();
+    if has_tools && matches(root, profile) {
+        reasons.push(fit_reason(&ToolConfiguration::load(root), profile));
+    }
     reasons
+}
+
+/// The tool fit that ranks profiles sharing a marker, with the weight of
+/// every tool that counted: `tool fit: +3 (uv 2, ruff 2; forbidden black 1)`.
+fn fit_reason(configuration: &ToolConfiguration, profile: &Profile) -> String {
+    let weighed = |tools: &[String], weight: &dyn Fn(&str) -> usize| -> Vec<String> {
+        tools
+            .iter()
+            .filter_map(|tool| {
+                let weight = weight(tool);
+                (weight > 0).then(|| format!("{tool} {weight}"))
+            })
+            .collect()
+    };
+    let required = weighed(&profile.checks.required_tools, &|tool| {
+        configuration.weight(tool)
+    });
+    let forbidden = weighed(&profile.checks.forbidden_tools, &|tool| {
+        configuration.weight_own(tool)
+    });
+    let (net, _) = tool_fit(configuration, profile);
+    let mut detail = if required.is_empty() {
+        "no required tool".to_string()
+    } else {
+        required.join(", ")
+    };
+    if !forbidden.is_empty() {
+        detail.push_str(&format!("; forbidden {}", forbidden.join(", ")));
+    }
+    format!("tool fit: {net:+} ({detail})")
 }
 
 /// `outer` requires every marker `inner` requires, so both describe the same

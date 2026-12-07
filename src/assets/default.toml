@@ -150,40 +150,6 @@ required_files = ["pyproject.toml"]
 forbidden_files = ["setup.py"]
 
 # ------------------------------------------------------------------------------
-# PROFILE: Python + Rust hybrid (PyO3 / Maturin / WebAssembly)
-# ------------------------------------------------------------------------------
-[profiles.python-rs]
-extends = ["security-base"]
-description = "Modern Python & Rust hybrid project profile"
-detect_all = ["pyproject.toml", "Cargo.toml"]
-
-[profiles.python-rs.checks]
-required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt | rustfmt", "bandit"]
-forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
-forbidden_files = ["setup.py"]
-require_lockfile = true
-forbid_wildcard_deps = true
-check_workspace_deps = true
-
-[profiles.python-rs.ci]
-# The tools this profile enforces in configuration must actually run in CI:
-# the Python side through uv, ruff and ty, the Rust side through cargo, and
-# bandit as the security scanner. `required_tools` only proves they are
-# configured somewhere, not that a workflow runs them.
-required_steps = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
-
-[profiles.python-rs.inheritance]
-required_tools_mode = "extend"
-forbidden_tools_mode = "extend"
-
-[profiles.python-rs.dependencies]
-lockfiles = ["uv.lock", "Cargo.lock"]
-
-[profiles.python-rs.toml_sections]
-"pyproject.toml" = ["tool.ruff", "tool.ty"]
-"Cargo.toml" = ["workspace | package"]
-
-# ------------------------------------------------------------------------------
 # PROFILE: strict supply chain security and SBOM generation
 # ------------------------------------------------------------------------------
 [profiles.supply-chain]

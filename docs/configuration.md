@@ -43,7 +43,6 @@ this off for the whole scan.
 | `python-classic` | black + pylint, with any package manager's lockfile |
 | `python-mypy` | mypy, with any formatter and package manager |
 | `python-legacy` | `setup.py`-only projects, pointed at `pyproject.toml` |
-| `python-rs` | Python and Rust hybrid projects (PyO3, maturin) |
 | `python-meson` | Python packages whose extensions build with meson-python |
 | `node` | JavaScript and TypeScript linted with biome, oxlint or Vite+; the default JavaScript profile |
 | `node-classic` | JavaScript and TypeScript linted with eslint + prettier |
@@ -80,8 +79,8 @@ A profile has detection rules, checks, and optional tables for CI,
 dependencies, TOML content, star levels and fixes:
 
 ```toml
-[profiles.python-rs]
-description = "Python and Rust hybrid project"
+[profiles.maturin]
+description = "Python extension built in Rust with maturin"
 extends = ["security-base"]                      # inherit other profiles' rules
 detect_all = ["pyproject.toml", "Cargo.toml"]    # every marker must exist
 detect_any = []                                  # at least one must exist
@@ -89,7 +88,7 @@ detect_any = []                                  # at least one must exist
 # detect_priority = 1                            # wins a tie with same-marker profiles
 # detect_tools = ["ruff"]                        # only when one of these tools is configured
 
-[profiles.python-rs.checks]
+[profiles.maturin.checks]
 require_git = true
 require_ci = true
 required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt | rustfmt"]
@@ -102,18 +101,18 @@ require_sha_pins = true
 check_ci_hook_parity = true
 check_toolchain_consistency = true
 
-[profiles.python-rs.dependencies]
+[profiles.maturin.dependencies]
 lockfiles = ["uv.lock", "Cargo.lock"]
 advisory_tools = ["cargo audit", "cargo deny"]   # each must run in CI or hooks
 
-[profiles.python-rs.toml_sections]
+[profiles.maturin.toml_sections]
 "pyproject.toml" = ["tool.ruff", "tool.ty"]
 "Cargo.toml" = ["workspace | package"]           # `|` separates alternatives
 
-[profiles.python-rs.toml_values]
+[profiles.maturin.toml_values]
 "pyproject.toml" = { "build-system.build-backend" = "maturin" }
 
-[profiles.python-rs.ci]
+[profiles.maturin.ci]
 required_workflow_triggers = ["push", "pull_request"]
 required_steps = ["ruff check", "cargo clippy"]
 require_permissions = true               # least-privilege `permissions` block
@@ -248,15 +247,21 @@ When profiles overlap, lintlint picks in a fixed order:
    `detect_any` marker, `detect_content` rule and `detect_shell_scripts`
    flag weighs one. A profile whose `detect_all` markers are covered by a
    more specific match describes the same stack and is dropped, so
-   `pyproject.toml` plus `Cargo.toml` is one `python-rs` project, not also a
-   `rust` one.
-2. **Tool fit.** Between profiles with the same markers, the one whose
-   forbidden tools the project names least wins, then the one whose required
-   tools it names most. A project on black + pylint therefore gets
-   `python-classic`, and one on ruff + mypy gets `python-mypy` rather than
-   the profile that forbids mypy. Package metadata (`keywords`,
-   `description`, `classifiers`), comments and workflow step names never
-   count as configuring a tool.
+   `pyproject.toml` plus `meson.build` is one `python-meson` project, not
+   also a `python-fast` one. Profiles with different markers all apply:
+   `pyproject.toml` plus `Cargo.toml` is rated by a Python profile and by
+   `rust`, and their ladders combine.
+2. **Tool fit.** Between profiles with the same markers, each tool counts
+   two when the project holds its settings (a `[tool.ruff]` table, a
+   `ruff.toml` or `.eslintrc.json`) and one when it only names it (a
+   dependency pin, a hook, a CI step). The profile with the highest score,
+   its required tools minus its forbidden ones, wins; a tie goes to the one
+   with fewer forbidden tools. A project on black + pylint therefore gets
+   `python-classic`, one on ruff + mypy gets `python-mypy` rather than the
+   profile that forbids mypy, and one that configures ruff, ty and uv keeps
+   `python-fast` even if black formats a vendored tree. Package metadata
+   (`keywords`, `description`, `classifiers`), comments and workflow step
+   names never count. `lintlint profile why` prints each profile's score.
 3. **Priority**, `detect_priority`, which makes `python-fast` and `node` the
    defaults for a project that configures no linter.
 4. **Name**, so a scan is deterministic.
@@ -304,7 +309,7 @@ never changes the rating. The JSON report carries it as `modernize`.
 Tables merge key by key; for lists, `[profiles.<name>.inheritance]` decides:
 
 ```toml
-[profiles.python-rs.inheritance]
+[profiles.maturin.inheritance]
 required_tools_mode = "extend"      # append to the inherited list
 forbidden_tools_mode = "extend"
 required_files_mode = "replace"     # the default: a non-empty list replaces
@@ -321,13 +326,13 @@ redundant markers, unsafe paths and an undefined `default_profile`.
 `--fix` only does what a profile allows:
 
 ```toml
-[profiles.python-rs.remediation]
+[profiles.maturin.remediation]
 allow_hook_install = true               # write a shim for a missing hook
 allow_gitignore_append = true           # append missing ignore entries
 gitignore_entries = [".venv/", "target/", "__pycache__/"]
 allow_templates = true                  # create missing files
 
-[profiles.python-rs.remediation.templates]
+[profiles.maturin.remediation.templates]
 "CONTRIBUTING.md" = "# Contributing\n"
 ```
 

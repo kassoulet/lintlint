@@ -199,8 +199,7 @@ against `repo`, which owns the repository-level files.
 | --- | --- | --- |
 | Python | `python-fast`: uv + ruff + ty | `python-classic`: black + pylint, `python-mypy`: mypy, any package manager |
 | JavaScript / TypeScript | `node`: biome, oxlint or Vite+ | `node-classic`: eslint + prettier |
-| Rust | `rust`: `cargo fmt` + clippy | |
-| Python + Rust | `python-rs` | |
+| Rust | `rust`: `cargo fmt` + clippy (a Python + Rust project gets both stacks' profiles) | |
 | Go | `go`: golangci-lint | |
 | Meson | `meson-cpp`, `meson-rs`, `python-meson` | |
 | Others | `cmake-cpp`, `jvm`, `kotlin`, `ruby`, `shell` | |

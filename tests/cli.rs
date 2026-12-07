@@ -3242,44 +3242,6 @@ detect_all = ["package.json"]
 }
 
 #[test]
-fn python_rs_requires_its_tools_in_ci() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join(".git")).unwrap();
-    fs::create_dir_all(dir.path().join(".github/workflows")).unwrap();
-    write(
-        &dir.path().join("pyproject.toml"),
-        "[project]\nname = \"demo\"\n",
-    );
-    write(
-        &dir.path().join("Cargo.toml"),
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
-    );
-    write(
-        &dir.path().join(".github/workflows/ci.yml"),
-        "name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv sync\n",
-    );
-
-    let output = run(
-        &["scan", ".", "--format", "json", "--profile", "python-rs"],
-        dir.path(),
-    );
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let missing: Vec<&str> = report["projects"][0]["violations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|violation| violation["check"] == "ci_steps")
-        .filter_map(|violation| violation["message"].as_str())
-        .collect();
-    for step in ["ruff", "ty", "cargo clippy", "cargo fmt", "bandit"] {
-        assert!(
-            missing.iter().any(|message| message.contains(step)),
-            "missing CI step {step}: {report}"
-        );
-    }
-}
-
-#[test]
 fn builtin_profiles_split_hybrid_and_single_stack_projects() {
     let dir = tempfile::tempdir().unwrap();
     let hybrid = dir.path().join("hybrid");
@@ -3311,7 +3273,11 @@ fn builtin_profiles_split_hybrid_and_single_stack_projects() {
             .and_then(|project| project["profile"].as_str())
             .map(str::to_string)
     };
-    assert_eq!(profile_of("/hybrid").as_deref(), Some("python-rs"));
+    // A Python and Rust hybrid is audited by both stacks' profiles.
+    let hybrid = profile_of("/hybrid").unwrap();
+    let mut stacks: Vec<&str> = hybrid.split(", ").collect();
+    stacks.sort_unstable();
+    assert_eq!(stacks, ["python-fast", "rust"], "{report}");
     // The modern toolchain is the default Python profile.
     assert_eq!(profile_of("/py").as_deref(), Some("python-fast"));
     assert_eq!(profile_of("/rust").as_deref(), Some("rust"));
@@ -4769,5 +4735,35 @@ fn builtin_javascript_profile_is_selected_from_its_tools() {
         } else {
             assert!(project["modernize"].is_null(), "{report}");
         }
+    }
+}
+
+#[test]
+fn builtin_python_profile_weighs_configured_tools_over_mentions() {
+    // ruff's own repository: the modern tools are configured, black formats
+    // a vendored tree and mypy runs in CI against other projects.
+    let modern_with_strays = "[project]\nname = \"demo\"\n\n[dependency-groups]\nformat = [\"black>=24\"]\n\n[tool.uv]\n\n[tool.ruff]\nline-length = 88\n\n[tool.ty.src]\n\n[tool.black]\nforce-exclude = \"vendor\"\n";
+    let ci = "jobs:\n  primer:\n    steps:\n      - run: uvx mypy-primer --type-checker mypy\n";
+    // The classic toolchain, with ruff only pinned as a dependency.
+    let classic = "[project]\nname = \"demo\"\n\n[dependency-groups]\ndev = [\"black\", \"pylint\", \"ruff\"]\n\n[tool.black]\n\n[tool.pylint]\n";
+    // ruff formats and lints, mypy type-checks.
+    let ruff_and_mypy =
+        "[project]\nname = \"demo\"\n\n[tool.uv]\n\n[tool.ruff]\n\n[tool.mypy]\nstrict = true\n";
+    for (expected, pyproject, workflow) in [
+        ("python-fast", modern_with_strays, Some(ci)),
+        ("python-classic", classic, None),
+        ("python-mypy", ruff_and_mypy, None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        write(&dir.path().join("pyproject.toml"), pyproject);
+        if let Some(workflow) = workflow {
+            write(&dir.path().join(".github/workflows/ci.yml"), workflow);
+        }
+        let output = run(&["scan", ".", "--format", "json"], dir.path());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            report["projects"][0]["profile"], expected,
+            "{pyproject}: {report}"
+        );
     }
 }

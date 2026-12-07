@@ -32,7 +32,7 @@ lintlint scan                                   # the current directory
 lintlint scan ~/src                             # every project below a folder
 lintlint scan ~/src/api ~/src/web               # several folders, one report
 lintlint scan packages/api --max-depth 0        # one monorepo package alone
-lintlint scan ~/src --profile python-rs         # force a profile
+lintlint scan ~/src --profile python-fast,rust  # force profiles
 ```
 
 A scan walks each target, discovers the projects below it and rates each
