@@ -7,8 +7,8 @@
 # `python-fast` and `python-rs` (and `python-meson`, which extends
 # `python-fast`) gain `detect_tools = ["ruff"]`, and `python-classic` gains
 # `detect_priority = 1`. Likewise a JavaScript project that configures
-# neither biome nor oxlint is rated by `node-classic`: `node` gains
-# `detect_tools = ["biome", "oxlint"]` and `node-classic` gains
+# none of biome, oxlint or Vite+ is rated by `node-classic`: `node` gains
+# `detect_tools = ["biome", "oxlint", "vite-plus"]` and `node-classic` gains
 # `detect_priority = 1`. Everything else is the built-in configuration.
 
 # lintlint built-in configuration.
@@ -173,7 +173,7 @@ detect_all = ["pyproject.toml", "Cargo.toml"]
 detect_tools = ["ruff"]
 
 [profiles.python-rs.checks]
-required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
+required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt | rustfmt", "bandit"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
@@ -375,7 +375,7 @@ description = "Hybrid Meson and Rust workspace (e.g. GStreamer plugins, Cargo su
 detect_all = ["meson.build", "Cargo.toml"]
 
 [profiles.meson-rs.checks]
-required_tools = ["meson", "ninja", "cargo", "cargo clippy", "cargo fmt", "gitleaks"]
+required_tools = ["meson", "ninja", "cargo", "cargo clippy", "cargo fmt | rustfmt", "gitleaks"]
 forbidden_tools = ["cmake"]
 
 # ------------------------------------------------------------------------------
@@ -406,7 +406,7 @@ description = "Rust crate or workspace using cargo fmt + clippy"
 detect_all = ["Cargo.toml"]
 
 [profiles.rust.checks]
-required_tools = ["cargo fmt", "cargo clippy"]
+required_tools = ["cargo fmt | rustfmt", "cargo clippy"]
 require_lockfile = true
 forbid_wildcard_deps = true
 check_workspace_deps = true
@@ -424,12 +424,13 @@ detect_all = ["package.json"]
 # rates projects against the Rust-based toolchain, so a project still on
 # eslint + prettier sees what moving to biome or oxlint asks of it. A project
 # that configures eslint or prettier selects `node-classic` instead.
-detect_tools = ["biome", "oxlint"]
+detect_tools = ["biome", "oxlint", "vite-plus"]
 
 # The lockfile is whichever the package manager writes: npm, pnpm, Yarn or
-# Bun. biome formats and lints; oxlint lints, next to oxfmt or biome.
+# Bun. biome formats and lints; oxlint lints, next to oxfmt or biome; Vite+
+# (`vite-plus`) runs oxlint and oxfmt as `vp lint` and `vp fmt`.
 [profiles.node.checks]
-required_tools = ["biome | oxlint"]
+required_tools = ["biome | oxlint | vite-plus"]
 forbidden_tools = ["eslint", "prettier", "tslint"]
 require_lockfile = true
 forbid_wildcard_deps = true

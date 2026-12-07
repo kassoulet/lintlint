@@ -158,7 +158,7 @@ description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]
 
 [profiles.python-rs.checks]
-required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt", "bandit"]
+required_tools = ["uv", "ruff", "ty", "cargo clippy", "cargo fmt | rustfmt", "bandit"]
 forbidden_tools = ["black", "pylint", "flake8", "mypy", "autopep8"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
@@ -360,7 +360,7 @@ description = "Hybrid Meson and Rust workspace (e.g. GStreamer plugins, Cargo su
 detect_all = ["meson.build", "Cargo.toml"]
 
 [profiles.meson-rs.checks]
-required_tools = ["meson", "ninja", "cargo", "cargo clippy", "cargo fmt", "gitleaks"]
+required_tools = ["meson", "ninja", "cargo", "cargo clippy", "cargo fmt | rustfmt", "gitleaks"]
 forbidden_tools = ["cmake"]
 
 # ------------------------------------------------------------------------------
@@ -391,7 +391,7 @@ description = "Rust crate or workspace using cargo fmt + clippy"
 detect_all = ["Cargo.toml"]
 
 [profiles.rust.checks]
-required_tools = ["cargo fmt", "cargo clippy"]
+required_tools = ["cargo fmt | rustfmt", "cargo clippy"]
 require_lockfile = true
 forbid_wildcard_deps = true
 check_workspace_deps = true
@@ -412,9 +412,10 @@ detect_all = ["package.json"]
 detect_priority = 1
 
 # The lockfile is whichever the package manager writes: npm, pnpm, Yarn or
-# Bun. biome formats and lints; oxlint lints, next to oxfmt or biome.
+# Bun. biome formats and lints; oxlint lints, next to oxfmt or biome; Vite+
+# (`vite-plus`) runs oxlint and oxfmt as `vp lint` and `vp fmt`.
 [profiles.node.checks]
-required_tools = ["biome | oxlint"]
+required_tools = ["biome | oxlint | vite-plus"]
 forbidden_tools = ["eslint", "prettier", "tslint"]
 require_lockfile = true
 forbid_wildcard_deps = true

@@ -14,6 +14,9 @@ const STRAY_NAMES: &[&str] = &[".DS_Store", "Thumbs.db", ".directory"];
 const VENDOR_ARTEFACTS: &[&str] = &["Cargo.toml.orig"];
 const STRAY_SUFFIXES: &[&str] = &[".pyc", ".pyo", ".orig", ".rej", ".swp", ".swo", ".tmp"];
 const MAX_STRAYS: usize = 20;
+/// The names a Meson build directory usually has; ignoring one is enough.
+/// meson-python builds in `.mesonpy`.
+const MESON_BUILD_DIRS: &[&str] = &["build", "builddir", "_build", ".mesonpy"];
 
 /// `.gitignore` entries the detected stacks need, as warnings.
 pub fn ignore_violations(
@@ -55,34 +58,36 @@ pub fn ignore_violations(
             "node dependencies",
         ));
     }
-    if root.join("meson.build").is_file() {
-        expected.push(("builddir/x", "builddir", "meson build directory"));
-        expected.push(("_build/x", "_build", "meson build directory"));
-        expected.push((
-            ".meson-subprojects/x",
-            ".meson-subprojects",
-            "meson subproject metadata",
-        ));
+    // Meson builds out of tree in a directory the developer names, so any of
+    // the usual names will do; it is checked on its own below.
+    let meson = root.join("meson.build").is_file();
+    if meson && root.join("subprojects").is_dir() {
         expected.push((
             "subprojects/packagecache/x",
             "subprojects/packagecache",
             "meson subproject cache",
         ));
-        // A Meson project that is also a Python package ships wheels.
-        if root.join("pyproject.toml").is_file() {
-            expected.push(("x.wheel", "*.wheel", "python wheel"));
-            expected.push(("dist/x", "dist", "python distribution output"));
-            expected.push(("build/x", "build", "python build output"));
-            expected.push((
-                "x.egg-info/PKG-INFO",
-                "*.egg-info",
-                "python package metadata",
-            ));
-        }
+    }
+    // A Meson project that is also a Python package writes its wheels and
+    // sdists to `dist`.
+    if meson && root.join("pyproject.toml").is_file() {
+        expected.push(("dist/x", "dist", "python distribution output"));
     }
 
     match gitignore_matcher(root) {
         Some(matcher) => {
+            if meson
+                && !MESON_BUILD_DIRS.iter().any(|dir| {
+                    let sample = format!("{dir}/x");
+                    ignored_by(&matcher, &sample) || inherited_ignores(&inherited, &sample)
+                })
+            {
+                violations.push(Violation::new(
+                    "hygiene",
+                    Severity::Warn,
+                    ".gitignore is missing a meson build directory entry (build, builddir, _build or .mesonpy)",
+                ));
+            }
             for (sample, entry, reason) in expected {
                 if ignored_by(&matcher, sample) || inherited_ignores(&inherited, sample) {
                     continue;

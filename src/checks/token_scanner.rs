@@ -317,6 +317,7 @@ const ACTION_TOKENS: &[(&str, &[&str])] = &[
     ("anchore/sbom-action", &["syft"]),
     ("ossf/scorecard-action", &["scorecard"]),
     ("fsfe/reuse-action", &["reuse"]),
+    ("golangci/golangci-lint-action", &["golangci-lint"]),
 ];
 
 /// Whether an action reference runs `step`. `aquasecurity/trivy-action` cannot

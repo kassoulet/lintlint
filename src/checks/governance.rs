@@ -40,6 +40,13 @@ const LICENSE_TEXTS: &[(&str, &[&str])] = &[
     ("MPL-2.0", &["mozilla public license", "version 2.0"]),
     ("EPL-2.0", &["eclipse public license"]),
     ("MIT", &["permission is hereby granted, free of charge"]),
+    // MIT-Modern-Variant, HarfBuzz's license.
+    (
+        "MIT",
+        &[
+            "permission is hereby granted, without written agreement and without license or royalty fees",
+        ],
+    ),
     (
         "ISC",
         &["permission to use, copy, modify, and/or distribute this software"],

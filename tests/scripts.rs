@@ -350,8 +350,8 @@ const CORPUS_CONFIG_HEADER: &str = "\
 # `python-fast` and `python-rs` (and `python-meson`, which extends
 # `python-fast`) gain `detect_tools = [\"ruff\"]`, and `python-classic` gains
 # `detect_priority = 1`. Likewise a JavaScript project that configures
-# neither biome nor oxlint is rated by `node-classic`: `node` gains
-# `detect_tools = [\"biome\", \"oxlint\"]` and `node-classic` gains
+# none of biome, oxlint or Vite+ is rated by `node-classic`: `node` gains
+# `detect_tools = [\"biome\", \"oxlint\", \"vite-plus\"]` and `node-classic` gains
 # `detect_priority = 1`. Everything else is the built-in configuration.
 
 ";
@@ -403,7 +403,7 @@ fn corpus_config(builtin: &str) -> String {
     classic_by_default(
         &mut lines,
         "node",
-        "[\"biome\", \"oxlint\"]",
+        "[\"biome\", \"oxlint\", \"vite-plus\"]",
         "node-classic",
     );
 

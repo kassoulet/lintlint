@@ -113,6 +113,24 @@ python|requests|https://github.com/psf/requests.git
 web|express|https://github.com/expressjs/express.git
 c|curl|https://github.com/curl/curl.git
 
+python|flask|https://github.com/pallets/flask.git
+python|httpx|https://github.com/encode/httpx.git
+python|pydantic|https://github.com/pydantic/pydantic.git
+rust|tokio|https://github.com/tokio-rs/tokio.git
+web|vite|https://github.com/vitejs/vite.git
+web|hono|https://github.com/honojs/hono.git
+go|cobra|https://github.com/spf13/cobra.git
+go|fzf|https://github.com/junegunn/fzf.git
+go|prometheus|https://github.com/prometheus/prometheus.git
+jvm|okhttp|https://github.com/square/okhttp.git
+jvm|spring-petclinic|https://github.com/spring-projects/spring-petclinic.git
+jvm|guava|https://github.com/google/guava.git
+meson|harfbuzz|https://github.com/harfbuzz/harfbuzz.git
+meson|libvips|https://github.com/libvips/libvips.git
+meson|meson-python|https://github.com/mesonbuild/meson-python.git
+ruby|rubocop|https://github.com/rubocop/rubocop.git
+ruby|sinatra|https://github.com/sinatra/sinatra.git
+
 # Supply-chain references, so the top levels are shown to be reachable
 security|cosign|https://github.com/sigstore/cosign.git
 security|scorecard|https://github.com/ossf/scorecard.git

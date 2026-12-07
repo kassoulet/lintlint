@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The corpus gains 17 projects: Flask, httpx, pydantic, tokio, Vite, Hono,
+  cobra, fzf, Prometheus, OkHttp, Spring PetClinic, Guava, HarfBuzz,
+  libvips, meson-python, RuboCop and Sinatra, so Go, the JVM, Meson and
+  Ruby are calibrated on real projects too.
+- The rust profiles accept `rustfmt` for `cargo fmt` (tokio runs
+  `rustfmt --check`), `golangci/golangci-lint-action` counts as
+  golangci-lint, `node` accepts Vite+ (`vite-plus`), which runs oxlint and
+  oxfmt, and the MIT-Modern-Variant text (HarfBuzz) is recognised as MIT.
+- A Meson project's `.gitignore` needs one build directory among `build`,
+  `builddir`, `_build` and `.mesonpy`, not all of them, and
+  `subprojects/packagecache` only when it has a `subprojects` directory. A
+  meson-python package needs `dist`; the wrong `*.wheel` (wheels are
+  `.whl`, written to `dist`) and the setuptools-only `*.egg-info` and
+  `.meson-subprojects` entries are dropped.
 - JavaScript gets the modern/classic split Python has. `node` asks for
   biome or oxlint and forbids eslint, prettier and tslint, and stays the
   default JavaScript match; the new `node-classic` asks for eslint +

@@ -5,7 +5,7 @@ builddir/
 _build/
 .meson-subprojects/
 subprojects/packagecache/
-*.wheel
+*.whl
 dist/
 build/
 *.egg-info/
