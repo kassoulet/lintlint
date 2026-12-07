@@ -44,6 +44,21 @@ const LICENSE_TEXTS: &[(&str, &[&str])] = &[
         "ISC",
         &["permission to use, copy, modify, and/or distribute this software"],
     ),
+    // The curl license is the original ISC grant plus the MIT/X11 clause
+    // about the copyright holders' names, so it is matched before that grant.
+    (
+        "curl",
+        &[
+            "permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted",
+            "except as contained in this notice, the name of a copyright holder",
+        ],
+    ),
+    (
+        "ISC",
+        &[
+            "permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted",
+        ],
+    ),
     (
         "BSD",
         &["redistribution and use in source and binary forms"],
@@ -159,6 +174,92 @@ fn has_recognized_license_text(contents: &str) -> bool {
     recognized_license(contents).is_some()
 }
 
+/// Common license names a manifest writes in place of an SPDX id, after
+/// [`license_name_key`] folds them: `Apache License 2.0`, `Apache 2.0` and
+/// `Apache License, Version 2.0` all name `Apache-2.0`.
+const LICENSE_NAMES: &[(&str, &str)] = &[
+    ("apache 2.0", "Apache-2.0"),
+    ("apache 2", "Apache-2.0"),
+    ("apache2", "Apache-2.0"),
+    ("mit", "MIT"),
+    ("expat", "MIT"),
+    ("isc", "ISC"),
+    ("bsd", "BSD-3-Clause"),
+    ("bsd 3 clause", "BSD-3-Clause"),
+    ("bsd 3-clause", "BSD-3-Clause"),
+    ("new bsd", "BSD-3-Clause"),
+    ("bsd 2 clause", "BSD-2-Clause"),
+    ("bsd 2-clause", "BSD-2-Clause"),
+    ("simplified bsd", "BSD-2-Clause"),
+    ("mozilla public 2.0", "MPL-2.0"),
+    ("mpl 2.0", "MPL-2.0"),
+    ("gnu general public v3", "GPL-3.0"),
+    ("gnu general public v3 or later", "GPL-3.0-or-later"),
+    ("gpl v3", "GPL-3.0"),
+    ("gplv3", "GPL-3.0"),
+    ("gnu general public v2", "GPL-2.0"),
+    ("gpl v2", "GPL-2.0"),
+    ("gplv2", "GPL-2.0"),
+    ("gnu lesser general public v3", "LGPL-3.0"),
+    ("lgpl v3", "LGPL-3.0"),
+    ("lgplv3", "LGPL-3.0"),
+    ("gnu affero general public v3", "AGPL-3.0"),
+    ("agpl v3", "AGPL-3.0"),
+    ("agplv3", "AGPL-3.0"),
+    ("boost software 1.0", "BSL-1.0"),
+    ("the unlicense", "Unlicense"),
+    ("unlicense", "Unlicense"),
+];
+
+/// A license name folded for [`LICENSE_NAMES`]: lowercase, the words
+/// `license`, `licence` and `version` dropped, a `v` glued to its number and
+/// punctuation other than `.` and `-` turned into spaces.
+fn license_name_key(name: &str) -> String {
+    let cleaned: String = name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '.' | '-') {
+                character
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    let words: Vec<&str> = cleaned
+        .split_whitespace()
+        .filter(|word| !matches!(*word, "license" | "licence" | "licensed" | "version"))
+        .collect();
+    let mut key: Vec<String> = Vec::new();
+    for word in words {
+        // The GNU licenses spell their version `v3`, `v3.0` or `version 3`,
+        // which all fold to `v3`; other licenses keep their number as is.
+        let gnu = key
+            .last()
+            .is_some_and(|last| matches!(last.as_str(), "public" | "gpl" | "lgpl" | "agpl"));
+        let number = word.strip_prefix('v').unwrap_or(word);
+        if number.starts_with(|digit: char| digit.is_ascii_digit())
+            && (gnu || number.len() < word.len())
+        {
+            key.push(format!("v{}", number.trim_end_matches(".0")));
+        } else {
+            key.push(word.to_string());
+        }
+    }
+    key.join(" ")
+}
+
+/// The license ids a manifest's license field declares: a known license name
+/// such as `Apache License 2.0` is read as its SPDX id, and anything else as
+/// an SPDX expression.
+fn declared_ids(field: &str) -> Vec<String> {
+    let key = license_name_key(field);
+    match LICENSE_NAMES.iter().find(|(name, _)| *name == key) {
+        Some((_, id)) => vec![(*id).to_string()],
+        None => split_licenses(field),
+    }
+}
+
 /// The license ids a manifest declares, split from an SPDX expression such as
 /// `MIT OR Apache-2.0` or the older `MIT/Apache-2.0`. The exception after
 /// `WITH` is not a license id, so it is dropped.
@@ -221,7 +322,7 @@ fn declared_licenses(root: &Path) -> Vec<String> {
                     .as_str()
                     .or_else(|| license.get("text").and_then(|text| text.as_str()));
                 if let Some(text) = text {
-                    declared.extend(split_licenses(text));
+                    declared.extend(declared_ids(text));
                 }
                 // `license = { file = "LICENSE" }` names the id through the
                 // text of the file it points at, so the file is read rather
@@ -259,7 +360,7 @@ fn declared_licenses(root: &Path) -> Vec<String> {
                     .as_str()
                     .or_else(|| license.get("type").and_then(|kind| kind.as_str()));
                 if let Some(id) = id {
-                    declared.extend(split_licenses(id));
+                    declared.extend(declared_ids(id));
                 }
             }
         }
@@ -942,7 +1043,8 @@ pub fn check_scorecard_ci(root: &Path, profile: &Profile) -> Vec<Violation> {
 #[cfg(test)]
 mod tests {
     use super::{
-        check_license_compliance, check_openssf_badge, check_scorecard_ci, split_licenses,
+        check_license_compliance, check_openssf_badge, check_scorecard_ci, declared_ids,
+        recognized_license, split_licenses,
     };
     use crate::config::Profile;
     use crate::report::Severity;
@@ -958,6 +1060,35 @@ mod tests {
         let mut profile = Profile::default();
         profile.checks.required_files = vec!["CONTRIBUTING.md".to_string()];
         profile
+    }
+
+    #[test]
+    fn license_names_read_as_their_spdx_ids() {
+        for (name, id) in [
+            ("Apache License 2.0", "Apache-2.0"),
+            ("Apache License, Version 2.0", "Apache-2.0"),
+            ("Apache 2.0", "Apache-2.0"),
+            ("MIT License", "MIT"),
+            ("BSD 3-Clause", "BSD-3-Clause"),
+            ("GNU General Public License v3.0", "GPL-3.0"),
+            ("GNU General Public License version 3", "GPL-3.0"),
+            ("GPLv3", "GPL-3.0"),
+            ("The Unlicense", "Unlicense"),
+        ] {
+            assert_eq!(declared_ids(name), vec![id.to_string()], "{name}");
+        }
+        // An SPDX expression is still split into its ids.
+        assert_eq!(declared_ids("MIT OR Apache-2.0"), vec!["MIT", "Apache-2.0"]);
+        assert_eq!(declared_ids("GPL-3.0-only"), vec!["GPL-3.0-only"]);
+    }
+
+    #[test]
+    fn the_curl_license_is_recognised() {
+        let curl = "Permission to use, copy, modify, and distribute this software for any purpose\nwith or without fee is hereby granted, provided that the above copyright\nnotice and this permission notice appear in all copies.\n\nExcept as contained in this notice, the name of a copyright holder shall not\nbe used in advertising.";
+        assert_eq!(recognized_license(curl), Some("curl"));
+        // The original ISC grant, without the names clause, is ISC.
+        let isc = "Permission to use, copy, modify, and distribute this software for any purpose\nwith or without fee is hereby granted.";
+        assert_eq!(recognized_license(isc), Some("ISC"));
     }
 
     #[test]

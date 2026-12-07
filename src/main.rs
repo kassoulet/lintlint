@@ -193,7 +193,7 @@ fn run_scan(args: ScanArgs) -> Result<u8> {
 
     let stdout = std::io::stdout();
     let mut handle = stdout.lock();
-    reporter::write(&report, args.format, &mut handle)?;
+    reporter::write(&report, args.format, args.verbose, &mut handle)?;
     handle.flush()?;
     drop(handle);
 
@@ -1042,28 +1042,31 @@ fn merge_reports(mut reports: Vec<ProjectReport>, profiles: &[String]) -> Projec
     merged
         .checks
         .sort_by(|left, right| left.check.cmp(&right.check));
-    merged.checks.dedup_by(|left, right| {
-        if left.check != right.check {
+    // `dedup_by` hands the element it drops first and the one it keeps
+    // second, so everything is merged into the kept one.
+    merged.checks.dedup_by(|dropped, kept| {
+        if dropped.check != kept.check {
             return false;
         }
-        left.findings = left.findings.max(right.findings);
-        left.severity = left.severity.max(right.severity);
+        kept.findings = kept.findings.max(dropped.findings);
+        kept.severity = kept.severity.max(dropped.severity);
         // The same ladder blocker is listed by every profile, so its detail
         // list is the union of the profiles, deduped like the blockers.
-        for detail in std::mem::take(&mut right.details) {
-            if !left.details.contains(&detail) {
-                left.details.push(detail);
+        for detail in std::mem::take(&mut dropped.details) {
+            if !kept.details.contains(&detail) {
+                kept.details.push(detail);
             }
         }
-        if let Some(name) = right.profile.as_deref() {
-            let mut names: std::collections::BTreeSet<&str> = left
+        if let Some(name) = dropped.profile.as_deref() {
+            let mut names: std::collections::BTreeSet<&str> = kept
                 .profile
                 .as_deref()
                 .map(|names| names.split(", ").collect())
                 .unwrap_or_default();
             names.insert(name);
-            left.profile = Some(names.into_iter().collect::<Vec<_>>().join(", "));
+            kept.profile = Some(names.into_iter().collect::<Vec<_>>().join(", "));
         }
+        kept.level = kept.level.or(dropped.level);
         true
     });
 

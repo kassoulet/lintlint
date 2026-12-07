@@ -4693,3 +4693,37 @@ required_files = ["LICENSE"]
     assert!(html.contains("2 of 2 stars (Wired)"), "{html}");
     assert!(html.contains("★★☆☆☆"), "{html}");
 }
+
+#[test]
+fn a_check_shared_by_two_profiles_keeps_its_findings_once_merged() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    write(&dir.path().join(".git/config"), "");
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n\n[tool.ruff]\n",
+    );
+    write(&dir.path().join("LICENSE"), "All rights reserved.\n");
+
+    let output = run(&["scan", ".", "--format", "json"], dir.path());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["profile"], "python-fast, repo", "{report}");
+    let license = project["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["check"] == "license compliance")
+        .unwrap_or_else(|| panic!("no license check: {report}"));
+    // Both profiles run the check: the merged outcome keeps the finding and
+    // names both, so it still caps the rating at Base.
+    assert_eq!(license["profile"], "python-fast, repo", "{license}");
+    assert_eq!(license["findings"], 1, "{license}");
+    assert!(
+        license["details"][0]
+            .as_str()
+            .is_some_and(|detail| detail.contains("not recognised")),
+        "{license}"
+    );
+    assert_eq!(project["stars"]["achieved"], 0, "{report}");
+}

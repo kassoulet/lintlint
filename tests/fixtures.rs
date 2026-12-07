@@ -1474,7 +1474,8 @@ fn star_ladders_are_merged_across_profiles() {
         .expect("beta blocker");
     assert_eq!(beta["profile"], "beta", "{beta}");
 
-    let human = run(&["scan", "."], dir.path());
+    // The blocker sits beyond the next level, which only --verbose lists.
+    let human = run(&["scan", ".", "--verbose"], dir.path());
     let stdout = String::from_utf8_lossy(&human.stdout);
     assert!(
         stdout.contains("(alpha) Missing required tool: \"alpha-tool\" not referenced"),

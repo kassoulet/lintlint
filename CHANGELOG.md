@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Human output lists the blockers of the next star level only and counts
+  those of the levels beyond it (`Missing for ★★★★ (Audited): 11 more
+  criteria`), so a project sees the work to do now; `--verbose` lists them
+  all. JSON and HTML reports are unchanged.
+- A check two profiles share, such as `license compliance` for a project
+  matching a stack profile and `repo`, kept neither its findings' details
+  nor both profile names once merged, and a finding it raised no longer
+  capped the rating. Its merged outcome now keeps both, so the rating
+  reflects it.
+- The curl license is recognised, as is the original ISC grant, and a
+  `pyproject.toml` or `package.json` license field that names a license
+  rather than an SPDX id (`Apache License 2.0`, `MIT License`, `GPLv3`) is
+  read as that id, so it matches its license file.
 - A finding is labelled with the star level of the check that raised it,
   the level the rating is capped at, before the level of its rule id: a
   missing gitleaks showed `[2★ Wired]` though it blocks Hardened, and a

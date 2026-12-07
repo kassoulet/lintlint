@@ -22,13 +22,16 @@ pub enum OutputFormat {
     Markdown,
 }
 
+/// Write the report. `verbose` lists, in the human format, the blockers of
+/// every level above the next one instead of counting them.
 pub fn write(
     report: &WorkspaceReport,
     format: OutputFormat,
+    verbose: bool,
     out: &mut impl Write,
 ) -> io::Result<()> {
     match format {
-        OutputFormat::Human => human(report, out),
+        OutputFormat::Human => human(report, verbose, out),
         OutputFormat::Json => json(report, out),
         OutputFormat::Junit => junit(report, out),
         OutputFormat::Github => github(report, out),
@@ -37,7 +40,7 @@ pub fn write(
     }
 }
 
-fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
+fn human(report: &WorkspaceReport, verbose: bool, out: &mut impl Write) -> io::Result<()> {
     writeln!(
         out,
         "{}",
@@ -87,6 +90,14 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
                 stars.achieved, stars.name, stars.target, stars.target_name
             )?;
             let mut printed = false;
+            // The lowest level with a blocker, which the project reaches next.
+            let next_level = stars
+                .blockers
+                .iter()
+                .map(|blocker| blocker.star)
+                .filter(|star| *star > stars.achieved)
+                .min()
+                .unwrap_or(stars.target);
             for level in (stars.achieved + 1)..=stars.target {
                 let level_blockers: Vec<_> = stars
                     .blockers
@@ -97,6 +108,24 @@ fn human(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
                     continue;
                 }
                 printed = true;
+                // The next level is the one to work on: the levels beyond it
+                // are counted, so a 1★ project does not get every criterion
+                // up to Sealed at once.
+                if !verbose && level > next_level {
+                    let count = level_blockers.len();
+                    writeln!(
+                        out,
+                        "  {}",
+                        format!(
+                            "Missing for {} ({}): {count} more {} (--verbose lists them)",
+                            "★".repeat(usize::from(level)),
+                            tier_name(level),
+                            if count == 1 { "criterion" } else { "criteria" }
+                        )
+                        .dimmed()
+                    )?;
+                    continue;
+                }
                 writeln!(
                     out,
                     "  Missing for {} ({}):",

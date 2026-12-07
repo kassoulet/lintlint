@@ -317,7 +317,8 @@ project that passes two levels. Aiming high is only reporting: the blockers
 stay report-only, and `--enforce-stars <LEVEL>` is what turns the target into a
 `star_gate` error. The JSON report carries `stars` with the
 achieved level and every blocker, and human output groups the missing items by
-the tiers they unlock. Every finding blocks its level, so a missing required
+the tiers they unlock: it lists the next tier's items, the work to do now, and
+counts the items of the tiers beyond it, which `--verbose` lists too. Every finding blocks its level, so a missing required
 file stops the ladder there rather than leaving the rating untouched, and
 the project status follows: any finding fails it.
 
