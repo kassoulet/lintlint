@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `scripts/corpus.toml` is the configuration corpus surveys run with: the
+  built-in one, generated from `src/assets/default.toml` and kept in step by
+  a test, except that a Python project that configures no ruff is rated by
+  `python-classic` instead of the modern default.
 - Python profile selection reads tools from every manifest, hook
   configuration and CI file, not only `pyproject.toml`, so ruff configured
   in `.pre-commit-config.yaml` (as in requests) counts, and a workspace

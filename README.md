@@ -58,7 +58,11 @@ on CI alone: when one exists, CI/hook parity holds it to what CI runs, and
 
 The ladder is calibrated on real projects with `scripts/corpus.sh`, which
 clones mainstream, template and supply-chain reference repositories and
-rates them.
+rates them with `scripts/corpus.toml`: the built-in configuration, generated
+from `src/assets/default.toml`, except that a Python project that configures
+no ruff is rated by `python-classic`, since the survey measures the
+ecosystem as it is. Refresh it with
+`UPDATE_CORPUS_CONFIG=1 cargo test --test scripts corpus_config_is_current`.
 
 ## Install
 
@@ -740,7 +744,7 @@ manifest, hook configuration or CI file of its own or of its repository root.
 No built-in profile uses it, since the modern toolchain is the default, but a
 configuration can: `detect_tools = ["ruff"]` on a copy of `python-fast` and
 `detect_priority = 1` on `python-classic` rate every project outside the
-ruff toolchain with the classic profile, as a corpus survey might.
+ruff toolchain with the classic profile, as `scripts/corpus.toml` does.
 
 When marker scores tie, the profile whose tools fit the project best wins:
 first the fewest of its `forbidden_tools` the project's own files name, then

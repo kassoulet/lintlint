@@ -286,3 +286,130 @@ fn stack_script_rebuilds_repository_trees_from_rows() {
     );
     assert!(out.join("lintlint-report.html").is_file(), "{stdout}");
 }
+
+/// Header of `scripts/corpus.toml`, which `corpus.sh` passes to `--config`.
+const CORPUS_CONFIG_HEADER: &str = "\
+# Generated from src/assets/default.toml for scripts/corpus.sh: do not edit.
+# Refresh with `UPDATE_CORPUS_CONFIG=1 cargo test --test scripts corpus_config_is_current`.
+#
+# The corpus surveys the ecosystem as it is, so a Python project that
+# configures no ruff is rated by `python-classic` rather than held to the
+# modern toolchain the built-in configuration makes the default:
+# `python-fast` and `python-rs` (and `python-meson`, which extends
+# `python-fast`) gain `detect_tools = [\"ruff\"]`, and `python-classic` gains
+# `detect_priority = 1`. Everything else is the built-in configuration.
+
+";
+
+/// The line range of `[profiles.<name>]`, up to the next table header that
+/// is not one of its own subtables.
+fn profile_table(lines: &[String], name: &str) -> std::ops::Range<usize> {
+    let header = format!("[profiles.{name}]");
+    let start = lines
+        .iter()
+        .position(|line| line.trim() == header)
+        .unwrap_or_else(|| panic!("{header} is missing from the built-in configuration"));
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| line.starts_with('['))
+        .map_or(lines.len(), |offset| start + 1 + offset);
+    start..end
+}
+
+/// Insert `line` after the profile's `detect_all` entry.
+fn add_after_detect_all(lines: &mut Vec<String>, name: &str, line: &str) {
+    let table = profile_table(lines, name);
+    let at = lines[table.clone()]
+        .iter()
+        .position(|entry| entry.starts_with("detect_all"))
+        .unwrap_or_else(|| panic!("[profiles.{name}] has no detect_all"));
+    lines.insert(table.start + at + 1, line.to_string());
+}
+
+/// `src/assets/default.toml` with the corpus survey's selection rules.
+fn corpus_config(builtin: &str) -> String {
+    let mut lines: Vec<String> = builtin.lines().map(str::to_string).collect();
+
+    // The default moves from the modern toolchain to the classic one.
+    let fast = profile_table(&lines, "python-fast");
+    let priority = lines[fast.clone()]
+        .iter()
+        .position(|line| line.trim() == "detect_priority = 1")
+        .expect("python-fast is the built-in default");
+    lines[fast.start + priority] = "detect_tools = [\"ruff\"]".to_string();
+    add_after_detect_all(&mut lines, "python-classic", "detect_priority = 1");
+    add_after_detect_all(&mut lines, "python-rs", "detect_tools = [\"ruff\"]");
+
+    let mut config = String::from(CORPUS_CONFIG_HEADER);
+    config.push_str(&lines.join("\n"));
+    config.push('\n');
+    config
+}
+
+#[test]
+fn corpus_config_is_current() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let builtin = fs::read_to_string(root.join("src/assets/default.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let expected = corpus_config(&builtin);
+    let path = root.join("scripts/corpus.toml");
+    if std::env::var_os("UPDATE_CORPUS_CONFIG").is_some() {
+        fs::write(&path, &expected).unwrap();
+    }
+    let current = fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        current, expected,
+        "refresh scripts/corpus.toml with `UPDATE_CORPUS_CONFIG=1 cargo test --test scripts corpus_config_is_current`"
+    );
+}
+
+#[test]
+fn the_corpus_config_rates_projects_outside_the_ruff_toolchain_as_classic() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let config = root.join("scripts/corpus.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let classic = dir.path().join("classic");
+    fs::create_dir_all(&classic).unwrap();
+    fs::write(
+        classic.join("pyproject.toml"),
+        "[project]\nname = \"classic\"\n",
+    )
+    .unwrap();
+    let modern = dir.path().join("modern");
+    fs::create_dir_all(&modern).unwrap();
+    fs::write(
+        modern.join("pyproject.toml"),
+        "[project]\nname = \"modern\"\n\n[tool.ruff]\nline-length = 100\n",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lintlint"))
+        .args(["scan", ".", "--format", "json", "--config"])
+        .arg(&config)
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let profile_of = |suffix: &str| {
+        report["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|project| project["root"].as_str().unwrap().ends_with(suffix))
+            .and_then(|project| project["profile"].as_str())
+            .map(str::to_string)
+    };
+    assert_eq!(
+        profile_of("/classic").as_deref(),
+        Some("python-classic"),
+        "{report}"
+    );
+    assert_eq!(
+        profile_of("/modern").as_deref(),
+        Some("python-fast"),
+        "{report}"
+    );
+}
