@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- JavaScript gets the modern/classic split Python has. `node` asks for
+  biome or oxlint and forbids eslint, prettier and tslint, and stays the
+  default JavaScript match; the new `node-classic` asks for eslint +
+  prettier, is selected for projects that configure them, and shows them the
+  way to `node`. `biome.json`, the oxlint and the eslint configuration files
+  are scanned for tools, and `scripts/corpus.toml` rates a project with
+  neither biome nor oxlint by `node-classic`.
+- A `required_tools` entry can list alternatives: `"biome | oxlint"` is met
+  by either tool.
+- A tool named only in a comment, or in a workflow's job or step `name:`,
+  no longer counts as a forbidden tool or towards profile selection:
+  biome's justfile comment and its "Run the ESLint migrate codegen" step
+  made it an eslint project. A workflow that uses an action running a
+  tool configures that tool, so `anchore/sbom-action` counts as syft for
+  `required_tools`, as it already did for the SBOM check.
 - Human output lists the blockers of the next star level only and counts
   those of the levels beyond it (`Missing for ★★★★ (Audited): 11 more
   criteria`), so a project sees the work to do now; `--verbose` lists them

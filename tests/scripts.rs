@@ -349,6 +349,9 @@ const CORPUS_CONFIG_HEADER: &str = "\
 # modern toolchain the built-in configuration makes the default:
 # `python-fast` and `python-rs` (and `python-meson`, which extends
 # `python-fast`) gain `detect_tools = [\"ruff\"]`, and `python-classic` gains
+# `detect_priority = 1`. Likewise a JavaScript project that configures
+# neither biome nor oxlint is rated by `node-classic`: `node` gains
+# `detect_tools = [\"biome\", \"oxlint\"]` and `node-classic` gains
 # `detect_priority = 1`. Everything else is the built-in configuration.
 
 ";
@@ -378,19 +381,31 @@ fn add_after_detect_all(lines: &mut Vec<String>, name: &str, line: &str) {
     lines.insert(table.start + at + 1, line.to_string());
 }
 
+/// Limit the `modern` default profile to projects that configure one of
+/// `tools`, and make `classic` the default instead.
+fn classic_by_default(lines: &mut Vec<String>, modern: &str, tools: &str, classic: &str) {
+    let table = profile_table(lines, modern);
+    let priority = lines[table.clone()]
+        .iter()
+        .position(|line| line.trim() == "detect_priority = 1")
+        .unwrap_or_else(|| panic!("{modern} is the built-in default"));
+    lines[table.start + priority] = format!("detect_tools = {tools}");
+    add_after_detect_all(lines, classic, "detect_priority = 1");
+}
+
 /// `src/assets/default.toml` with the corpus survey's selection rules.
 fn corpus_config(builtin: &str) -> String {
     let mut lines: Vec<String> = builtin.lines().map(str::to_string).collect();
 
     // The default moves from the modern toolchain to the classic one.
-    let fast = profile_table(&lines, "python-fast");
-    let priority = lines[fast.clone()]
-        .iter()
-        .position(|line| line.trim() == "detect_priority = 1")
-        .expect("python-fast is the built-in default");
-    lines[fast.start + priority] = "detect_tools = [\"ruff\"]".to_string();
-    add_after_detect_all(&mut lines, "python-classic", "detect_priority = 1");
+    classic_by_default(&mut lines, "python-fast", "[\"ruff\"]", "python-classic");
     add_after_detect_all(&mut lines, "python-rs", "detect_tools = [\"ruff\"]");
+    classic_by_default(
+        &mut lines,
+        "node",
+        "[\"biome\", \"oxlint\"]",
+        "node-classic",
+    );
 
     let mut config = String::from(CORPUS_CONFIG_HEADER);
     config.push_str(&lines.join("\n"));

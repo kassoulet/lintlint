@@ -44,6 +44,22 @@ const CANDIDATES: &[&str] = &[
     "pom.xml",
     "build.gradle",
     "build.gradle.kts",
+    // JavaScript linters and formatters keep their settings beside
+    // `package.json`, which may not list them when they run through npx.
+    "biome.json",
+    "biome.jsonc",
+    ".oxlintrc.json",
+    "oxlint.config.ts",
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "eslint.config.cjs",
+    "eslint.config.ts",
+    ".eslintrc",
+    ".eslintrc.js",
+    ".eslintrc.cjs",
+    ".eslintrc.json",
+    ".eslintrc.yml",
+    ".eslintrc.yaml",
 ];
 
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -85,6 +101,8 @@ impl ConfigFiles {
             let display = crate::report::display_path(path.strip_prefix(root).unwrap_or(&path));
             let contents = if is_package_manifest(&display) {
                 mask_package_metadata(&contents)
+            } else if display.starts_with(".github/workflows/") {
+                mask_workflow_names(&contents)
             } else {
                 contents
             };
@@ -97,8 +115,17 @@ impl ConfigFiles {
     }
 
     /// First occurrence outside comment lines. Used for required tools: a tool
-    /// that only appears in a comment is not actually configured.
+    /// that only appears in a comment is not actually configured. A token
+    /// may list alternatives separated by `|`, any of which counts:
+    /// `biome | oxlint` is met by either linter.
     pub fn find_code(&self, token: &str) -> Option<Hit> {
+        if token.contains('|') {
+            return token
+                .split('|')
+                .map(str::trim)
+                .filter(|alternative| !alternative.is_empty())
+                .find_map(|alternative| self.find_code(alternative));
+        }
         for file in &self.files {
             for (index, line) in file.contents.lines().enumerate() {
                 if is_comment_line(line) {
@@ -115,11 +142,13 @@ impl ConfigFiles {
         None
     }
 
+    /// Every occurrence outside comment lines. Used for forbidden tools: a
+    /// comment that names a tool ("generates code for eslint") runs nothing.
     pub fn hits(&self, token: &str) -> Vec<Hit> {
         let mut hits = Vec::new();
         for file in &self.files {
             for (index, line) in file.contents.lines().enumerate() {
-                if token_matches(line, token) {
+                if !is_comment_line(line) && token_matches(line, token) {
                     hits.push(Hit {
                         path: file.path.clone(),
                         line: index + 1,
@@ -141,6 +170,24 @@ impl ConfigFiles {
 /// Manifests whose package metadata describes the project in prose.
 fn is_package_manifest(path: &str) -> bool {
     matches!(path, "pyproject.toml" | "Cargo.toml" | "package.json")
+}
+
+/// Blank the `name:` lines of a workflow, keeping the line numbers: a job or
+/// step name is a label, so a step called "Run the ESLint migrate codegen"
+/// configures no eslint.
+pub fn mask_workflow_names(contents: &str) -> String {
+    let mut masked: Vec<&str> = contents
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            let key = trimmed.strip_prefix("- ").unwrap_or(trimmed).trim_start();
+            if key.starts_with("name:") { "" } else { line }
+        })
+        .collect();
+    if contents.ends_with('\n') {
+        masked.push("");
+    }
+    masked.join("\n")
 }
 
 /// Metadata keys whose values describe or categorise the package rather than
@@ -215,6 +262,17 @@ fn canonical_tool(token: &str) -> Option<&'static str> {
 pub fn token_matches(line: &str, token: &str) -> bool {
     line_matches(line, token)
         || canonical_tool(token).is_some_and(|canonical| line_matches(line, canonical))
+        || runs_through_action(line, token)
+}
+
+/// Whether the line uses an action that runs `token`: a workflow step on
+/// `anchore/sbom-action` runs syft without naming it.
+fn runs_through_action(line: &str, token: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    let token = token.trim();
+    ACTION_TOKENS.iter().any(|(action, tools)| {
+        line.contains(action) && tools.iter().any(|tool| tool.eq_ignore_ascii_case(token))
+    })
 }
 
 pub fn line_matches(line: &str, token: &str) -> bool {
@@ -294,9 +352,21 @@ mod config_tests {
         .unwrap();
 
         let files = ConfigFiles::load(&dir);
-        assert!(!files.hits("uv").is_empty());
+        // A tool named only in a comment is neither configured nor in use.
+        assert!(files.hits("uv").is_empty());
         assert!(files.find_code("uv").is_none());
         assert!(files.find_code("ruff").is_some());
+        // An action that runs a tool configures it.
+        std::fs::write(
+            dir.join("Makefile"),
+            "sbom:\n\t# uses: anchore/sbom-action@v0 in CI\nci:\n\tuses: anchore/sbom-action@v0\n",
+        )
+        .unwrap();
+        let files = ConfigFiles::load(&dir);
+        assert!(files.find_code("syft").is_some());
+        // Any alternative of a `|` list counts.
+        assert!(files.find_code("black | ruff").is_some());
+        assert!(files.find_code("black | uv").is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -304,7 +374,16 @@ mod config_tests {
 
 #[cfg(test)]
 mod metadata_tests {
-    use super::mask_package_metadata;
+    use super::{mask_package_metadata, mask_workflow_names};
+
+    #[test]
+    fn workflow_names_are_not_a_tool_reference() {
+        let workflow = "name: eslint\njobs:\n  lint:\n    steps:\n      - name: Run the ESLint migrate codegen\n        run: cargo codegen\n      - run: biome ci\n";
+        let masked = mask_workflow_names(workflow);
+        assert!(!masked.to_ascii_lowercase().contains("eslint"), "{masked}");
+        assert!(masked.contains("biome ci"), "{masked}");
+        assert_eq!(masked.lines().count(), workflow.lines().count());
+    }
 
     #[test]
     fn package_metadata_is_not_a_tool_reference() {

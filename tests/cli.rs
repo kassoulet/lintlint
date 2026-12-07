@@ -3617,7 +3617,7 @@ forbidden_tools = ["black"]
     let repo = dir.path().join("app");
     write(
         &repo.join("pyproject.toml"),
-        "[project]\nname = \"demo\"\n\n# black\n",
+        "[project]\nname = \"demo\"\n\n[tool.black]\n",
     );
     write(&repo.join(".gitignore"), ".venv/\n__pycache__/\n*.pyc\n");
     let created = run(&["baseline", ".", "--output", "baseline.json"], dir.path());
@@ -3631,7 +3631,7 @@ forbidden_tools = ["black"]
     // The additional occurrence matches the same baseline entry.
     write(
         &repo.join("pyproject.toml"),
-        "[project]\nname = \"demo\"\n\n# black\n# black again\n",
+        "[project]\nname = \"demo\"\n\n[tool.black]\nline-length = 100\n\n[tool.black.extra]\n",
     );
     let output = run(&["scan", ".", "--baseline", "baseline.json"], dir.path());
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -4726,4 +4726,48 @@ fn a_check_shared_by_two_profiles_keeps_its_findings_once_merged() {
         "{license}"
     );
     assert_eq!(project["stars"]["achieved"], 0, "{report}");
+}
+
+#[test]
+fn builtin_javascript_profile_is_selected_from_its_tools() {
+    for (expected, dev_dependencies, extra) in [
+        ("node", "\"@biomejs/biome\": \"2.0.0\"", None),
+        ("node", "\"oxlint\": \"1.0.0\"", None),
+        (
+            "node-classic",
+            "\"eslint\": \"9.0.0\", \"prettier\": \"3.0.0\"",
+            None,
+        ),
+        // A linter configured in its own file counts like a dependency.
+        (
+            "node-classic",
+            "",
+            Some((
+                "eslint.config.js",
+                "export default [];\n// eslint\nimport js from \"@eslint/js\";\n",
+            )),
+        ),
+        // The modern toolchain is the default, a linter configured or not.
+        ("node", "", None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            &dir.path().join("package.json"),
+            &format!(
+                "{{\n  \"name\": \"demo\",\n  \"devDependencies\": {{ {dev_dependencies} }}\n}}\n"
+            ),
+        );
+        if let Some((name, contents)) = extra {
+            write(&dir.path().join(name), contents);
+        }
+        let output = run(&["scan", ".", "--format", "json"], dir.path());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let project = &report["projects"][0];
+        assert_eq!(project["profile"], expected, "{dev_dependencies}: {report}");
+        if expected == "node-classic" {
+            assert_eq!(project["modernize"]["profile"], "node", "{report}");
+        } else {
+            assert!(project["modernize"].is_null(), "{report}");
+        }
+    }
 }

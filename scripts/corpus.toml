@@ -6,6 +6,9 @@
 # modern toolchain the built-in configuration makes the default:
 # `python-fast` and `python-rs` (and `python-meson`, which extends
 # `python-fast`) gain `detect_tools = ["ruff"]`, and `python-classic` gains
+# `detect_priority = 1`. Likewise a JavaScript project that configures
+# neither biome nor oxlint is rated by `node-classic`: `node` gains
+# `detect_tools = ["biome", "oxlint"]` and `node-classic` gains
 # `detect_priority = 1`. Everything else is the built-in configuration.
 
 # lintlint built-in configuration.
@@ -415,15 +418,47 @@ lockfiles = ["Cargo.lock"]
 # PROFILE: Node / TypeScript package
 # ------------------------------------------------------------------------------
 [profiles.node]
-description = "Node / TypeScript package"
+description = "JavaScript / TypeScript package linted with biome or oxlint"
 detect_all = ["package.json"]
+# The default JavaScript profile, like `python-fast` for Python: lintlint
+# rates projects against the Rust-based toolchain, so a project still on
+# eslint + prettier sees what moving to biome or oxlint asks of it. A project
+# that configures eslint or prettier selects `node-classic` instead.
+detect_tools = ["biome", "oxlint"]
 
 # The lockfile is whichever the package manager writes: npm, pnpm, Yarn or
-# Bun. The linter is left to the project (eslint, biome, oxlint...).
+# Bun. biome formats and lints; oxlint lints, next to oxfmt or biome.
 [profiles.node.checks]
+required_tools = ["biome | oxlint"]
+forbidden_tools = ["eslint", "prettier", "tslint"]
 require_lockfile = true
 forbid_wildcard_deps = true
 check_toolchain_consistency = true
+
+# ------------------------------------------------------------------------------
+# PROFILE: JavaScript with eslint + prettier
+# ------------------------------------------------------------------------------
+# The classic toolchain, for projects that keep the established JavaScript
+# tools. It is shown the way to `node`, like `python-classic` to `python-fast`.
+[profiles.node-classic]
+description = "JavaScript / TypeScript package linted with eslint + prettier"
+detect_all = ["package.json"]
+detect_priority = 1
+
+[profiles.node-classic.checks]
+required_tools = ["eslint", "prettier"]
+forbidden_tools = ["tslint"]
+require_lockfile = true
+forbid_wildcard_deps = true
+check_toolchain_consistency = true
+
+[profiles.node-classic.modernize]
+to = "node"
+
+[profiles.node-classic.modernize.replace]
+eslint = "biome lint or oxlint"
+prettier = "biome format or oxfmt"
+tslint = "biome lint or oxlint"
 
 # ------------------------------------------------------------------------------
 # PROFILE: Go module

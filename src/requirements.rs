@@ -66,13 +66,13 @@ const REQUIREMENTS: &[(&str, Option<u8>, &str, Detail)] = &[
     (
         "required_tools",
         Some(1),
-        "Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...):",
+        "Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...); an entry such as `biome | oxlint` is met by any of its tools:",
         Detail::List,
     ),
     (
         "forbidden_tools",
         Some(1),
-        "None of these tools is named in a scanned manifest, hook configuration or CI file (comments included):",
+        "None of these tools is named, outside comments, in a scanned manifest, hook configuration or CI file:",
         Detail::List,
     ),
     (

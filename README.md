@@ -60,8 +60,9 @@ The ladder is calibrated on real projects with `scripts/corpus.sh`, which
 clones mainstream, template and supply-chain reference repositories and
 rates them with `scripts/corpus.toml`: the built-in configuration, generated
 from `src/assets/default.toml`, except that a Python project that configures
-no ruff is rated by `python-classic`, since the survey measures the
-ecosystem as it is. Refresh it with
+no ruff is rated by `python-classic`, and a JavaScript project with neither
+biome nor oxlint by `node-classic`, since the survey measures the ecosystem
+as it is. Refresh it with
 `UPDATE_CORPUS_CONFIG=1 cargo test --test scripts corpus_config_is_current`.
 `scripts/corpus-stars.txt` records the rating and profiles of each corpus
 project: `scripts/corpus.sh --check` fails when a change re-rates one, and
@@ -239,7 +240,7 @@ Resolution order, first match wins:
 4. the built-in profiles (`security-base`, `supply-chain`, `repo-hygiene`,
    `sealed`, `oss`, `repo`, `python-fast`, `python-classic`, `python-mypy`,
    `python-legacy`, `python-rs`, `python-meson`, `meson-cpp`, `meson-rs`,
-   `rust`, `node`, `ruby`, `generic`), see
+   `rust`, `node`, `node-classic`, `ruby`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
    require a `pyproject.toml` and forbid `setup.py`; `python-fast` is the uv +
    ruff + ty variant and the default Python match, ruff configured or not,
@@ -270,7 +271,10 @@ Resolution order, first match wins:
    `python_mypy` resolve to the same profile and reports use the hyphenated
    spelling. Renamed profiles keep their former names as aliases:
    `gold-oss` resolves to `sealed`, `star-ladder` to `oss` and `python-slow`
-   to `python-classic`, in `--profile` and in `extends`.
+   to `python-classic`, in `--profile` and in `extends`. JavaScript follows
+   the same split: `node` asks for biome or oxlint and forbids eslint and
+   prettier, and is the default JavaScript match; `node-classic` asks for
+   eslint + prettier and is selected for projects that configure them.
 
 ### Built-in profiles
 
@@ -291,7 +295,8 @@ Resolution order, first match wins:
 | `meson-cpp` | native C/C++ projects using Meson and Ninja |
 | `meson-rs` | Meson and Rust workspaces |
 | `rust` | Rust crates using `cargo fmt` + `clippy`, with this repository's own tiers |
-| `node` | Node and TypeScript packages, with an npm, pnpm, Yarn or Bun lockfile |
+| `node` | JavaScript and TypeScript packages linted with biome or oxlint, the default JavaScript match, with an npm, pnpm, Yarn or Bun lockfile |
+| `node-classic` | JavaScript and TypeScript packages linted with eslint + prettier, shown the way to `node` |
 | `ruby` | Ruby projects using Bundler and rubocop, with `bundler-audit` as the advisory scanner |
 | `jvm` | JVM projects built with Gradle or Maven |
 | `go` | Go modules and workspaces (`go.work`) using `golangci-lint`, with a `go.sum` lockfile |
