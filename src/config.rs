@@ -158,6 +158,11 @@ pub struct Profile {
     /// of configured tools: the higher priority wins before the name does, so
     /// a bare `pyproject.toml` selects the intended default Python profile.
     pub detect_priority: i32,
+    /// The project must configure one of these tools, named outside comments
+    /// in a scanned manifest, hook configuration or CI file, on top of the
+    /// file markers: `python-fast` applies to a ruff toolchain only, so a
+    /// Python project without ruff is rated by another Python profile.
+    pub detect_tools: Vec<String>,
     pub checks: Checks,
     /// Star level each check's findings block, keyed by a check-name prefix:
     /// `"required tool" = 2` attaches a missing tool to the Wired level.

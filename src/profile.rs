@@ -58,7 +58,61 @@ pub fn matches(root: &Path, profile: &Profile) -> bool {
                 .iter()
                 .any(|(path, needles)| content_matches(root, path, needles))
     };
-    by_marker && (!profile.detect_shell_scripts || contains_shell_script(root))
+    by_marker
+        && (!profile.detect_shell_scripts || contains_shell_script(root))
+        && configures_a_detect_tool(root, profile)
+}
+
+/// Whether the project configures one of the profile's `detect_tools`, or
+/// the profile names none.
+fn configures_a_detect_tool(root: &Path, profile: &Profile) -> bool {
+    if profile.detect_tools.is_empty() {
+        return true;
+    }
+    let configuration = ToolConfiguration::load(root);
+    profile
+        .detect_tools
+        .iter()
+        .any(|tool| configuration.names(tool))
+}
+
+/// The configuration a project's tools are read from: its own manifests,
+/// hooks and CI, and those of the enclosing repository root, which a
+/// workspace member shares (uv configures ruff once, at its root, for the
+/// Python package in `crates/uv`).
+struct ToolConfiguration {
+    own: crate::checks::token_scanner::ConfigFiles,
+    repository: Option<crate::checks::token_scanner::ConfigFiles>,
+}
+
+impl ToolConfiguration {
+    fn load(root: &Path) -> Self {
+        let repository = crate::scanner::repository_root(root)
+            .filter(|repository| repository != root)
+            .map(|repository| crate::checks::token_scanner::ConfigFiles::load(&repository));
+        Self {
+            own: crate::checks::token_scanner::ConfigFiles::load(root),
+            repository,
+        }
+    }
+
+    /// Whether the project's own files name `tool` outside comments. A
+    /// member inherits its repository's toolchain, but a tool the repository
+    /// names elsewhere (uv's root pins black for typeshed formatting) does
+    /// not rule a profile out for the member.
+    fn names_own(&self, tool: &str) -> bool {
+        self.own.find_code(tool).is_some()
+    }
+
+    /// Whether the project's or its repository's files name `tool` outside
+    /// comments.
+    fn names(&self, tool: &str) -> bool {
+        self.names_own(tool)
+            || self
+                .repository
+                .as_ref()
+                .is_some_and(|files| files.find_code(tool).is_some())
+    }
 }
 
 /// The file `path` names one of `needles` on a line that is not a comment.
@@ -171,38 +225,33 @@ pub fn score(profile: &Profile) -> usize {
         + usize::from(profile.detect_shell_scripts)
 }
 
-/// How well a profile's tools fit `pyproject.toml`: how many of its forbidden
-/// tools the file configures (fewer is better) and how many of its required
-/// tools it configures (more is better). The package metadata (`keywords`,
-/// `description`, `classifiers`) is prose and does not count.
+/// How well a profile's tools fit the project: how many of its forbidden
+/// tools the project's own configuration names (fewer is better) and how
+/// many of its required tools the project or its repository root names
+/// (more is better). Every scanned manifest, hook configuration and CI file
+/// counts, outside comments, so ruff configured only in
+/// `.pre-commit-config.yaml` (as in requests) still counts; package metadata
+/// (`keywords`, `description`, `classifiers`) is prose and does not.
 ///
 /// Several Python profiles share the same marker, so tool fit is a better
-/// tie-breaker than the profile name: a pyproject that configures black and
+/// tie-breaker than the profile name: a project that configures black and
 /// pylint should select `python-classic`, not whichever name sorts first, and
 /// one that configures ruff and mypy should not select a profile that forbids
 /// mypy, however many of its other tools it names.
-fn tool_fit(root: &Path, profile: &Profile) -> (usize, usize) {
-    let Ok(contents) = std::fs::read_to_string(root.join("pyproject.toml")) else {
-        return (0, 0);
-    };
-    let contents = crate::checks::token_scanner::mask_package_metadata(&contents);
-    let code: Vec<&str> = contents
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .collect();
-    let configured = |tools: &[String]| {
-        tools
-            .iter()
-            .filter(|tool| {
-                code.iter()
-                    .any(|line| crate::checks::token_scanner::line_matches(line, tool))
-            })
-            .count()
-    };
-    (
-        configured(&profile.checks.forbidden_tools),
-        configured(&profile.checks.required_tools),
-    )
+fn tool_fit(configuration: &ToolConfiguration, profile: &Profile) -> (usize, usize) {
+    let forbidden = profile
+        .checks
+        .forbidden_tools
+        .iter()
+        .filter(|tool| configuration.names_own(tool))
+        .count();
+    let required = profile
+        .checks
+        .required_tools
+        .iter()
+        .filter(|tool| configuration.names(tool))
+        .count();
+    (forbidden, required)
 }
 
 /// Every profile that applies to `root`, most specific first.
@@ -219,6 +268,7 @@ pub fn detect_matches<'a>(
     root: &Path,
     profiles: &'a BTreeMap<String, Profile>,
 ) -> Vec<(&'a str, &'a Profile)> {
+    let configuration = ToolConfiguration::load(root);
     let mut candidates: Vec<(usize, (usize, usize), &str, &Profile)> = profiles
         .iter()
         .filter(|(_, profile)| {
@@ -231,7 +281,7 @@ pub fn detect_matches<'a>(
         .map(|(name, profile)| {
             (
                 score(profile),
-                tool_fit(root, profile),
+                tool_fit(&configuration, profile),
                 name.as_str(),
                 profile,
             )
@@ -351,6 +401,14 @@ fn reasons(root: &Path, profile: &Profile) -> Vec<String> {
             }
             .to_string(),
         );
+    }
+    if !profile.detect_tools.is_empty() {
+        let list = profile.detect_tools.join(", ");
+        reasons.push(if configures_a_detect_tool(root, profile) {
+            format!("detect_tools [{list}]: configured")
+        } else {
+            format!("detect_tools [{list}]: none configured")
+        });
     }
     reasons
 }

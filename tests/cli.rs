@@ -2519,6 +2519,90 @@ fn maven_build_files_feed_ci_parity() {
 }
 
 #[test]
+fn ruff_configured_outside_pyproject_selects_the_ruff_profile() {
+    // requests configures ruff only in its hook configuration.
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n",
+    );
+    write(
+        &dir.path().join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.6.0\n    hooks:\n      - id: ruff\n",
+    );
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["projects"][0]["profile"], "python-fast", "{report}");
+
+    // A comment naming ruff is not a ruff toolchain.
+    write(
+        &dir.path().join(".pre-commit-config.yaml"),
+        "# TODO: ruff\nrepos: []\n",
+    );
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["projects"][0]["profile"], "python-classic",
+        "{report}"
+    );
+}
+
+#[test]
+fn a_member_inherits_ruff_from_its_repository_root() {
+    // uv configures ruff once, at its root, for every Python package in it.
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join(".git/config"), "");
+    write(
+        &dir.path().join(".pre-commit-config.yaml"),
+        "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.6.0\n    hooks:\n      - id: ruff\n",
+    );
+    write(
+        &dir.path().join("packages/app/pyproject.toml"),
+        "[project]\nname = \"app\"\n",
+    );
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let member = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["root"].as_str().unwrap().ends_with("/app"))
+        .expect("member project");
+    assert_eq!(member["profile"], "python-fast", "{report}");
+}
+
+#[test]
+fn a_hybrid_without_ruff_is_rated_by_the_classic_and_rust_profiles() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n\n[tool.black]\n",
+    );
+    write(
+        &dir.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    let output = run(
+        &["scan", ".", "--only", "tokens", "--format", "json"],
+        dir.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["projects"][0]["profile"], "python-classic, rust",
+        "{report}"
+    );
+}
+
+#[test]
 fn helper_scripts_do_not_make_a_language_project_a_shell_project() {
     let dir = tempfile::tempdir().unwrap();
     let crate_dir = dir.path().join("tool");
@@ -2611,6 +2695,8 @@ fn builtin_python_profile_is_selected_from_pyproject_tools() {
         ("python-mypy", vec!["mypy"]),
         // python-fast names more of these tools but forbids mypy.
         ("python-mypy", vec!["ruff", "mypy"]),
+        // Without ruff, uv alone does not make a project python-fast.
+        ("python-classic", vec![]),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let dependencies: Vec<String> = ["uv"]
@@ -3111,7 +3197,7 @@ fn builtin_profiles_split_hybrid_and_single_stack_projects() {
     let hybrid = dir.path().join("hybrid");
     write(
         &hybrid.join("pyproject.toml"),
-        "[project]\nname = \"demo\"\n",
+        "[project]\nname = \"demo\"\n\n[tool.ruff]\nline-length = 100\n",
     );
     write(
         &hybrid.join("Cargo.toml"),
@@ -3138,7 +3224,8 @@ fn builtin_profiles_split_hybrid_and_single_stack_projects() {
             .map(str::to_string)
     };
     assert_eq!(profile_of("/hybrid").as_deref(), Some("python-rs"));
-    assert_eq!(profile_of("/py").as_deref(), Some("python-fast"));
+    // A pyproject that configures no ruff is outside the ruff toolchain.
+    assert_eq!(profile_of("/py").as_deref(), Some("python-classic"));
     assert_eq!(profile_of("/rust").as_deref(), Some("rust"));
     assert!(
         report["projects"][0]["checks_run"].as_u64().unwrap() > 0,

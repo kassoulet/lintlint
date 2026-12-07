@@ -473,7 +473,19 @@ fn selection(name: &str, profile: &toml::Value) -> String {
                 list or when a scan names it with `--profile`."
             .to_string();
     }
-    format!("Auto-selected when {}.", rules.join(", or "))
+    let tools = listed("detect_tools");
+    let condition = match tools.len() {
+        0 => String::new(),
+        1 => format!(
+            ", provided a manifest, hook configuration or CI file names {}",
+            codes(&tools)
+        ),
+        _ => format!(
+            ", provided a manifest, hook configuration or CI file names one of {}",
+            codes(&tools)
+        ),
+    };
+    format!("Auto-selected when {}{condition}.", rules.join(", or "))
 }
 
 /// The Markdown page, one table per built-in profile.
