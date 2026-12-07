@@ -86,6 +86,92 @@ The star rating is reported, not enforced, until you pass `--enforce-stars`.
 See the [usage guide](docs/usage.md) for every command and flag, baselines,
 inline suppressions, change-scoped scans and the output formats.
 
+## Reports
+
+`--html report.html` writes a self-contained page, one row per project with
+its rating, status and next step, each expanding into its blockers, checks
+and findings:
+
+![HTML report of a workspace with three projects](docs/images/html-report.png)
+
+The same scan in the other formats:
+
+<details>
+<summary><code>--format markdown</code>: a pull request comment</summary>
+
+> ## lintlint v0.3.0
+>
+> **Target:** `~/src` — 3 project(s) scanned
+> **Config:** `<builtin defaults>`
+>
+> | Project | Profile | Stars | Status | Findings |
+> | --- | --- | --- | --- | --- |
+> | `~/src/api` | python-classic, repo | ★★☆☆☆ | fail | 7 |
+> | `~/src/cli` | rust, repo | ★★★☆☆ | pass | 0 |
+> | `~/src/web` | node, repo | ★☆☆☆☆ | fail | 1 |
+>
+> ### `~/src/api`
+> - `[3★ Hardened]` bandit_config — Missing bandit configuration: no [tool.bandit], .bandit or bandit.yaml (pyproject.toml)
+> - `[3★ Hardened]` required_tools — Missing required tool: "bandit" not referenced in configuration
+> - `[3★ Hardened]` required_tools — Missing required tool: "gitleaks" not referenced in configuration
+> - `[3★ Hardened]` gitleaks_config — Missing gitleaks configuration: add .gitleaks.toml
+> - `[3★ Hardened]` wildcard_deps — Dependency "httpx" is not pinned: "httpx>=0.27" (pyproject.toml:4)
+> - `[4★ Audited]` secret_scanner — Secret scanning is not configured in hooks: add gitleaks
+> - `[4★ Audited]` secret_scanner — Secret scanning is not run in CI: add gitleaks
+>
+> ### `~/src/web`
+> - `[2★ Wired]` lockfile — Missing lockfile: none of package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, bun.lockb exists (package.json declares dependencies); commit a lockfile so installs are reproducible
+>
+> **Summary:** 1 passed · 2 failed · 0 skipped · 6 error(s), 2 warning(s)
+> **Rating:** Stars: 2.0 average (★★★☆☆ ×1 · ★★☆☆☆ ×1 · ★☆☆☆☆ ×1) | Targets: ★★★★★ ×3
+
+</details>
+
+<details>
+<summary><code>--format github</code>: annotations on the pull request diff</summary>
+
+```text
+::error file=api/pyproject.toml,title=lintlint [python-classic%2C repo]::api: Missing bandit configuration: no [tool.bandit], .bandit or bandit.yaml (pyproject.toml)
+::error title=lintlint [python-classic%2C repo]::api: Missing required tool: "bandit" not referenced in configuration
+::error title=lintlint [python-classic%2C repo]::api: Missing required tool: "gitleaks" not referenced in configuration
+...
+::notice title=lintlint::1 passed, 2 failed, 0 skipped (6 error(s), 2 warning(s)) | Stars: 2.0 average (★★★☆☆ ×1 · ★★☆☆☆ ×1 · ★☆☆☆☆ ×1) | Targets: ★★★★★ ×3
+```
+
+</details>
+
+<details>
+<summary><code>--format json</code>: for scripts and agents (excerpt)</summary>
+
+```json
+{
+  "root": "~/src/web",
+  "profile": "node, repo",
+  "status": "fail",
+  "stars": {
+    "achieved": 1,
+    "target": 5,
+    "name": "Base",
+    "target_name": "Sealed"
+  },
+  "violations": [
+    {
+      "check": "lockfile",
+      "severity": "error",
+      "message": "Missing lockfile: none of package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, bun.lockb exists (package.json declares dependencies); commit a lockfile so installs are reproducible",
+      "hint": "generate a lockfile with the package manager in use and commit it",
+      "profile": "node",
+      "level": 2
+    }
+  ]
+}
+```
+
+</details>
+
+JUnit and SARIF (for GitHub code scanning) are available too; see
+[output formats](docs/usage.md#output-formats).
+
 ## Star levels
 
 Every level requires all the levels below it, and any finding blocks the

@@ -681,6 +681,8 @@ required_files = [".gitignore"]
 "jvm" = 3
 "CI/hook parity" = 3
 "dependency" = 3
+# A missing lockfile blocks Wired, where installs become locked.
+"lockfile" = 2
 "dependabot" = 3
 "workflow security" = 3
 # Audited: audits, scans and governance documents.

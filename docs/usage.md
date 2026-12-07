@@ -204,6 +204,8 @@ the machine formats keep one entry per occurrence, so each can be baselined
 or suppressed. JSON output carries no timing, so two runs over the same tree
 are byte-identical.
 
+![An expanded project in the HTML report](images/html-project.png)
+
 `--html <PATH>` writes a self-contained page next to any format: per project,
 a one-line synthesis, the rating, an expandable panel with every check and
 its result, and the findings with the profile and star level that raised

@@ -513,7 +513,14 @@ fn run_deps(root: &Path, profile: &Profile, rec: &mut Recorder<'_>) {
         rec.check("jvm locking", jvm::check_locking(root));
     }
     if deps::is_configured(profile) {
-        rec.check("dependency hygiene", deps::check(root, profile));
+        // A missing lockfile blocks Wired, where installs become locked, while
+        // the rest of the dependency policy belongs to Hardened, so the two
+        // are recorded as separate checks with their own levels.
+        let (lockfile, policy): (Vec<Violation>, Vec<Violation>) = deps::check(root, profile)
+            .into_iter()
+            .partition(|violation| violation.check == "lockfile");
+        rec.check("lockfile", lockfile);
+        rec.check("dependency hygiene", policy);
     }
     rec.check(
         "vulnerability scanner",
