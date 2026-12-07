@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- lintlint scores open-source projects, and the default ladder says so: the
+  built-in `star-ladder` profile is now `oss`. `star-ladder` stays an alias,
+  in `--profile`, `extends` and a user config's `[profiles.star-ladder]`.
+- Each level has one intent, and the `oss` ladder, `sealed` and the
+  `check_levels` map place every criterion by it: Base is a real, licensed
+  project (now with `README.md`); Wired adds the lockfile; Hardened adds
+  `forbid_pull_request_target`, `forbid_untrusted_expressions` and frozen
+  installs (moved down from Sealed); Audited adds secret scanning (moved down
+  from Sealed); Sealed is build provenance, the Scorecard workflow, a
+  `SECURITY.md` with a private reporting channel and a reason for every
+  ignored advisory. Dependency caching and cancelled superseded runs are
+  cost optimisations and left the ladder; a profile can still require them.
+- The ladders ask for a declared license with `require_license` instead of
+  a bare `LICENSE` in `required_files`, so a multi-licensed project with
+  `LICENSE-MIT` and `LICENSE-APACHE` is not reported as missing one.
+- `sealed` is stack-neutral: its tiers no longer require uv, ruff and ty or
+  forbid black and mypy (nor list `setup.py` as a tool), so any stack can be
+  held to it next to its own profile, as in `--profile sealed,rust`.
+  `supply-chain` likewise drops `cargo audit`, `cargo deny` and its fixed
+  `Cargo.lock`/`uv.lock`/`package-lock.json` list for the lockfile the
+  manifests imply.
+- `python-slow` is now `python-classic` (black + pylint), with `python-slow`
+  as an alias. It and `python-mypy` no longer require uv: any committed
+  `uv.lock`, `poetry.lock`, `pdm.lock` or PEP 751 `pylock.toml` satisfies the
+  lockfile requirement. Both extend `security-base` like `python-fast`.
+  `python-classic` no longer forbids ruff or ty, and `python-mypy` is mypy
+  with any formatter.
+- Python profile selection weighs forbidden tools: a forbidden tool that
+  `pyproject.toml` configures counts against a profile, so a uv + mypy project
+  selects `python-mypy` rather than `python-fast`. A new `detect_priority`
+  breaks the remaining ties before the name, and `python-fast` sets it, so a
+  bare `pyproject.toml` still selects `python-fast`.
+- `node` requires the lockfile its package manager writes and rejects
+  wildcard versions. A `package.json` with dependencies also accepts
+  `bun.lock` and `bun.lockb`.
+- `meson-cpp` and `meson-rs` no longer forbid `make` as a tool, so a
+  `make docs` step is not a finding; a `Makefile` is still forbidden.
+- The advisory scan recognises `pip-audit`, `npm audit`, `govulncheck`,
+  `bundler-audit` and `osv-scanner`, so a profile that requires one of them
+  also has it run in CI or hooks. Dependabot's `uv`, `npm`, `bun`, `gomod`,
+  `bundler`, `gradle` and `maven` ecosystems count as supported.
 - A profile can fix its rating target with `star_target = N`: checks attached
   to a higher star level are skipped, so they neither fail the scan nor appear
   in the checks table, and the ladder stops at that level. Unlike

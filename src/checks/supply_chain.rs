@@ -13,11 +13,34 @@ use crate::checks::parity;
 use crate::config::Profile;
 use crate::report::{Severity, Violation};
 
-const ADVISORY_SCANNERS: &[&str] = &["cargo audit", "cargo deny", "uv audit", "trivy", "grype"];
+const ADVISORY_SCANNERS: &[&str] = &[
+    "cargo audit",
+    "cargo deny",
+    "uv audit",
+    "pip-audit",
+    "npm audit",
+    "govulncheck",
+    "bundler-audit",
+    "osv-scanner",
+    "trivy",
+    "grype",
+];
 
 const SBOM_TOOLS: &[&str] = &["syft", "cargo sbom", "spdx"];
 
-const DEPENDABOT_ECOSYSTEMS: &[&str] = &["cargo", "pip", "github-actions"];
+/// Dependabot `package-ecosystem` values for the stacks lintlint rates.
+const DEPENDABOT_ECOSYSTEMS: &[&str] = &[
+    "cargo",
+    "pip",
+    "uv",
+    "npm",
+    "bun",
+    "gomod",
+    "bundler",
+    "gradle",
+    "maven",
+    "github-actions",
+];
 
 fn normalize_tool(tool: &str) -> String {
     match tool.trim().to_ascii_lowercase().as_str() {
@@ -94,7 +117,7 @@ pub fn check_vulnerability_scanner(root: &Path, profile: &Profile) -> Vec<Violat
                 scanners.join(" or ")
             ),
         )
-        .with_hint("run cargo audit, cargo deny, uv audit, trivy or grype in CI or a hook"),
+        .with_hint("run the stack's advisory scanner (cargo audit, pip-audit, npm audit, govulncheck, osv-scanner...) in CI or a hook"),
     ]
 }
 
@@ -182,7 +205,7 @@ pub fn check_dependabot_config(root: &Path, profile: &Profile) -> Vec<Violation>
             Severity::Warn,
             "Missing dependency update configuration: add .github/dependabot.yml or renovate.json",
         )
-        .with_hint("enable updates for cargo, pip or github-actions"),
+        .with_hint("enable updates for the package ecosystem in use and github-actions"),
     ]
 }
 

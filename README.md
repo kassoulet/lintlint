@@ -22,9 +22,10 @@ is still a project when a stack marker matches it.
 
 ## Levels
 
-Every project earns 1 to 5 stars, and each level requires everything below it,
-so a missing 4-star item caps an otherwise complete project at three stars. The
-built-in `star-ladder` profile rates every repository root against these levels,
+lintlint scores open-source projects. Every project earns 0 to 5 stars, and
+each level requires everything below it, so a missing 4-star item caps an
+otherwise complete project at three stars. The built-in `oss` profile is the
+default ladder: it rates every repository root against these levels,
 while `sealed` and this repository's own `rust` profile declare stricter tiers that
 replace the ladder in the projects they match. A check is either ok or a finding:
 any finding blocks the level it is attached to, so a missing required file caps
@@ -36,11 +37,19 @@ not repeat the repository's requirements. Aiming higher is only reporting, and
 
 | Level | Tier | Items the level adds |
 | --- | --- | --- |
-| 1 | Base | a git repository, a declared license and `.gitignore` covering the detected stacks |
-| 2 | Wired | a CI workflow, a `timeout-minutes` value on every job, cancelled superseded runs (deployments queue instead) and a pre-commit or prek hook configuration |
-| 3 | Hardened | SHA-pinned actions, least-privilege CI `permissions` and dependency caching |
-| 4 | Audited | the governance documents, a licence audit, vulnerability and OSV scanning, an OpenSSF badge and an OS matrix |
-| 5 | Sealed | build-provenance attestation, secret scanning and frozen installs |
+| Level | Tier | Intent | Items the `oss` ladder asks for |
+| --- | --- | --- | --- |
+| 1 | Base | a real, licensed project | a git repository, a declared license, a `README.md` and a `.gitignore` covering the detected stacks |
+| 2 | Wired | CI and hooks run, installs are locked | a CI workflow, a `timeout-minutes` value on every job, a pre-commit or prek hook configuration and the lockfile the manifests imply |
+| 3 | Hardened | CI cannot be hijacked or resolve unpinned code | SHA-pinned actions, least-privilege CI `permissions`, no `pull_request_target`, no untrusted expressions in `run:` and frozen installs |
+| 4 | Audited | dependencies, secrets and licences are watched, and it shows | the governance documents, a licence audit, vulnerability and OSV scanning, secret scanning, an OpenSSF badge and an OS matrix |
+| 5 | Sealed | releases are attested and the posture is reviewed | build-provenance attestation, an OpenSSF Scorecard workflow, a `SECURITY.md` with a private reporting channel and a reason for every ignored advisory |
+
+`sealed` keeps the same intent per level with stricter items, and the
+`check_levels` map attaches each profile check to the level of the same
+intent, so a level means the same thing whichever ladder rates a project.
+Cost optimisations such as dependency caching and cancelled superseded runs
+are not part of the ladder; a profile can still require them as checks.
 
 ## Install
 
@@ -212,61 +221,65 @@ Resolution order, first match wins:
 2. `.lintlint.toml` in the scanned directory or up to five ancestors;
 3. `$XDG_CONFIG_HOME/lintlint/config.toml` (or `~/.config/lintlint/config.toml`);
 4. the built-in profiles (`security-base`, `supply-chain`, `repo-hygiene`,
-   `sealed`, `repo`, `python-fast`, `python-slow`, `python-mypy`,
+   `sealed`, `oss`, `repo`, `python-fast`, `python-classic`, `python-mypy`,
    `python-legacy`, `python-rs`, `python-meson`, `meson-cpp`, `meson-rs`,
    `rust`, `node`, `ruby`, `generic`), see
    [`src/assets/default.toml`](src/assets/default.toml). The Python profiles
    require a `pyproject.toml` and forbid `setup.py`; `python-fast` is the uv +
-   ruff + ty variant and the default Python match, `python-slow` is uv + black +
-   pylint, `python-mypy` targets mypy, and `python-legacy` finds `setup.py`-only
+   ruff + ty variant and the default Python match, `python-classic` is black +
+   pylint and `python-mypy` is mypy with any formatter. Only `python-fast`
+   asks for uv: `python-classic` and `python-mypy` accept any package
+   manager's lockfile (`uv.lock`, `poetry.lock`, `pdm.lock` or PEP 751
+   `pylock.toml`), so a project keeps its tools. `python-legacy` finds `setup.py`-only
    projects and points them at `pyproject.toml`. `python-meson` extends
    `python-fast` for packages whose extensions are built with meson-python.
    `meson-cpp` detects native Meson projects (a `meson.build` plus
    `meson_options.txt`, `meson.options` or a `subprojects` directory), and
    `meson-rs` extends it for Meson + Cargo hybrid projects. `security-base`
-   requires `gitleaks` and forbids `detect-secrets`; `python-fast` and
-   `python-rs` extend it and also require `bandit`, `bandit` configuration and
+   requires `gitleaks` and forbids `detect-secrets`; every Python profile but
+   `python-legacy` extends it; `python-fast` and `python-rs` and also require `bandit`, `bandit` configuration and
    a gitleaks configuration; `python-rs` additionally requires CI to run
    `uv`, `ruff`, `ty`, `cargo clippy`, `cargo fmt` and `bandit`, so a tool the
    profile enforces in configuration cannot be missing from the pipeline. The Meson profiles require `gitleaks`, so a
    project cannot silently skip security and secrets scanning. `supply-chain`
-   requires advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins;
+   requires a lockfile, gitleaks, syft and full SHA pins for any stack;
    `repo-hygiene` requires the license, README, security policy, contribution,
    changelog and dependency-update files; `sealed` extends both for the
    strictest baseline and declares progressive star tiers that aim at the
-   Sealed tier, like the built-in ladder. Multi-word profile names use hyphens; `_` is accepted as an
+   Sealed tier. Neither names a language's tools, so they combine with a
+   stack profile: `--profile sealed,rust`. Multi-word profile names use hyphens; `_` is accepted as an
    alias, so `python-mypy` and
    `python_mypy` resolve to the same profile and reports use the hyphenated
-   spelling. The top-tier profile keeps its former `gold-oss` name as an
-   alias, so `--profile gold-oss` and `extends = ["gold-oss"]` resolve to
-   `sealed`.
+   spelling. Renamed profiles keep their former names as aliases:
+   `gold-oss` resolves to `sealed`, `star-ladder` to `oss` and `python-slow`
+   to `python-classic`, in `--profile` and in `extends`.
 
 ### Built-in profiles
 
 | Profile | Summary |
 | --- | --- |
 | `security-base` | gitleaks only, and forbids `detect-secrets` |
-| `supply-chain` | advisory scanning, `cargo deny`, gitleaks, syft and full SHA pins |
+| `supply-chain` | a lockfile, gitleaks, syft and full SHA pins, for any stack |
 | `repo-hygiene` | license, README, security policy, contribution, changelog and dependabot files, for a repository root |
 | `repo` | a folder with `.git` and its repository-level files: a license, `.gitignore`, a CI workflow and `README.md` |
-| `sealed` | supply chain plus repo governance and its own star tiers, for the Sealed level; `gold-oss` is an alias |
+| `oss` | the default open-source ladder, which rates every profile that declares no tiers of its own; `star-ladder` is an alias |
+| `sealed` | supply chain plus repo governance and a stricter, stack-neutral ladder, for the Sealed level; `gold-oss` is an alias |
 | `python-fast` | uv + ruff + ty, the default Python match |
-| `python-slow` | uv + black + pylint |
-| `python-mypy` | uv + mypy |
+| `python-classic` | black + pylint, with any package manager; `python-slow` is an alias |
+| `python-mypy` | mypy with any formatter and package manager |
 | `python-legacy` | `setup.py`-only projects, pointed at `pyproject.toml` |
 | `python-rs` | Python and Rust hybrid projects |
 | `python-meson` | Python packages whose extensions are built with meson-python |
 | `meson-cpp` | native C/C++ projects using Meson and Ninja |
 | `meson-rs` | Meson and Rust workspaces |
 | `rust` | Rust crates using `cargo fmt` + `clippy`, with this repository's own tiers |
-| `node` | Node and TypeScript packages |
+| `node` | Node and TypeScript packages, with an npm, pnpm, Yarn or Bun lockfile |
 | `ruby` | Ruby projects using Bundler and rubocop, with `bundler-audit` as the advisory scanner |
 | `jvm` | JVM projects built with Gradle or Maven |
 | `go` | Go modules and workspaces (`go.work`) using `golangci-lint`, with a `go.sum` lockfile |
 | `cmake-cpp` | C / C++ projects built and tested with CMake and CTest |
 | `shell` | shell scripts checked with `shellcheck`, detected by the shell scripts in the tree |
 | `kotlin` | Kotlin projects using `ktlint`, detected from the Kotlin DSL, a Kotlin lint config or the Kotlin plugin in `build.gradle` |
-| `star-ladder` | the ladder that rates profiles declaring no tiers of their own |
 | `generic` | fallback for repositories without a specialised profile |
 
 The `go` profile detects `go.mod` or `go.work`, compares the module versions
@@ -312,7 +325,7 @@ A profile attaches each check to its star level in a
 `"required tool" = 2` attaches a missing tool to Wired, so its finding caps
 the rating at that level. A profile can clear a built-in entry with
 `"required tool" = "none"`, for a check that does not apply to its stack.
-The built-in mapping lives in the `star-ladder` profile, and a stack profile
+The built-in mapping lives in the `oss` profile, and a stack profile
 can add, override or clear its own checks. Every executed check needs a
 level: one that no profile maps would neither block a level nor lower the
 rating, so the scan fails with a `check_levels` finding instead, including
@@ -333,7 +346,7 @@ the rating, and its ladder entry is cleared so the scan does not fail with a
 `check_levels` finding. `lintlint profile validate` rejects an ID that names
 no rule, and `--fix` never plans a skipped rule.
 
-A profile that declares no tiers is rated against the built-in `star-ladder`
+A profile that declares no tiers is rated against the built-in `oss`
 profile, so every project carries a rating; a profile that declares its own
 `[profiles.<name>.stars.<N>]` blocks replaces that ladder. The ladder aims at
 its highest level, so the report shows the gap to Sealed, and a project
@@ -419,7 +432,7 @@ LICENSE`), and a profile that passes a level another blocks adds a
 `star_ladder` finding naming both, so the level is not awarded and a ladder
 that drifted out of step is easy to spot. `--profile python,node` forces a
 list of profiles instead. Only the repository (and the `sealed` and
-`star-ladder` profiles) rate a project; `rust`, `shell` and the other stack
+`oss` profiles) rate a project; `rust`, `shell` and the other stack
 profiles check their own language rules without repeating the repository's
 files.
 
@@ -484,15 +497,16 @@ allow_gitignore_append = true
 gitignore_entries = [".gitleaks.toml-baseline", ".trufflehogignore"]
 
 [profiles.supply-chain]
-required_tools = ["cargo audit", "cargo deny", "gitleaks", "syft"]
+required_tools = ["gitleaks", "syft"]
 require_sha_pins = true
+require_lockfile = true                   # the lockfile the manifests imply
 
 [profiles.supply-chain.dependencies]
-lockfiles = ["Cargo.lock", "uv.lock", "package-lock.json"]
-advisory_tools = ["cargo audit", "cargo deny", "uv audit", "trivy", "grype"]
+advisory_tools = ["cargo audit"]          # every entry must run in CI or hooks
 
 [profiles.repo-hygiene]
-required_files = ["README.md", "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", ".github/dependabot.yml"]
+require_license = true                    # LICENSE, one file per license, or LICENSES/
+required_files = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", ".github/dependabot.yml"]
 
 [profiles.gold]
 extends = ["supply-chain", "repo-hygiene"]
@@ -508,6 +522,7 @@ description = "Modern Python & Rust hybrid project profile"
 detect_all = ["pyproject.toml", "Cargo.toml"]   # all must be present
 detect_any = []                                  # optional: at least one must be present
 # detect_content = { "build.gradle" = ["org.jetbrains.kotlin.jvm"] }  # optional: a marker inside a file
+# detect_priority = 1                            # optional: wins a tie with same-marker profiles
 
 [profiles.python-rs.checks]
 require_git = true
@@ -649,7 +664,7 @@ with the built-in configuration.
 | `ci.required_workflow_triggers` | warn | Trigger declared in some workflow |
 | `ci.required_steps` | error | Step appears as a whole-word command in a GitHub `run`/`uses`, a GitLab job script or a CircleCI `run` step, so a step merely *named* after the tool does not count; a step that only survives in GitHub comments is reported as such, and when CI runs the hook manager (`pre-commit run`, `prek run`, a prek action) the tools configured in the hooks count too, including the commands behind standard remote hook ids (`ruff-check` → `ruff check`, `clippy` → `cargo clippy`) |
 | branch filters | warn | `push`/`pull_request` branch filters match at least one local ref |
-| `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`, `uv.lock`, `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`) exist; Cargo, uv and npm workspace members use the workspace root's lockfile, and an ignored lockfile is a warning |
+| `require_lockfile` | error / warn | Lockfiles implied by the manifests (`Cargo.lock`; `uv.lock`/`poetry.lock`/`pdm.lock`/`pylock.toml`; `package-lock.json`/`pnpm-lock.yaml`/`yarn.lock`/`bun.lock`/`bun.lockb`) exist; Cargo, uv and npm workspace members use the workspace root's lockfile, and an ignored lockfile is a warning |
 | `dependencies.lockfiles` | error / warn | Explicit lockfile list that must exist |
 | `forbid_wildcard_deps` | warn | `Cargo.toml` and `pyproject.toml` requirements are pinned: flags `*`, `>=0.0.0`, lower-bound-only specs and bare Python requirements |
 | `check_workspace_deps` | warn | Cargo workspace members inherit `[workspace.dependencies]` instead of pinning a conflicting version |
@@ -703,9 +718,12 @@ the profiles that ask for it (`(repo, rust, shell)`), not one copy each.
 
 Profiles are scored by specificity (`detect_all` counts double, `detect_any`
 once); the highest scoring match wins. When marker scores tie, the profile
-whose `required_tools` appear most often in `pyproject.toml` wins, so a project
-configuring black + pylint selects `python-slow` instead of the ruff profile;
-remaining ties are resolved by name. A profile without detection rules acts as
+whose tools fit `pyproject.toml` best wins: each of its `required_tools` the
+file names counts for it and each of its `forbidden_tools` counts against it,
+so a project configuring black + pylint selects `python-classic` and one
+configuring mypy does not select a profile that forbids mypy. Next the higher
+`detect_priority` wins (`python-fast` sets 1, so a bare `pyproject.toml`
+selects it), and remaining ties are resolved by name. A profile without detection rules acts as
 a fallback.
 
 ## Baselines, suppressions and change scoping

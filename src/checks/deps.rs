@@ -169,13 +169,21 @@ fn discovered_requirements(root: &Path) -> Vec<LockRequirement> {
     }
     if python_declares_dependencies(root) {
         requirements.push(LockRequirement::new(
-            &["uv.lock"],
+            // Any Python package manager's lockfile pins the graph: uv,
+            // Poetry, PDM or a PEP 751 `pylock.toml`.
+            &["uv.lock", "poetry.lock", "pdm.lock", "pylock.toml"],
             "pyproject.toml declares dependencies",
         ));
     }
     if node_declares_dependencies(root) {
         requirements.push(LockRequirement::new(
-            &["package-lock.json", "pnpm-lock.yaml", "yarn.lock"],
+            &[
+                "package-lock.json",
+                "pnpm-lock.yaml",
+                "yarn.lock",
+                "bun.lock",
+                "bun.lockb",
+            ],
             "package.json declares dependencies",
         ));
     }

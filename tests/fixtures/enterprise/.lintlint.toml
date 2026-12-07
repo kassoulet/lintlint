@@ -1,4 +1,4 @@
 # Rated against the built-in five-level ladder: this profile declares no tiers.
 [profiles.ladder]
 detect_all = ["README.md"]
-description = "Fixture that reaches the sixth ladder level"
+description = "Fixture that reaches the fifth ladder level"

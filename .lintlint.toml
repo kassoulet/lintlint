@@ -41,7 +41,8 @@ forbid_untrusted_expressions = true
 [profiles.rust.stars.1]
 require_git = true
 require_license = true
-required_files = ["README.md", "LICENSE", ".gitignore"]
+# `require_license` covers LICENSE, one file per license or LICENSES/.
+required_files = ["README.md", ".gitignore"]
 
 [profiles.rust.stars.2]
 require_pre_commit_config = true
@@ -58,7 +59,7 @@ check_ci_hook_parity = true
 [profiles.rust.stars.4]
 # `.github/dependabot.yml` moves a dependency off a vulnerable release, so
 # a finding can actually be fixed instead of only being reported.
-required_files = ["LICENSE", "SECURITY.md", "CHANGELOG.md", ".github/dependabot.yml"]
+required_files = ["SECURITY.md", "CHANGELOG.md", ".github/dependabot.yml"]
 require_sha_pins = true
 require_ci_permissions = true
 forbid_pull_request_target = true

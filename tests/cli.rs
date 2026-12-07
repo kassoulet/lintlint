@@ -100,6 +100,7 @@ fn skip_rules_drops_findings_and_keeps_the_rating() {
         "[project]\nname = \"demo\"\n",
     );
     write(&dir.path().join("LICENSE"), "MIT\n");
+    write(&dir.path().join("README.md"), "# demo\n");
     write(
         &dir.path().join(".gitignore"),
         ".venv\n__pycache__\n*.pyc\n",
@@ -2199,6 +2200,12 @@ fn builtin_ruby_profile_requires_the_bundler_lockfile_and_tools() {
         &dir.path().join(".rubocop.yml"),
         "AllCops:\n  NewCops: enable\n",
     );
+    // bundler-audit is the stack's advisory scanner, so it has to run, not
+    // only appear in the Gemfile.
+    write(
+        &dir.path().join(".github/workflows/ci.yml"),
+        "on: [push]\njobs:\n  audit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bundle exec bundler-audit check --update\n",
+    );
 
     let output = run(&["scan", ".", "--format", "json"], dir.path());
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -2508,7 +2515,7 @@ fn maven_build_files_feed_ci_parity() {
 
 #[test]
 fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
-    for (profile, tool) in [("python-slow", "black"), ("python-mypy", "mypy")] {
+    for (profile, tool) in [("python-classic", "black"), ("python-mypy", "mypy")] {
         let dir = tempfile::tempdir().unwrap();
         write(
             &dir.path().join("pyproject.toml"),
@@ -2556,7 +2563,7 @@ fn builtin_python_profiles_require_their_tools_and_ban_setup_py() {
 fn builtin_python_profile_is_selected_from_pyproject_tools() {
     for (expected, tools) in [
         ("python-fast", vec!["ruff", "ty"]),
-        ("python-slow", vec!["black", "pylint"]),
+        ("python-classic", vec!["black", "pylint"]),
         ("python-mypy", vec!["mypy"]),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -4388,8 +4395,9 @@ fn check_levels_lists_every_check_with_its_level() {
         (1, "Base", "git repository"),
         (2, "Wired", "pre-commit"),
         (3, "Hardened", "toolchain"),
-        (4, "Audited", "security policy"),
-        (5, "Sealed", "hermetic"),
+        (3, "Hardened", "hermetic"),
+        (4, "Audited", "secret scanner"),
+        (5, "Sealed", "security policy"),
     ] {
         assert!(
             levels.iter().any(|line| {

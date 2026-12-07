@@ -179,7 +179,7 @@ const REQUIREMENTS: &[(&str, Option<u8>, &str, Detail)] = &[
     ),
     (
         "require_scorecard_ci",
-        Some(4),
+        Some(5),
         "`ossf/scorecard-action` runs in a `.github/workflows/*.yml` triggered by a push to `main` or `master`.",
         Detail::None,
     ),
@@ -205,6 +205,18 @@ const REQUIREMENTS: &[(&str, Option<u8>, &str, Detail)] = &[
         "require_osv_scanner",
         Some(4),
         "`osv-scanner` is named in a scanned CI or hook file.",
+        Detail::None,
+    ),
+    (
+        "require_security_policy",
+        Some(5),
+        "`SECURITY.md` has a security heading, says how to report a vulnerability and names a private channel (private reporting, an email address or a disclosure process).",
+        Detail::None,
+    ),
+    (
+        "forbid_ignored_cves_without_reason",
+        Some(5),
+        "Every advisory ignored in `audit.toml`, `deny.toml` or `.pip-audit.toml` is a table entry with a `reason` or an expiry date, not a bare id.",
         Detail::None,
     ),
     (
@@ -603,7 +615,7 @@ mod tests {
 
         let base: toml::Value = toml::from_str("description = \"Base rules\"\n").unwrap();
         assert!(selection("repo-hygiene", &base).starts_with("Not auto-selected"));
-        assert!(selection("star-ladder", &base).contains("rated against this ladder"));
+        assert!(selection("oss", &base).contains("rated against this ladder"));
     }
 
     #[test]

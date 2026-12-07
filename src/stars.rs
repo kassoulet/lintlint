@@ -28,7 +28,7 @@ pub const TIER_NAMES: [&str; 5] = ["Base", "Wired", "Hardened", "Audited", "Seal
 /// language profile only checks its language rules, so it never repeats the
 /// repository's files (a missing `SECURITY.md` is the `repo` profile's job).
 pub fn rates(name: &str, profile: &Profile) -> bool {
-    !profile.stars.is_empty() || matches!(name, "repo" | "repo-hygiene" | "sealed" | "star-ladder")
+    !profile.stars.is_empty() || matches!(name, "repo" | "repo-hygiene" | "sealed" | "oss")
 }
 
 /// The star levels every matched profile declares for its checks, with the

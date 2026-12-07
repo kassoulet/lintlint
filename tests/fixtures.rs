@@ -346,7 +346,7 @@ fn node_fixture_reports_lockfile_toolchain_parity_and_ignores() {
 
     let messages = messages_of(&report);
     for needle in [
-        "Missing lockfile: none of package-lock.json, pnpm-lock.yaml, yarn.lock exists",
+        "Missing lockfile: none of package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, bun.lockb exists",
         "CI installs Node 20 but package.json requires Node >=22.0.0",
         "Hook/CI parity: \"prettier\" is configured in .pre-commit-config.yaml but no CI configuration runs it",
         "Hook/CI parity: \"eslint\" runs in CI but is not configured in .pre-commit-config.yaml",
@@ -1683,7 +1683,6 @@ fn enterprise_gap_reports_each_new_criterion() {
     let checks = blocker_checks(&report);
     for check in [
         "pre_commit_config",
-        "ci_caching",
         "license_audit",
         "advisory",
         "osv_scanner",
@@ -1691,6 +1690,7 @@ fn enterprise_gap_reports_each_new_criterion() {
         "slsa_provenance",
         "hermetic_build",
         "secret_scanning",
+        "scorecard_ci",
     ] {
         assert!(checks.iter().any(|found| found == check), "{checks:?}");
     }

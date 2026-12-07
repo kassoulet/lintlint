@@ -30,8 +30,11 @@ gitignore_entries = [".gitleaks.toml-baseline", ".trufflehogignore"]
 # ------------------------------------------------------------------------------
 [profiles.python-fast]
 extends = ["security-base"]
-description = "Python project using uv + ruff + ty (fast path)"
+description = "Python project using the Astral stack: uv + ruff + ty"
 detect_all = ["pyproject.toml"]
+# The default Python profile: a pyproject that configures none of the Python
+# profiles' tools selects this one.
+detect_priority = 1
 
 [profiles.python-fast.checks]
 required_tools = ["uv", "ruff", "ty", "bandit"]
@@ -53,39 +56,49 @@ lockfiles = ["uv.lock"]
 # ------------------------------------------------------------------------------
 # PROFILE: Python with black + pylint
 # ------------------------------------------------------------------------------
-[profiles.python-slow]
-description = "Python project using uv + black + pylint (slower path)"
+# The classic toolchain, for projects that keep the established Python tools.
+# The package manager is free: any committed lockfile (uv, Poetry, PDM or
+# PEP 751 `pylock.toml`) satisfies `require_lockfile`. Formerly `python-slow`,
+# a name that still resolves here.
+[profiles.python-classic]
+extends = ["security-base"]
+description = "Python project using black + pylint, with any package manager"
 detect_all = ["pyproject.toml"]
 
-[profiles.python-slow.checks]
-required_tools = ["uv", "black", "pylint", "bandit", "gitleaks"]
-forbidden_tools = ["ruff", "ty", "flake8", "autopep8"]
+[profiles.python-classic.checks]
+required_tools = ["black", "pylint", "bandit"]
+forbidden_tools = ["autopep8", "yapf"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
 
-[profiles.python-slow.dependencies]
-lockfiles = ["uv.lock"]
+[profiles.python-classic.inheritance]
+required_tools_mode = "extend"
+forbidden_tools_mode = "extend"
 
-[profiles.python-slow.toml_sections]
+[profiles.python-classic.toml_sections]
 "pyproject.toml" = ["tool.black", "tool.bandit"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: Python with mypy
 # ------------------------------------------------------------------------------
+# mypy is the type checker; the formatter, linter and package manager are
+# free, so ruff + mypy and black + mypy both fit, with any committed lockfile.
 [profiles.python-mypy]
-description = "Python project using uv + mypy"
+extends = ["security-base"]
+description = "Python project type-checked with mypy, with any formatter and package manager"
 detect_all = ["pyproject.toml"]
 
 [profiles.python-mypy.checks]
-required_tools = ["uv", "mypy", "bandit", "gitleaks"]
-forbidden_tools = ["flake8", "autopep8"]
+required_tools = ["mypy", "bandit"]
+forbidden_tools = ["autopep8"]
 forbidden_files = ["setup.py"]
 require_lockfile = true
 forbid_wildcard_deps = true
 
-[profiles.python-mypy.dependencies]
-lockfiles = ["uv.lock"]
+[profiles.python-mypy.inheritance]
+required_tools_mode = "extend"
+forbidden_tools_mode = "extend"
 
 [profiles.python-mypy.toml_sections]
 "pyproject.toml" = ["tool.mypy", "tool.bandit"]
@@ -141,16 +154,18 @@ lockfiles = ["uv.lock", "Cargo.lock"]
 [profiles.supply-chain]
 description = "Strict supply chain security, vulnerability scanning, and SBOM generation"
 
+# Stack-neutral: the lockfile is the one the project's manifests imply, and
+# the advisory scan is the star ladder's `require_vulnerability_scan`, which
+# any one scanner of the stack in use satisfies. A stack profile that wants a
+# specific scanner lists it in `[profiles.<name>.dependencies] advisory_tools`,
+# where every entry must run.
 [profiles.supply-chain.checks]
 require_git = true
 require_ci = true
-required_tools = ["cargo audit", "cargo deny", "gitleaks", "syft"]
+required_tools = ["gitleaks", "syft"]
 forbidden_tools = []
 require_sha_pins = true
-
-[profiles.supply-chain.dependencies]
-lockfiles = ["Cargo.lock", "uv.lock", "package-lock.json"]
-advisory_tools = ["cargo audit", "cargo deny", "uv audit", "trivy", "grype"]
+require_lockfile = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: repository governance and documentation completeness
@@ -166,9 +181,10 @@ description = "OpenSSF Scorecard standards, documentation completeness, and lice
 
 [profiles.repo-hygiene.checks]
 require_git = true
+# `require_license` accepts `LICENSE`, one file per license or `LICENSES/`.
+require_license = true
 required_files = [
   "README.md",
-  "LICENSE",
   "CONTRIBUTING.md",
   "CODE_OF_CONDUCT.md",
   "SECURITY.md",
@@ -230,43 +246,55 @@ forbid_wildcard_deps = true
 forbid_pull_request_target = true
 forbid_untrusted_expressions = true
 
+# The `oss` ladder with stricter criteria at each level. Every level keeps the
+# same intent as `oss`, and nothing here names a language's tools, so any
+# stack can be held to it next to its own profile (`--profile sealed,rust`).
 [profiles.sealed.stars.1]
 require_git = true
 require_license = true
 required_files = ["README.md", ".gitignore"]
+require_clean_gitignore = true
 
 [profiles.sealed.stars.2]
+require_ci = true
+require_job_timeouts = true
 require_pre_commit_config = true
-require_installed_hooks = ["pre-commit"]
-required_tools = ["uv", "ruff", "ty"]
 require_lockfile = true
-forbidden_tools = ["black", "mypy", "setup.py"]
+require_prek = true
+require_installed_hooks = ["pre-commit"]
 check_ci_hook_parity = true
 require_suppression_reason = true
-advisory_tools = ["cargo audit", "uv audit"]
 
 [profiles.sealed.stars.3]
-required_files = ["LICENSE", "SECURITY.md", "CHANGELOG.md"]
 require_sha_pins = true
-forbid_wildcard_deps = true
 require_ci_permissions = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true
+require_hermetic_builds = true
+forbid_wildcard_deps = true
 
 [profiles.sealed.stars.4]
 required_files = [
+  "SECURITY.md",
   "CONTRIBUTING.md",
+  "CHANGELOG.md",
   "CODE_OF_CONDUCT.md",
-  ".devcontainer/devcontainer.json",
+  ".github/dependabot.yml",
 ]
-required_tools = ["gitleaks", "syft"]
+require_license_audit = true
+require_vulnerability_scan = true
+require_osv_scanner = true
+require_secret_scanning = true
+require_openssf_badge = true
 require_matrix_dimensions = ["os"]
-require_scorecard_ci = true
+required_tools = ["syft"]
 
 [profiles.sealed.stars.5]
 require_slsa_provenance = true
-require_secret_scanning = true
-require_hermetic_builds = true
-require_ci_caching = true
-require_clean_gitignore = true
+require_scorecard_ci = true
+require_security_policy = true
+forbid_ignored_cves_without_reason = true
+required_files = [".devcontainer/devcontainer.json"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: Meson / Ninja C/C++ project
@@ -278,7 +306,9 @@ detect_any = ["meson_options.txt", "meson.options", "subprojects"]
 
 [profiles.meson-cpp.checks]
 required_tools = ["meson", "ninja", "gitleaks"]
-forbidden_tools = ["cmake", "autotools", "make"]
+# `make` is not forbidden as a tool: a `make docs` target or a hook calling
+# make is common next to Meson. The Makefile itself is still forbidden.
+forbidden_tools = ["cmake", "autotools"]
 required_files = ["meson.build"]
 forbidden_files = ["CMakeLists.txt", "Makefile", "configure.ac", "Makefile.am"]
 require_lockfile = false
@@ -297,7 +327,7 @@ detect_all = ["meson.build", "Cargo.toml"]
 
 [profiles.meson-rs.checks]
 required_tools = ["meson", "ninja", "cargo", "cargo clippy", "cargo fmt", "gitleaks"]
-forbidden_tools = ["cmake", "make"]
+forbidden_tools = ["cmake"]
 
 # ------------------------------------------------------------------------------
 # PROFILE: Python package with Meson-built extensions
@@ -342,7 +372,11 @@ lockfiles = ["Cargo.lock"]
 description = "Node / TypeScript package"
 detect_all = ["package.json"]
 
+# The lockfile is whichever the package manager writes: npm, pnpm, Yarn or
+# Bun. The linter is left to the project (eslint, biome, oxlint...).
 [profiles.node.checks]
+require_lockfile = true
+forbid_wildcard_deps = true
 check_toolchain_consistency = true
 
 # ------------------------------------------------------------------------------
@@ -435,53 +469,66 @@ required_tools = ["gradle"]
 check_toolchain_consistency = true
 
 # ------------------------------------------------------------------------------
-# PROFILE: built-in star ladder
+# PROFILE: open-source star ladder (the default rating)
 # ------------------------------------------------------------------------------
-# A profile that declares no `[profiles.<name>.stars.<N>]` tier is rated
-# against this ladder, so every project gets a star rating. A profile with its
-# own tiers replaces the ladder instead of extending it.
-[profiles.star-ladder]
-description = "Default star ladder for profiles that declare no tiers of their own"
+# lintlint scores open-source projects, so every repository is rated against
+# this ladder unless its profile declares `[profiles.<name>.stars.<N>]` tiers
+# of its own, which replace it. Formerly `star-ladder`, a name that still
+# resolves here.
+#
+# Each level has one intent, and every ladder (this one, `sealed`, and the
+# `check_levels` map below) places a criterion by that intent:
+#   1 Base      it is a real, licensed project
+#   2 Wired     CI and hooks run, and installs are locked
+#   3 Hardened  CI cannot be hijacked or resolve unpinned code
+#   4 Audited   dependencies, secrets and licences are watched, the
+#               governance documents exist, and the public signals show it
+#   5 Sealed    releases are attested and the security posture is reviewed
+[profiles.oss]
+description = "Open-source project ladder: the default rating for every repository"
 # With no explicit target the report aims at the whole ladder; lower it with
 # `default_star_target` or the project's own `[profiles.<name>.stars.<N>]` blocks.
 
-[profiles.star-ladder.stars.1]
+[profiles.oss.stars.1]
 require_git = true
 require_license = true
-required_files = [".gitignore"]
+required_files = ["README.md", ".gitignore"]
 require_clean_gitignore = true
 
-[profiles.star-ladder.stars.2]
+[profiles.oss.stars.2]
 require_ci = true
 require_job_timeouts = true
-require_concurrency_cancel = true
 require_pre_commit_config = true
+require_lockfile = true
 
-[profiles.star-ladder.stars.3]
+[profiles.oss.stars.3]
 require_sha_pins = true
 require_ci_permissions = true
-require_ci_caching = true
+forbid_pull_request_target = true
+forbid_untrusted_expressions = true
+require_hermetic_builds = true
 
-[profiles.star-ladder.stars.4]
+[profiles.oss.stars.4]
 required_files = [
-  "LICENSE",
   "SECURITY.md",
   "CONTRIBUTING.md",
   "CHANGELOG.md",
   "CODE_OF_CONDUCT.md",
 ]
-require_matrix_dimensions = ["os"]
 require_license_audit = true
 require_vulnerability_scan = true
-# One multi-ecosystem scan and a displayed OpenSSF badge, so Audited also
-# points at the OSV database and at a public supply-chain signal.
 require_osv_scanner = true
-require_openssf_badge = true
-
-[profiles.star-ladder.stars.5]
-require_slsa_provenance = true
 require_secret_scanning = true
-require_hermetic_builds = true
+# Public supply-chain signals: an OpenSSF badge (Best Practices or Scorecard)
+# and a CI matrix covering Linux, macOS and Windows.
+require_openssf_badge = true
+require_matrix_dimensions = ["os"]
+
+[profiles.oss.stars.5]
+require_slsa_provenance = true
+require_scorecard_ci = true
+require_security_policy = true
+forbid_ignored_cves_without_reason = true
 
 # ------------------------------------------------------------------------------
 # PROFILE: fallback
@@ -500,7 +547,7 @@ required_files = [".gitignore"]
 # attached to. Keys match a check-name prefix, so `"required tool"` covers
 # `required tool "shellcheck"`. A profile can override an entry in its own
 # `[profiles.<name>.check_levels]` block.
-[profiles.star-ladder.check_levels]
+[profiles.oss.check_levels]
 # Base: the repository, its license, its .gitignore and the files and tools
 # it declares.
 "git repository" = 1
@@ -545,19 +592,20 @@ required_files = [".gitignore"]
 "cargo deny" = 4
 "bandit" = 4
 "gitleaks" = 4
+"secret scanner" = 4
 "SBOM" = 4
 "matrix" = 4
 "badge" = 4
-"scorecard" = 4
-"security policy" = 4
 "readme" = 4
 "changelog" = 4
 "contributing" = 4
 "code of conduct" = 4
 "secret hygiene" = 4
-# Sealed: reproducible, attested and hermetic builds.
+# Hardened also covers installs that cannot resolve new code.
+"frozen" = 3
+"hermetic" = 3
+# Sealed: attested releases and a reviewed security posture.
 "provenance" = 5
-"secret scanner" = 5
-"frozen" = 5
-"hermetic" = 5
+"scorecard" = 5
+"security policy" = 5
 "devcontainer" = 5

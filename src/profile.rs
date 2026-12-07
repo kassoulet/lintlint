@@ -171,12 +171,15 @@ pub fn score(profile: &Profile) -> usize {
         + usize::from(profile.detect_shell_scripts)
 }
 
-/// How many of a profile's required tools appear in `pyproject.toml`.
+/// How well a profile's tools fit `pyproject.toml`: each required tool it
+/// configures counts for the profile, and each forbidden tool it configures
+/// counts against it.
 ///
-/// Several Python profiles share the same marker, so tool coverage is a better
+/// Several Python profiles share the same marker, so tool fit is a better
 /// tie-breaker than the profile name: a pyproject that configures black and
-/// pylint should select `python-slow`, not whichever name sorts first.
-fn configured_tools(root: &Path, profile: &Profile) -> usize {
+/// pylint should select `python-classic`, not whichever name sorts first, and
+/// one that configures mypy should not select a profile that forbids it.
+fn configured_tools(root: &Path, profile: &Profile) -> i64 {
     let Ok(contents) = std::fs::read_to_string(root.join("pyproject.toml")) else {
         return 0;
     };
@@ -184,15 +187,17 @@ fn configured_tools(root: &Path, profile: &Profile) -> usize {
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
         .collect();
-    profile
-        .checks
-        .required_tools
-        .iter()
-        .filter(|tool| {
-            code.iter()
-                .any(|line| crate::checks::token_scanner::line_matches(line, tool))
-        })
-        .count()
+    let configured = |tools: &[String]| -> i64 {
+        let count = tools
+            .iter()
+            .filter(|tool| {
+                code.iter()
+                    .any(|line| crate::checks::token_scanner::line_matches(line, tool))
+            })
+            .count();
+        i64::try_from(count).unwrap_or(i64::MAX)
+    };
+    configured(&profile.checks.required_tools) - configured(&profile.checks.forbidden_tools)
 }
 
 /// Every profile that applies to `root`, most specific first.
@@ -204,12 +209,12 @@ fn configured_tools(root: &Path, profile: &Profile) -> usize {
 /// `python-rs`, not again by `rust`.
 ///
 /// Equal marker sets prefer the profile whose tools are configured, then the
-/// name, for deterministic output.
+/// higher `detect_priority`, then the name, for deterministic output.
 pub fn detect_matches<'a>(
     root: &Path,
     profiles: &'a BTreeMap<String, Profile>,
 ) -> Vec<(&'a str, &'a Profile)> {
-    let mut candidates: Vec<(usize, usize, &str, &Profile)> = profiles
+    let mut candidates: Vec<(usize, i64, &str, &Profile)> = profiles
         .iter()
         .filter(|(_, profile)| {
             !profile.detect_all.is_empty()
@@ -232,6 +237,7 @@ pub fn detect_matches<'a>(
             .0
             .cmp(&left.0)
             .then(right.1.cmp(&left.1))
+            .then(right.3.detect_priority.cmp(&left.3.detect_priority))
             .then(left.2.cmp(right.2))
     });
 

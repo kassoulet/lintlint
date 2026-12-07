@@ -20,8 +20,9 @@ pub const CONFIG_FILE_NAME: &str = ".lintlint.toml";
 
 const BUILTIN_CONFIG: &str = include_str!("assets/default.toml");
 
-/// Built-in profile whose star tiers rate profiles that declare none.
-pub const STAR_LADDER_PROFILE: &str = "star-ladder";
+/// Built-in profile whose star tiers rate profiles that declare none: the
+/// open-source ladder every repository is scored against by default.
+pub const STAR_LADDER_PROFILE: &str = "oss";
 
 pub const DEFAULT_IGNORE_DIRECTORIES: &[&str] = &[
     ".git",
@@ -98,15 +99,23 @@ pub const SEALED_PROFILE: &str = "sealed";
 /// existing `--profile gold-oss` or `extends = ["gold-oss"]` keeps working.
 pub const LEGACY_GOLD_OSS_PROFILE: &str = "gold-oss";
 
+/// Former names of renamed built-in profiles and the name each now resolves
+/// to, so an existing `--profile` or `extends` entry keeps working.
+const RENAMED_PROFILES: &[(&str, &str)] = &[
+    (LEGACY_GOLD_OSS_PROFILE, SEALED_PROFILE),
+    ("star-ladder", STAR_LADDER_PROFILE),
+    ("python-slow", "python-classic"),
+];
+
 /// Profile names use hyphens as their canonical separator, and lookups accept
-/// either `-` or `_` through this normalization. The old `gold-oss` spelling
-/// of the top-tier profile normalizes to its rename, `sealed`.
+/// either `-` or `_` through this normalization. A renamed built-in profile's
+/// former name, such as `gold-oss` or `star-ladder`, normalizes to its new one.
 pub fn normalize_profile_name(name: &str) -> String {
     let canonical = name.replace('_', "-");
-    if canonical == LEGACY_GOLD_OSS_PROFILE {
-        return SEALED_PROFILE.to_string();
-    }
-    canonical
+    RENAMED_PROFILES
+        .iter()
+        .find(|(old, _)| *old == canonical)
+        .map_or(canonical, |(_, new)| (*new).to_string())
 }
 
 impl Config {
@@ -145,6 +154,10 @@ pub struct Profile {
     /// `#!` line naming a shell. A CI job that runs `shellcheck` alone does
     /// not make the project a shell one.
     pub detect_shell_scripts: bool,
+    /// Tie-breaker between profiles with the same markers and the same number
+    /// of configured tools: the higher priority wins before the name does, so
+    /// a bare `pyproject.toml` selects the intended default Python profile.
+    pub detect_priority: i32,
     pub checks: Checks,
     /// Star level each check's findings block, keyed by a check-name prefix:
     /// `"required tool" = 2` attaches a missing tool to the Wired level.
@@ -1016,6 +1029,21 @@ extends = ["gold-oss"]
         let (name, profile) = config.profile(LEGACY_GOLD_OSS_PROFILE).expect("sealed");
         assert_eq!(name, SEALED_PROFILE);
         assert_eq!(profile.extends, vec!["supply-chain", "repo-hygiene"]);
+    }
+
+    #[test]
+    fn renamed_builtin_profiles_resolve_from_their_former_names() {
+        let config = parse_str(BUILTIN_CONFIG, "builtin").unwrap();
+        assert_eq!(
+            config.profile("star-ladder").unwrap().0,
+            STAR_LADDER_PROFILE
+        );
+        assert_eq!(config.profile("star_ladder").unwrap().0, "oss");
+        assert_eq!(config.profile("python-slow").unwrap().0, "python-classic");
+        assert!(
+            !builtin_ladder().stars.is_empty(),
+            "the oss ladder is the default"
+        );
     }
 
     #[test]
