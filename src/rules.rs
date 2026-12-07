@@ -3,7 +3,7 @@
 //! One entry per stable rule ID: what the rule asks for, the check group that
 //! runs it, the star level it blocks by default, and the fix category that can
 //! repair it. `lintlint explain` prints this; the tests keep it in step with
-//! the README's rule table.
+//! the rule table in `docs/checks.md`.
 
 use crate::checks::Category;
 use crate::fix::FixCategory;
@@ -514,11 +514,13 @@ mod tests {
 
     use super::{RULES, find};
 
-    /// The stable IDs documented in the README's rule table.
+    /// The stable IDs documented in the rule table of `docs/checks.md`.
     fn documented() -> BTreeSet<String> {
-        let readme = include_str!("../README.md");
-        let start = readme.find("## Rule IDs").expect("README rule table");
-        let table = &readme[start + "## Rule IDs".len()..];
+        let doc = include_str!("../docs/checks.md");
+        let start = doc
+            .find("## Rule IDs")
+            .expect("rule table in docs/checks.md");
+        let table = &doc[start + "## Rule IDs".len()..];
         let table = &table[..table.find("\n## ").unwrap_or(table.len())];
         let mut ids = BTreeSet::new();
         for word in table.split('`').skip(1).step_by(2) {
@@ -553,7 +555,10 @@ mod tests {
             .map(|rule| rule.id)
             .filter(|id| !documented.contains(*id))
             .collect();
-        assert!(extra.is_empty(), "not in the README table: {extra:?}");
+        assert!(
+            extra.is_empty(),
+            "not in the docs/checks.md table: {extra:?}"
+        );
     }
 
     #[test]

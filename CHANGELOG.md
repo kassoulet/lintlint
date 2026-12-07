@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The README is now an introduction: what lintlint does, a sample report,
+  installation, the star levels, the profiles and CI use. The reference
+  material moved to `docs/`: `usage.md`, `configuration.md`, `checks.md`
+  (with the rule ID table), `limitations.md` and `development.md`. Outdated
+  statements were corrected on the way: the release tag in the install
+  example, the sample output, and a note that called `--fix` unimplemented.
 - The corpus gains 17 projects: Flask, httpx, pydantic, tokio, Vite, Hono,
   cobra, fzf, Prometheus, OkHttp, Spring PetClinic, Guava, HarfBuzz,
   libvips, meson-python, RuboCop and Sinatra, so Go, the JVM, Meson and

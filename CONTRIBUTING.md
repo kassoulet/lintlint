@@ -2,6 +2,8 @@
 
 Thanks for improving lintlint. The checks are the product, so a change that
 adds or changes a finding needs a fixture and a test that shows it.
+[docs/development.md](docs/development.md) describes the architecture, the
+hooks and the CI this repository runs.
 
 ## Setup
 
@@ -43,8 +45,13 @@ on its `check`, `severity` and message in `tests/fixtures.rs`.
   are skipped wherever commands and tools are matched.
 * Findings carry a hint when the fix is not obvious, and every finding names
   the file and line it comes from when it has one.
-* New configuration keys are documented in the README table next to the check
-  that reads them, and need a validation error for out-of-range values.
+* New configuration keys are documented in
+  [docs/configuration.md](docs/configuration.md) and the checks that read them
+  in [docs/checks.md](docs/checks.md), and need a validation error for
+  out-of-range values.
+* A change to a check or a ladder is measured against the calibration corpus
+  with `scripts/corpus.sh --check`; see
+  [docs/development.md](docs/development.md#calibration-corpus).
 
 ## Commit messages
 
