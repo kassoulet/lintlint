@@ -449,6 +449,10 @@ fn grouped_violations(project: &ProjectReport) -> Vec<(&Violation, Vec<usize>)> 
             groups.push((violation, Vec::new()));
         }
     }
+    // By the star level each finding blocks, lowest first, so the report reads
+    // in the order the levels are earned; the stable sort keeps the severity
+    // order within a level, and findings without a level come last.
+    groups.sort_by_key(|(violation, _)| violation.level.unwrap_or(u8::MAX));
     groups
 }
 
@@ -820,7 +824,7 @@ fn escape_property(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{fingerprint, junit, stars_line};
+    use super::{fingerprint, grouped_violations, junit, stars_line};
     use crate::report::{ProjectReport, Severity, StarReport, Status, Violation, WorkspaceReport};
     use crate::stars::tier_name;
 
@@ -918,6 +922,27 @@ mod tests {
             fixes: Vec::new(),
             modernize: None,
         }
+    }
+
+    #[test]
+    fn human_findings_are_ordered_by_star_level() {
+        let mut project = rated_project(1, 5);
+        for (level, severity, message) in [
+            (Some(4), Severity::Error, "four"),
+            (None, Severity::Error, "none"),
+            (Some(3), Severity::Warn, "three warn"),
+            (Some(3), Severity::Error, "three error"),
+            (Some(2), Severity::Warn, "two"),
+        ] {
+            let mut violation = Violation::new("demo", severity, message);
+            violation.level = level;
+            project.violations.push(violation);
+        }
+        let order: Vec<&str> = grouped_violations(&project)
+            .iter()
+            .map(|(violation, _)| violation.message.as_str())
+            .collect();
+        assert_eq!(order, ["two", "three warn", "three error", "four", "none"]);
     }
 
     #[test]

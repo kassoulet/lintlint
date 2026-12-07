@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The human report lists findings by the star level they block, lowest
+  first and errors first within a level, so they read in the order the
+  levels are earned. Machine formats keep their order.
 - The README is now an introduction: what lintlint does, a sample report,
   installation, the star levels, the profiles and CI use. The reference
   material moved to `docs/`: `usage.md`, `configuration.md`, `checks.md`
