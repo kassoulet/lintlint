@@ -31,6 +31,15 @@ repos:
         language: system
         types: [shell]
         stages: [pre-commit]
+      # Lints the Markdown documentation with the settings in `.rumdl.toml`;
+      # prek installs the pinned rumdl wheel itself.
+      - id: rumdl
+        name: rumdl
+        entry: rumdl check
+        language: python
+        additional_dependencies: ["rumdl==0.4.0"]
+        types: [markdown]
+        stages: [pre-commit]
       - id: no-co-authors
         name: no co-author trailers
         entry: scripts/no-co-authors.sh

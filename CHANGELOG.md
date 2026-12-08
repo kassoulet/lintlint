@@ -13,10 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   markdown-link-check, linkinator or mlc). `repo` extends it, so every
   repository root needs both for Audited (4★). It has no detection rule of its own, so a folder with a
   README does not become a project; force it with `--profile markdown`.
+- The Markdown report leaves a blank line under each project heading, so
+  it passes Markdown linters.
+- lintlint holds itself to the new profile: rumdl lints the documentation
+  in the pre-commit hook (and so in CI), and a `Links` workflow runs lychee
+  on every push and pull request, and weekly.
 - A tool's own settings file configures it whatever the file holds, so a
   `.markdownlint.yaml`, a `rumdl.toml` or a `lychee.toml` counts without
   naming the tool.
-
 - The built-in `python-rs` profile is removed. A project with both
   `pyproject.toml` and `Cargo.toml` is now rated by a Python profile and by
   `rust`, whose ladders combine, so a PyO3 project on black + pylint or on
@@ -425,7 +429,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other text is a warning, since a custom or proprietary license can only
   say so through its SPDX header.
 - A license declared in `Cargo.toml` (`package.license`, also
-  `workspace.package.license`),   `pyproject.toml` (`project.license`,
+  `workspace.package.license`), `pyproject.toml` (`project.license`,
   including a `{ file = "LICENSE" }` table whose id is the text of that
   file, and a PEP 639 `license-files` list whose globs declare every file
   they match) or `package.json` has to match the license files: every declared

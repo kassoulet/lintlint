@@ -633,6 +633,7 @@ fn markdown(report: &WorkspaceReport, out: &mut impl Write) -> io::Result<()> {
         }
         writeln!(out)?;
         writeln!(out, "### `{}`", markdown_text(&project.root))?;
+        writeln!(out)?;
         // By star level, like the human report.
         let mut violations: Vec<&Violation> = project.violations.iter().collect();
         violations.sort_by_key(|violation| violation.level.unwrap_or(u8::MAX));

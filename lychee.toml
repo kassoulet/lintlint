@@ -1,0 +1,6 @@
+# lychee checks the links of the Markdown documentation: the `links`
+# workflow runs it on every push and pull request, and weekly, since a
+# link can die without a commit.
+exclude_path = ["tests/fixtures", "target"]
+max_retries = 3
+accept = ["200..=299", "429"]

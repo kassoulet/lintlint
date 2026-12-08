@@ -13,7 +13,7 @@ conventions; this page explains how the repository is built and checked.
 
 ## Architecture
 
-```
+```text
 src/
 ├── main.rs            command dispatch, parallel analysis, report merging, exit code
 ├── cli.rs             command line definition (clap)
@@ -103,7 +103,8 @@ the registry defines, which a test also checks.
 prek install --hook-type pre-commit --hook-type commit-msg
 ```
 
-`.pre-commit-config.yaml` declares local hooks that run the tools on `PATH`:
+`.pre-commit-config.yaml` declares local hooks that run the tools on `PATH`,
+except rumdl, whose pinned wheel prek installs itself:
 
 | Hook | Stage | Runs |
 | --- | --- | --- |
@@ -111,6 +112,7 @@ prek install --hook-type pre-commit --hook-type commit-msg
 | `cargo-clippy` | pre-commit | `cargo clippy --all-targets -- -D warnings` |
 | `actionlint` | pre-commit | checks every workflow |
 | `shellcheck` | pre-commit | checks the shell scripts |
+| `rumdl` | pre-commit | lints the Markdown documentation, with the settings in `.rumdl.toml` |
 | `no-co-authors` | commit-msg | `scripts/no-co-authors.sh`, which rejects `Co-authored-by:` trailers in any spelling |
 | `gitleaks` | manual | `gitleaks detect --no-git --redact` |
 
@@ -143,6 +145,10 @@ its release comment in every workflow at once, so the two cannot drift.
 
 `.github/workflows/scorecard.yml` runs OpenSSF Scorecard on pushes to `main`
 and weekly, and publishes the results shown by the README badge.
+`.github/workflows/codeql.yml` runs CodeQL on the Rust sources and the
+workflows, and `.github/workflows/links.yml` checks the documentation's
+links with lychee (settings in `lychee.toml`); both run on pushes, pull
+requests and weekly.
 
 The repository audits itself with its own `.lintlint.toml`, which applies the
 `rust` profile with a five-star ladder and excludes the fixtures. Keep the
@@ -152,7 +158,7 @@ here, not baselined.
 To reproduce CI locally:
 
 ```bash
-prek run --all-files                     # fmt, clippy, actionlint, shellcheck
+prek run --all-files                     # fmt, clippy, actionlint, shellcheck, rumdl
 prek run --hook-stage manual gitleaks    # the secret scan
 cargo test
 cargo run -- scan . --fail-on warn       # the self-scan

@@ -111,6 +111,7 @@ The same scan in the other formats:
 > | `~/src/web` | node, repo | ★☆☆☆☆ | fail | 1 |
 >
 > ### `~/src/api`
+>
 > - `[3★ Hardened]` bandit_config — Missing bandit configuration: no [tool.bandit], .bandit or bandit.yaml (pyproject.toml)
 > - `[3★ Hardened]` required_tools — Missing required tool: "bandit" not referenced in configuration
 > - `[3★ Hardened]` required_tools — Missing required tool: "gitleaks" not referenced in configuration
@@ -120,6 +121,7 @@ The same scan in the other formats:
 > - `[4★ Audited]` secret_scanner — Secret scanning is not run in CI: add gitleaks
 >
 > ### `~/src/web`
+>
 > - `[2★ Wired]` lockfile — Missing lockfile: none of package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, bun.lockb exists (package.json declares dependencies); commit a lockfile so installs are reproducible
 >
 > **Summary:** 1 passed · 2 failed · 0 skipped · 6 error(s), 2 warning(s)

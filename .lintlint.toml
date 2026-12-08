@@ -15,7 +15,14 @@ default_star_target = 5
 [profiles.rust.checks]
 require_git = true
 require_ci = true
-required_tools = ["cargo fmt", "cargo clippy"]
+required_tools = [
+  "cargo fmt",
+  "cargo clippy",
+  # The documentation is linted and its links checked, like the built-in
+  # `markdown` profile asks of every repository.
+  "markdownlint | markdownlint-cli | markdownlint-cli2 | markdownlint-cli2-action | mdl | rumdl | pymarkdown | pymarkdownlnt | remark-lint",
+  "lychee | lychee-action | markdown-link-check | linkinator | mlc",
+]
 required_files = [".gitignore"]
 require_lockfile = true
 forbid_wildcard_deps = true

@@ -1,0 +1,11 @@
+# rumdl checks the Markdown documentation: `rumdl check .`, run by the
+# pre-commit hook and therefore in CI.
+[global]
+# The fixtures are test data, including Markdown that has to be wrong.
+exclude = ["tests/fixtures", "target"]
+# Tables and generated reference pages run past any line length.
+disable = ["MD013"]
+
+# The README folds its sample reports into <details> blocks.
+[MD033]
+allowed-elements = ["details", "summary", "code", "img", "br"]
