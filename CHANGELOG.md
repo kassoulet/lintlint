@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A new `markdown` profile requires a Markdown linter (markdownlint, its
+  Node CLIs, their GitHub action or the Ruby `mdl`, rumdl, PyMarkdown or
+  remark-lint) and a dead link checker (lychee or its action,
+  markdown-link-check, linkinator or mlc). `repo` extends it, so every
+  repository root needs both for Audited (4★). It has no detection rule of its own, so a folder with a
+  README does not become a project; force it with `--profile markdown`.
+- A tool's own settings file configures it whatever the file holds, so a
+  `.markdownlint.yaml`, a `rumdl.toml` or a `lychee.toml` counts without
+  naming the tool.
+
 - The built-in `python-rs` profile is removed. A project with both
   `pyproject.toml` and `Cargo.toml` is now rated by a Python profile and by
   `rust`, whose ladders combine, so a PyO3 project on black + pylint or on

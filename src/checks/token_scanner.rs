@@ -60,6 +60,26 @@ const CANDIDATES: &[&str] = &[
     ".eslintrc.json",
     ".eslintrc.yml",
     ".eslintrc.yaml",
+    // Markdown linters, which a project may run only through a hook or an
+    // editor, keep their settings in their own files.
+    ".markdownlint.json",
+    ".markdownlint.jsonc",
+    ".markdownlint.yaml",
+    ".markdownlint.yml",
+    ".markdownlint-cli2.jsonc",
+    ".markdownlint-cli2.yaml",
+    ".markdownlint-cli2.cjs",
+    ".markdownlint-cli2.mjs",
+    ".rumdl.toml",
+    "rumdl.toml",
+    ".mdlrc",
+    ".pymarkdown.json",
+    ".pymarkdown.yaml",
+    // Link checkers.
+    "lychee.toml",
+    ".lycheeignore",
+    ".markdown-link-check.json",
+    "linkinator.config.json",
 ];
 
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -125,6 +145,21 @@ impl ConfigFiles {
                 .map(str::trim)
                 .filter(|alternative| !alternative.is_empty())
                 .find_map(|alternative| self.find_code(alternative));
+        }
+        // A settings file of the tool configures it whatever it holds: a
+        // `.markdownlint.yaml` need not name markdownlint.
+        let lower = token.trim().to_ascii_lowercase();
+        if !lower.contains(' ') {
+            if let Some(file) = self
+                .files
+                .iter()
+                .find(|file| names_settings_file(&file.path, &lower))
+            {
+                return Some(Hit {
+                    path: file.path.clone(),
+                    line: 1,
+                });
+            }
         }
         for file in &self.files {
             for (index, line) in file.contents.lines().enumerate() {

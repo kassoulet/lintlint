@@ -182,7 +182,7 @@ level it belongs to, so a project is rated by the first gap it has.
 | ★ | Base | a real, licensed project | a git repository, a recognised license, a README and a `.gitignore` covering the detected stacks |
 | ★★ | Wired | CI runs the declared toolchain, installs are locked | a CI workflow, the lockfile the manifests imply, and the formatter and linter the profile requires (and none it forbids) |
 | ★★★ | Hardened | CI cannot be hijacked or resolve unpinned code | the stricter linter and the scanners (`cargo clippy`, bandit, gitleaks), SHA-pinned actions, least-privilege `permissions`, safe `pull_request_target` and expressions, frozen installs |
-| ★★★★ | Audited | dependencies, secrets and licenses are watched | the governance documents, a license audit, vulnerability and OSV scans, secret scanning, an OpenSSF badge and an OS matrix |
+| ★★★★ | Audited | dependencies, secrets and licenses are watched | the governance documents with a Markdown linter and a link checker, a license audit, vulnerability and OSV scans, secret scanning, an OpenSSF badge and an OS matrix |
 | ★★★★★ | Sealed | releases are attested and the posture is reviewed | build provenance, an OpenSSF Scorecard workflow, a security policy with a private reporting channel and a reason for every ignored advisory |
 
 The ladder is calibrated on a corpus of nearly forty real projects, from

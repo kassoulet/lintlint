@@ -1,0 +1,3 @@
+# markdownlint settings
+default: true
+MD013: false

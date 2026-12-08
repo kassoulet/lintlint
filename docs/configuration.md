@@ -36,7 +36,8 @@ this off for the whole scan.
 
 | Profile | Summary |
 | --- | --- |
-| `repo` | A repository root: a license, a README, a `.gitignore` and a CI workflow |
+| `repo` | A repository root: a license, a README, a `.gitignore`, a CI workflow and, through `markdown`, a Markdown linter and a link checker |
+| `markdown` | A Markdown linter (markdownlint, rumdl, PyMarkdown or remark-lint) and a dead link checker (lychee, markdown-link-check, linkinator or mlc), required for Audited; applied through `repo` |
 | `oss` | The default star ladder, rating every profile that declares none of its own |
 | `sealed` | Supply chain and governance requirements with a stricter, stack-neutral ladder |
 | `python-fast` | uv + ruff + ty; the default Python profile |

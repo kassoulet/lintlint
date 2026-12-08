@@ -67,6 +67,16 @@ Auto-selected when one of `build.gradle.kts`, `settings.gradle.kts`, `.ktlint`, 
 | 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...); an entry such as `biome | oxlint` is met by any of its tools: `ktlint` |
 | 3 | `check_toolchain_consistency` | The versions pinned in `.python-version`, `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `pyproject.toml` `requires-python`, `package.json` `engines.node`, `go.mod`/`go.work`, `.go-version`, `.ruby-version`, `pom.xml` and Gradle toolchains agree with what CI installs. |
 
+## markdown
+
+Markdown documentation checked by a Markdown linter
+
+Not auto-selected: it is used through another profile's `extends` list or when a scan names it with `--profile`.
+
+| Star | Name | What it checks |
+| --- | --- | --- |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...); an entry such as `biome | oxlint` is met by any of its tools: `markdownlint | markdownlint-cli | markdownlint-cli2 | markdownlint-cli2-action | mdl | rumdl | pymarkdown | pymarkdownlnt | remark-lint`, `lychee | lychee-action | markdown-link-check | linkinator | mlc` |
+
 ## meson-cpp
 
 Native C/C++ project using Meson and Ninja
@@ -224,7 +234,7 @@ Auto-selected when `pyproject.toml` exists.
 
 ## repo
 
-Git repository root: licence, README, .gitignore and CI
+Git repository root: licence, README, .gitignore, CI and a Markdown linter
 
 Auto-selected when `.git` exists.
 
@@ -233,6 +243,7 @@ Auto-selected when `.git` exists.
 | 1 | `require_git` | The project root, or an ancestor, holds a `.git` directory or a linked worktree file. |
 | 1 | `require_license` | A root `LICENSE*`, `LICENCE*`, `COPYING*` or `UNLICENSE*` file, or a `LICENSES/` directory, holds a recognised licence text (MIT, Apache-2.0, GPL, BSD, ...); the `license` and `license-files` values of `Cargo.toml`, `pyproject.toml` and `package.json` must agree with it, and the governance profiles also require `.reuse/dep5` or `SPDX-License-Identifier` headers. |
 | 1 | `required_files` | These paths exist under the project root (a `.devcontainer/devcontainer.json` must also parse and pin its image): `.gitignore` |
+| 1 | `required_tools` | Each tool is named as a whole word, outside comments, in a scanned manifest, hook configuration or CI file (`pyproject.toml`, `Cargo.toml`, `package.json`, `.pre-commit-config.yaml`, `.github/workflows/*.yml`, ...); an entry such as `biome | oxlint` is met by any of its tools: `markdownlint | markdownlint-cli | markdownlint-cli2 | markdownlint-cli2-action | mdl | rumdl | pymarkdown | pymarkdownlnt | remark-lint`, `lychee | lychee-action | markdown-link-check | linkinator | mlc` |
 | 2 | `require_ci` | A pipeline exists and parses: `.github/workflows/*.yml`/`*.yaml`, `.gitlab-ci.yml` or `.circleci/config.yml`/`config.yaml`. |
 
 ## repo-hygiene

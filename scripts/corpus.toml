@@ -233,14 +233,40 @@ Do not open public GitHub issues for undisclosed vulnerabilities.
 # have no CI or licence of its own: the root's `repo` profile answers for
 # them, and the stack profiles only audit their own manifest.
 [profiles.repo]
-description = "Git repository root: licence, README, .gitignore and CI"
+description = "Git repository root: licence, README, .gitignore, CI and a Markdown linter"
 detect_all = [".git"]
+# A repository's documentation is Markdown, so the root also needs a
+# Markdown linter. `markdown` declares no detection rule of its own: a
+# folder with a README is not a project of its own.
+extends = ["markdown"]
 
 [profiles.repo.checks]
 require_git = true
 require_license = true
 require_ci = true
 required_files = [".gitignore"]
+
+# ------------------------------------------------------------------------------
+# PROFILE: Markdown documentation
+# ------------------------------------------------------------------------------
+# The README, the changelog and the docs are Markdown: a linter keeps their
+# headings and lists consistent, and a link checker finds the links that
+# died since they were written. Any of the common tools counts, configured
+# in a settings file, a hook, a CI step or a manifest:
+# - linters: markdownlint (the Node CLIs, their action or the Ruby `mdl`),
+#   rumdl, PyMarkdown or remark-lint;
+# - link checkers: lychee (or its action), markdown-link-check, linkinator
+#   or mlc.
+# `repo` extends this profile; it has no detection rule, so it applies
+# through `repo` or `--profile markdown`.
+[profiles.markdown]
+description = "Markdown documentation checked by a Markdown linter"
+
+[profiles.markdown.checks]
+required_tools = [
+  "markdownlint | markdownlint-cli | markdownlint-cli2 | markdownlint-cli2-action | mdl | rumdl | pymarkdown | pymarkdownlnt | remark-lint",
+  "lychee | lychee-action | markdown-link-check | linkinator | mlc",
+]
 
 # ------------------------------------------------------------------------------
 # PROFILE: Sealed baseline
@@ -650,7 +676,10 @@ required_files = [".gitignore"]
 "lockfile" = 2
 "dependabot" = 3
 "workflow security" = 3
-# Audited: audits, scans and governance documents.
+# Audited: audits, scans and governance documents, which a Markdown linter
+# keeps consistent and a link checker keeps pointing somewhere.
+'required tool "markdownlint' = 4
+'required tool "lychee' = 4
 "vulnerability" = 4
 "osv" = 4
 "licence audit" = 4

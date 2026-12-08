@@ -4767,3 +4767,71 @@ fn builtin_python_profile_weighs_configured_tools_over_mentions() {
         );
     }
 }
+
+#[test]
+fn a_repository_needs_a_markdown_linter_and_a_link_checker_for_audited() {
+    let finding = |report: &Value, tool: &str| {
+        report["projects"][0]["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|violation| {
+                violation["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains(&format!("\"{tool} |")))
+            })
+            .cloned()
+    };
+    let scan = |file: Option<(&str, &str)>| {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        write(&dir.path().join("README.md"), "# Demo\n");
+        if let Some((name, contents)) = file {
+            write(&dir.path().join(name), contents);
+        }
+        let output = run(&["scan", ".", "--format", "json"], dir.path());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    let report = scan(None);
+    for tool in ["markdownlint", "lychee"] {
+        let missing =
+            finding(&report, tool).unwrap_or_else(|| panic!("no {tool} finding: {report}"));
+        assert_eq!(missing["level"], 4, "{missing}");
+    }
+
+    // A settings file, a hook, a CI step or a manifest entry each configure
+    // one.
+    for (tool, file, contents) in [
+        (
+            "markdownlint",
+            ".markdownlint-cli2.yaml",
+            "config:\n  MD013: false\n",
+        ),
+        ("markdownlint", ".rumdl.toml", "[global]\n"),
+        (
+            "markdownlint",
+            ".pre-commit-config.yaml",
+            "repos:\n  - repo: https://github.com/igorshubovych/markdownlint-cli\n    rev: v0.45.0\n    hooks:\n      - id: markdownlint\n",
+        ),
+        (
+            "markdownlint",
+            "package.json",
+            "{\n  \"devDependencies\": { \"markdownlint-cli2\": \"0.18.0\" }\n}\n",
+        ),
+        ("lychee", "lychee.toml", "max_retries = 3\n"),
+        (
+            "lychee",
+            ".github/workflows/links.yml",
+            "on: push\njobs:\n  links:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: lycheeverse/lychee-action@885c65f3dc543b57c898c8099f4e08c8afd178a2 # v2.6.1\n",
+        ),
+        (
+            "lychee",
+            "package.json",
+            "{\n  \"devDependencies\": { \"markdown-link-check\": \"3.13.0\" }\n}\n",
+        ),
+    ] {
+        let report = scan(Some((file, contents)));
+        assert!(finding(&report, tool).is_none(), "{file}: {report}");
+    }
+}
